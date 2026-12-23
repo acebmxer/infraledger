@@ -1,0 +1,26 @@
+# Working notes and agent config: not part of the project.
+CLAUDE.md
+.claude/
+
+# Settings and secrets. Only the .example templates are committed.
+.env
+*.env
+*.key
+*.pem
+
+# Local data: database files, backups, exports.
+data/
+*.db
+*.dump
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.coverage
+.pytest_cache/
+.ruff_cache/

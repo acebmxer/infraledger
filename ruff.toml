@@ -1,0 +1,7 @@
+target-version = "py312"
+line-length = 100
+
+[lint]
+# E,F  pyflakes + pycodestyle errors   I  import sorting
+# B    bugbear (mutable defaults, etc) UP pyupgrade
+select = ["E", "F", "I", "B", "UP"]
