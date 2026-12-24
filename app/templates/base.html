@@ -23,6 +23,7 @@
       {{ navlink("/", "overview", "Overview", path == "/") }}
       {{ navlink("/changes", "changes", "Changes", path == "/changes") }}
       {{ navlink("/sources", "sources", "Sources", path.startswith("/sources")) }}
+      {{ navlink("/duplicates", "duplicates", "Duplicates", path.startswith("/duplicates")) }}
       <p class="nav-heading">Assets</p>
       {{ navlink("/assets", "all", "All", path == "/assets" and not here) }}
       {{ navlink("/assets?kind=device", "device", "Physical devices", here == "device") }}

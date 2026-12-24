@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 {% from "_parts.html" import run_badge %}
 {% block title %}Sources{% endblock %}
-{% block buttons %}{% if caller.may("admin") %}<a class="btn btn-primary" href="/sources/new">Add Xen Orchestra</a>{% endif %}{% endblock %}
+{% block buttons %}{% if caller.may("admin") %}<a class="btn btn-primary" href="/sources/new">Add a source</a>{% endif %}{% endblock %}
 {% block content %}
 <p class="lead">The systems InfraLedger reads by itself. It only reads: nothing on them is changed.</p>
 <section class="card card-flush">
   {% if rows %}
   <table class="table">
-    <thead><tr><th>Name</th><th>Kind</th><th>Last read completely</th><th>Last sync</th><th>Needs attention</th></tr></thead>
+    <thead><tr><th>Name</th><th>Kind</th><th>Address</th><th>Last read completely</th><th>Last sync</th><th>Needs attention</th></tr></thead>
     <tbody>
       {% for source, run, problems in rows %}
       <tr>
         <td class="long"><a href="/sources/{{ source.id }}">{{ source.name }}</a>{% if not source.enabled %} <span class="badge">Turned off</span>{% endif %}</td>
-        <td>{{ kinds[source.kind].label }}</td>
+        <td>{{ kinds[source.kind].label }}</td><td class="long">{{ address(source) }}</td>
         <td class="nowrap">{{ when(source.last_success_at) if source.last_success_at else "Never" }}</td>
         <td>{% if run %}{{ run_badge(run) }}{% endif %}</td>
         <td class="long">{% for level, words in problems %}<p class="flat">{{ words }}</p>{% endfor %}</td>
@@ -21,7 +21,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty">No sources yet.{% if caller.may("admin") %} <a href="/sources/new">Add your Xen Orchestra</a> to have its hosts and virtual machines recorded.{% endif %}</p>
+  <p class="empty">No sources yet.{% if caller.may("admin") %} <a href="/sources/new">Add one</a>: a Xen Orchestra, a computer over SSH, a device over SNMP, or a network to look for devices in.{% endif %}</p>
   {% endif %}
 </section>
 {% endblock %}

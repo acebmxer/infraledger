@@ -12,6 +12,23 @@ what changes in it.
 
 ### Added
 
+- **SSH.** Linux and FreeBSD machines are read with a normal account: maker,
+  model, serial number, processor, memory modules, disks, network cards, system,
+  packages, services and containers. The host key has to be trusted by an admin
+  before a login is sent. See [the guide](docs/ssh.md).
+- **SNMP.** Switches, printers, access points, power strips and other devices
+  are read over SNMPv3 or v2c, with their parts, ports, VLANs and the devices
+  their ports are connected to. See [the guide](docs/snmp.md).
+- **Network discovery.** Searches address ranges and lists what answers and is
+  not recorded yet, ready to be added as a source. See
+  [the guide](docs/discovery.md).
+- **One record per device.** A device that several sources report is one asset,
+  recognised by its serial number, hardware ID or network addresses. Doubtful
+  cases wait on the new Duplicates page for someone to decide, and two records
+  can be joined or separated by hand. See [the guide](docs/duplicates.md).
+- **Replaced parts and devices.** A swapped disk or memory module is in the
+  history with the old and new serial number, and a different device found at a
+  source's address gets its own record.
 - **Xen Orchestra.** Hosts, virtual machines, storage, networks and backup jobs
   are read with a token that can only read, and kept up to date as they change.
   Each source has a page with its last syncs, a "Sync now" button and a

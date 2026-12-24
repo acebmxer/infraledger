@@ -37,6 +37,13 @@ class RedirectToLogin(Exception):
         self.next_url = next_url
 
 
+class JoinedElsewhere(Exception):
+    """The asset turned out to be the same as another one, which has its page."""
+
+    def __init__(self, asset_id: int) -> None:
+        self.asset_id = asset_id
+
+
 class Forbidden(Exception):
     """Signed in, but the role does not allow this."""
 
@@ -227,6 +234,11 @@ def change_words(change: Change) -> str:
             return f"Link added: {change.subject.lower()} {new}"
         case "link removed":
             return f"Link removed: {change.subject.lower()} {old}"
+        case "joined":
+            why = f" ({change.subject})" if change.subject else ""
+            return f"Joined with {new}, which is the same thing{why}"
+        case "separated":
+            return f"Taken apart again from {new}, which is another thing"
     return f"{change.action} {change.subject}".strip()
 
 

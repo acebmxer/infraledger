@@ -53,7 +53,7 @@ Then make a new one and type it into the same stored login.
 As an admin:
 
 1. **Stored logins > Add a login**, kind **API token**, and paste the token.
-2. **Sources > Add Xen Orchestra**, with XO's address and that login.
+2. **Sources > Add a source > Xen Orchestra**, with XO's address and that login.
 3. The next page tries the connection. If XO uses a certificate it made itself,
    its fingerprint is shown. Compare it with the one your browser shows for XO,
    then trust it. From then on only that certificate is accepted, and when it is
@@ -104,8 +104,9 @@ XO reports cannot be removed by hand.
 
 ## Good to know
 
-- Something you had already added by hand is not recognised: XO's version is
-  added next to it. Joining the two is not possible yet.
-- Add each pool through one XO only, or everything in it appears twice.
+- Something you had already added by hand becomes one with what XO reports, if it has
+  the same serial number, ID or network card. Otherwise you are asked. See
+  [duplicates](duplicates.md).
+- Two XOs may be connected to the same pool: everything in it still appears once.
 - A source that has recorded something can be turned off but not deleted, because
   the history refers to it.

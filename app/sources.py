@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import datetime as dt
+import ipaddress
+import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import ModuleType
 from urllib.parse import urlsplit
 
-from sqlalchemy import Select, exists, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, Select, exists, func, select
+from sqlalchemy import delete as sql_delete
+from sqlalchemy.orm import Session, aliased
 
 from app import credentials
-from app.collectors import xo
+from app.collectors import discovery, snmp, ssh, tls, xo
 from app.collectors.base import CollectorError
 from app.config import Settings
 from app.crypto import DecryptionError
@@ -28,12 +31,66 @@ class SourceError(ValueError):
 @dataclass(frozen=True)
 class Kind:
     label: str
+    # What adding one is called, and what it is for.
+    action: str
+    about: str
     collector: ModuleType
-    # The kind of stored login it signs in with.
-    login: str
+    # The kinds of stored login it can sign in with. None: it needs no login.
+    logins: tuple[str, ...]
+    # The page in docs/ that explains it.
+    guide: str
+    interval: int = 60
+    # When sources disagree on a field, the lowest rank is shown.
+    rank: int = 100
+    # Reports changes as they happen.
+    live: bool = False
+    # One device per source, which may just be switched off.
+    single: bool = False
 
 
-KINDS = {"xo": Kind("Xen Orchestra", xo, "token")}
+KINDS = {
+    "xo": Kind(
+        "Xen Orchestra",
+        "Add Xen Orchestra",
+        "Hosts, virtual machines, storage, networks and backup jobs of XCP-ng pools.",
+        xo,
+        ("token",),
+        "xen-orchestra.md",
+        live=True,
+    ),
+    "ssh": Kind(
+        "Computer over SSH",
+        "Add a computer over SSH",
+        "The hardware, disks and system of a computer with Linux, XCP-ng or FreeBSD.",
+        ssh,
+        ("ssh_key", "password"),
+        "ssh.md",
+        interval=1440,
+        rank=200,
+        single=True,
+    ),
+    "snmp": Kind(
+        "Device over SNMP",
+        "Add a device over SNMP",
+        "A switch, access point, NAS, printer or anything else that answers SNMP.",
+        snmp,
+        ("snmp_v3", "snmp_v2c"),
+        "snmp.md",
+        interval=240,
+        rank=300,
+        single=True,
+    ),
+    "discovery": Kind(
+        "Network discovery",
+        "Look for devices in a network",
+        "Lists what answers in the address ranges you enter, to set up or add from there.",
+        discovery,
+        (),
+        "discovery.md",
+        interval=1440,
+        rank=900,
+    ),
+}
 
 INTERVALS = {
     15: "Every 15 minutes",
@@ -53,16 +110,27 @@ def collector(source: Source) -> ModuleType:
 
 def open_client(db: Session, source: Source, settings: Settings):
     """A connection for the collector, signed in with the stored login."""
-    login = db.get_one(Credential, source.credential_id)
-    try:
-        token = credentials.read_secrets(login, settings.secret_key)["token"]
-    except DecryptionError as exc:
-        raise CollectorError(
-            f"The stored login {login.name} cannot be opened with the current key file."
-        ) from exc
-    return collector(source).Client(
-        source.settings["url"], token, source.settings.get("certificate")
-    )
+    given: dict[str, str] = {}
+    if source.credential_id is not None:
+        login = db.get_one(Credential, source.credential_id)
+        try:
+            given = login.public | credentials.read_secrets(login, settings.secret_key)
+        except DecryptionError as exc:
+            raise CollectorError(
+                f"The stored login {login.name} cannot be opened with the current key file."
+            ) from exc
+    return collector(source).connect(source.settings, given)
+
+
+def address(source: Source) -> str:
+    """Where it is, as an admin typed it."""
+    given = source.settings
+    if source.kind == "xo":
+        return given["url"]
+    if source.kind == "discovery":
+        return given["ranges"]
+    host = f"[{given['host']}]" if ":" in given["host"] else given["host"]
+    return given["host"] if given["port"] == _PORTS[source.kind] else f"{host}:{given['port']}"
 
 
 # ---- settings ----
@@ -89,6 +157,46 @@ def _check_url(raw: str) -> str:
     return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
 
 
+_PORTS = {"ssh": 22, "snmp": 161}
+_HOST = re.compile(r"[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?")
+
+
+def _check_host(raw: str, port: int) -> tuple[str, int]:
+    """A name or address, with a port behind it if it is not the usual one."""
+    raw = raw.strip()
+    wrong = SourceError("The address must be a name or an IP address, like 192.0.2.10.")
+    try:
+        return str(ipaddress.ip_address(raw.strip("[]"))), port
+    except ValueError:
+        pass
+    host, colon, number = raw.rpartition(":")
+    if colon:
+        if not (number.isascii() and number.isdigit() and 1 <= int(number) <= 65535):
+            raise wrong
+        raw, port = host, int(number)
+        try:
+            return str(ipaddress.ip_address(raw.strip("[]"))), port
+        except ValueError:
+            pass
+    if not _HOST.fullmatch(raw) or re.fullmatch(r"[\d.]+", raw):
+        raise wrong
+    return raw.lower(), port
+
+
+def _where(source: Source, given: Mapping[str, str]) -> dict[str, object]:
+    """How this kind of source is reached, from a submitted form."""
+    if source.kind == "xo":
+        return {"url": _check_url(given.get("url", ""))}
+    if source.kind == "discovery":
+        try:
+            found = discovery.parse_ranges(given.get("ranges", ""))
+        except ValueError as exc:
+            raise SourceError(str(exc)) from exc
+        return {"ranges": ", ".join(map(str, found))}
+    host, port = _check_host(given.get("address", ""), _PORTS[source.kind])
+    return {"host": host, "port": port}
+
+
 def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
     """Put a submitted form's values on ``source``, or refuse them all."""
     name = given.get("name", "").strip()
@@ -97,13 +205,16 @@ def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
     taken = db.scalar(select(Source.id).where(func.lower(Source.name) == name.lower()))
     if taken is not None and taken != source.id:
         raise SourceError(f"There is already a source named {name}.")
-    url = _check_url(given.get("url", ""))
-    try:
-        login = db.get(Credential, uuid.UUID(given.get("credential_id", "")))
-    except ValueError:
-        login = None
-    if login is None or login.kind != KINDS[source.kind].login:
-        raise SourceError("Choose a stored login from the list.")
+    kind = KINDS[source.kind]
+    where = _where(source, given)
+    login = None
+    if kind.logins:
+        try:
+            login = db.get(Credential, uuid.UUID(given.get("credential_id", "")))
+        except ValueError:
+            pass
+        if login is None or login.kind not in kind.logins:
+            raise SourceError("Choose a stored login from the list.")
     interval = given.get("interval_minutes", "")
     if interval not in map(str, INTERVALS):
         raise SourceError("Choose how often to sync from the list.")
@@ -112,21 +223,22 @@ def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
         raise SourceError(f"The number of days must be from 1 to {_MAX_DAYS}, or empty.")
 
     before = source.settings or {}
-    changed = {
-        "url": url,
-        "interval_minutes": int(interval),
-        "retire_devices_after_days": int(days) if days else None,
-    }
-    # A trusted certificate belongs to one address.
-    if before.get("certificate") and before.get("url") == url:
-        changed["certificate"] = before["certificate"]
-    source.name, source.credential_id, source.settings = name, login.id, changed
+    changed = where | {"interval_minutes": int(interval)}
+    if source.kind == "xo":
+        changed["retire_devices_after_days"] = int(days) if days else None
+    # A trusted certificate or host key belongs to one address.
+    if all(before.get(key) == value for key, value in where.items()):
+        for key in ("certificate", "host_key"):
+            if before.get(key):
+                changed[key] = before[key]
+    source.name, source.settings = name, changed
+    source.credential_id = login.id if login else None
 
 
 def create(db: Session, kind: str, given: Mapping[str, str]) -> Source:
     if kind not in KINDS:
         raise SourceError("Choose a kind of source from the list.")
-    source = Source(kind=kind)
+    source = Source(kind=kind, rank=KINDS[kind].rank)
     with db.no_autoflush:
         _checked(db, source, given)
     db.add(source)
@@ -140,12 +252,49 @@ def update(db: Session, source: Source, given: Mapping[str, str]) -> None:
     db.flush()
 
 
-def trust(source: Source, pem: str) -> None:
-    source.settings = source.settings | {"certificate": pem}
+@dataclass(frozen=True)
+class Offer:
+    """What a server shows to prove who it is, for an admin to look at."""
+
+    # The setting it is kept in once trusted.
+    key: str
+    value: str
+    fingerprint: str
+    about: tuple[tuple[str, str], ...]
+
+
+def offer(source: Source) -> Offer:
+    """What the server shows now. No login is sent to it."""
+    if source.kind == "ssh":
+        found = ssh.fetch_key(source.settings["host"], source.settings["port"])
+        return Offer("host_key", found.line, found.fingerprint, (("Kind of key", found.kind),))
+    cert = tls.fetch(source.settings["url"])
+    about = (("For", cert.subject), ("Valid until", cert.expires))
+    return Offer("certificate", cert.pem, cert.fingerprint, about)
+
+
+def trust(source: Source, offered: Offer) -> None:
+    source.settings = source.settings | {offered.key: offered.value}
+
+
+def trusted(source: Source) -> str:
+    """In words, what this source must show, or empty when nothing was trusted by hand."""
+    if source.settings.get("certificate"):
+        cert = tls.describe(source.settings["certificate"])
+        return f"{cert.subject}, until {cert.expires}"
+    if source.settings.get("host_key"):
+        found = ssh.describe(source.settings["host_key"])
+        return f"{found.kind}, {found.fingerprint}"
+    return ""
 
 
 def has_records(db: Session, source: Source) -> bool:
-    return db.scalar(select(exists().where(SourceRecord.source_id == source.id)))
+    """Whether anything recorded came from it. A list of what was found does not count."""
+    return db.scalar(
+        select(
+            exists().where(SourceRecord.source_id == source.id, SourceRecord.asset_id.is_not(None))
+        )
+    )
 
 
 def delete(db: Session, source: Source) -> None:
@@ -158,13 +307,27 @@ def delete(db: Session, source: Source) -> None:
         select(exists().where(SyncRun.source_id == source.id, SyncRun.state == "running"))
     ):
         raise SourceError("A sync of this source is running. Try again when it is done.")
-    for run in db.scalars(select(SyncRun).where(SyncRun.source_id == source.id)):
-        db.delete(run)
+    for table in (SourceRecord, SyncRun):
+        db.execute(sql_delete(table).where(table.source_id == source.id))
     db.flush()
     db.delete(source)
 
 
 # ---- how it is doing ----
+
+
+def seen_elsewhere() -> ColumnElement[bool]:
+    """For a query of records: whether another source has seen the same thing since."""
+    other, by = aliased(SourceRecord), aliased(Source)
+    return exists().where(
+        other.asset_id == SourceRecord.asset_id,
+        other.source_id != SourceRecord.source_id,
+        other.source_id == by.id,
+        by.enabled,
+        other.missing_since.is_(None),
+        other.gone_at.is_(None),
+        other.last_seen_at > SourceRecord.missing_since,
+    )
 
 
 def missing_records(source_id: int) -> Select:
@@ -177,6 +340,7 @@ def missing_records(source_id: int) -> Select:
             SourceRecord.missing_since.is_not(None),
             SourceRecord.gone_at.is_(None),
             Asset.status == "active",
+            ~seen_elsewhere(),
         )
     )
 
@@ -184,6 +348,16 @@ def missing_records(source_id: int) -> Select:
 def waiting_records(source_id: int) -> Select:
     """Those that stay so until a person decides. After one miss a second look follows."""
     return missing_records(source_id).where(SourceRecord.missing_runs != 1)
+
+
+def _retired(db: Session, source: Source) -> bool:
+    """Whether everything it ever reported is out of service."""
+    states = db.scalars(
+        select(Asset.status)
+        .join(SourceRecord, SourceRecord.asset_id == Asset.id)
+        .where(SourceRecord.source_id == source.id)
+    ).all()
+    return bool(states) and "active" not in states
 
 
 def last_run(db: Session, source: Source) -> SyncRun | None:
@@ -213,13 +387,19 @@ def problems(db: Session, source: Source) -> list[tuple[str, str]]:
     now = utcnow()
     found = []
     last = last_finished(db, source)
+    kind = KINDS[source.kind]
+    if kind.single and _retired(db, source):
+        return []  # what it reads is gone, and someone said so
+    old = "crit"
     if last and last.state == "failed":
-        found.append(("crit", f"The last sync failed. {last.error}"))
+        # A single device that does not answer is often only switched off.
+        old = "warn" if kind.single else "crit"
+        found.append((old, f"The last sync failed. {last.error}"))
     elif last and last.state == "partial":
         found.append(("warn", f"The last sync did not read everything. {last.error}"))
     allowed = dt.timedelta(minutes=max(3 * source.settings["interval_minutes"], 60))
     if now - (source.last_success_at or source.created_at) > allowed:
-        found.append(("crit", "It has not been read completely for a while: what is shown is old."))
+        found.append((old, "It has not been read completely for a while: what is shown is old."))
     waiting = db.scalar(select(func.count()).select_from(waiting_records(source.id).subquery()))
     if waiting:
         found.append(

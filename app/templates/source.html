@@ -22,12 +22,12 @@
     <h2 class="card-title">Connection</h2>
     <dl class="facts">
       <dt>Kind</dt><dd>{{ kind.label }}</dd>
-      <dt>Address</dt><dd>{{ source.settings.url }}</dd>
+      <dt>Address</dt><dd>{{ address }}</dd>
       {% if caller.may("admin") and login %}<dt>Stored login</dt><dd><a href="/logins/{{ login.id }}">{{ login.name }}</a></dd>{% endif %}
       {% if expires %}<dt>Token works until</dt><dd>{{ when(expires) }}</dd>{% endif %}
-      {% if certificate %}<dt>Trusted certificate</dt><dd>{{ certificate.subject }}, until {{ certificate.expires }}</dd>{% endif %}
+      {% if trusted %}<dt>{{ "Trusted host key" if source.kind == "ssh" else "Trusted certificate" }}</dt><dd>{{ trusted }}</dd>{% endif %}
       <dt>Reads everything</dt><dd>{{ interval }}</dd>
-      <dt>Changes as they happen</dt><dd>{% if source.live_since %}Yes, since {{ when(source.live_since) }}{% else %}Not now{% endif %}</dd>
+      {% if kind.live %}<dt>Changes as they happen</dt><dd>{% if source.live_since %}Yes, since {{ when(source.live_since) }}{% else %}Not now{% endif %}</dd>{% endif %}
       <dt>Last read completely</dt><dd>{{ when(source.last_success_at) if source.last_success_at else "Never" }}</dd>
     </dl>
     {% if caller.may("admin") %}
@@ -44,12 +44,49 @@
   <section class="card">
     <h2 class="card-title">Found there</h2>
     <dl class="facts">
+      {% if source.kind == "xo" %}
       <dt>Pools</dt><dd>{{ source.status.pools|join(", ") if source.status.pools else "None yet" }}</dd>
       {% if source.status.not_connected %}<dt>Pools it is not connected to</dt><dd>{{ source.status.not_connected|join(", ") }}</dd>{% endif %}
-      <dt>Everything it reports</dt><dd><a href="/changes?who={{ source.name|urlencode }}">What it changed here</a></dd>
+      {% elif found is not none %}
+      <dt>Devices that answered</dt><dd>{{ found.new|length + found.known|length }}</dd>
+      {% if source.status.pinged == false %}<dt>Ping</dt><dd>Not allowed in this container, so only devices with a common open port are found</dd>{% endif %}
+      {% else %}
+      <dt>Recorded as</dt><dd>{% for asset in described %}<a href="/assets/{{ asset.id }}">{{ asset.name }}</a>{% if asset.status == "retired" %} (retired){% endif %}{% if not loop.last %}, {% endif %}{% else %}Nothing yet{% endfor %}</dd>
+      {% endif %}
+      {% if found is none %}<dt>Everything it reports</dt><dd><a href="/changes?who={{ source.name|urlencode }}">What it changed here</a></dd>{% endif %}
     </dl>
   </section>
 </div>
+
+{% if found is not none and source.last_success_at %}
+{% set admin, editor = caller.may("admin"), caller.may("editor") %}
+{% macro found_table(rows, known) %}
+  <table class="table">
+    <thead><tr><th>Address</th><th>Name</th><th>What answers</th><th>Last answered</th><th>{{ "Recorded as" if known else "Record it" }}</th></tr></thead>
+    <tbody>
+      {% for record, name, ports, owner in rows %}
+      <tr{% if record.missing_since %} class="gone"{% endif %}>
+        <td class="nowrap">{{ record.external_id }}</td><td class="long">{{ name }}</td><td class="long">{{ ports or "Only ping" }}</td><td class="nowrap">{{ when(record.last_seen_at) }}</td>
+        <td>{% if owner %}<a href="{{ owner[0] }}">{{ owner[1] }}</a>{% else %}
+          {% set prefill = "&name=" ~ ((name or record.external_id)|urlencode) ~ "&address=" ~ record.external_id %}
+          {% if admin %}<a class="btn btn-quiet" href="/sources/new?kind=snmp{{ prefill }}">Over SNMP</a> <a class="btn btn-quiet" href="/sources/new?kind=ssh{{ prefill }}">Over SSH</a>{% endif %}
+          {% if editor %}<a class="btn btn-quiet" href="/assets/new?kind=device&name={{ (name or record.external_id)|urlencode }}&ip_address={{ record.external_id }}">By hand</a>{% endif %}{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endmacro %}
+<section class="card card-flush">
+  <h2 class="card-title">Found, not recorded yet</h2>
+  {% if found.new %}{{ found_table(found.new, false) }}{% else %}<p class="empty">Everything that answered is recorded already.</p>{% endif %}
+  {% if found.known %}
+  <details class="empty">
+    <summary>{{ found.known|length }} already recorded</summary>
+    {{ found_table(found.known, true) }}
+  </details>
+  {% endif %}
+</section>
+{% endif %}
 
 {% if waiting %}
 <section class="card card-flush">
@@ -64,7 +101,7 @@
         <tr>
           {% if caller.may("editor") %}<td><input type="checkbox" class="tick" name="row_{{ row.id }}" value="yes" aria-label="{{ row.asset.name }} is gone"></td>{% endif %}
           <td class="long"><a href="/assets/{{ row.asset_id }}">{{ row.asset.name }}</a></td><td>{{ asset_kinds[row.asset.kind].label }}</td><td class="nowrap">{{ when(row.missing_since) }}</td>
-          <td>{% if row.missing_runs == 0 %}Its pool is not connected{% elif row.asset.kind == "device" %}A physical device may only be away{% else %}Many disappeared at once{% endif %}</td>
+          <td>{{ why_waiting(row) }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -93,14 +130,14 @@
   <h2 class="card-title">Latest syncs</h2>
   {% if runs %}
   <table class="table">
-    <thead><tr><th>When</th><th>Why</th><th>Result</th><th>Listed</th><th>Added</th><th>Changed</th><th>Retired</th><th>Put back</th><th>Message</th></tr></thead>
+    <thead><tr><th>When</th><th>Why</th><th>Result</th>{% if found is none %}<th>Listed</th><th>Added</th><th>Changed</th><th>Retired</th><th>Put back</th>{% endif %}<th>Message</th></tr></thead>
     <tbody>
       {% for run in runs %}
       <tr>
         <td class="nowrap">{{ when(run.started_at or run.requested_at) }}</td>
         <td>{{ {"schedule": "On schedule", "event": "Something changed there", "check": "Second look at what is missing"}.get(run.cause, "Asked for by " ~ run.requested_by) }}</td>
         <td>{{ run_badge(run) }}</td>
-        {% for key in ("listed", "added", "changed", "retired", "restored") %}<td>{{ run.counts.get(key, "") }}</td>{% endfor %}
+        {% if found is none %}{% for key in ("listed", "added", "changed", "retired", "restored") %}<td>{{ run.counts.get(key, "") }}</td>{% endfor %}{% endif %}
         <td class="long">{{ run.error }}</td>
       </tr>
       {% endfor %}

@@ -1,0 +1,63 @@
+# Devices over SNMP
+
+Switches, access points, routers, printers, NAS units, power strips and most other
+network devices can answer questions over SNMP. InfraLedger asks for the maker,
+model, serial number, firmware, network ports, built-in parts and neighbours. It
+only reads.
+
+Tested with a Cisco Nexus switch, UniFi switches, access points, gateways and power
+strips, TrueNAS and an HP printer. What others tell depends on the device: the
+standard tables are read from all, and some tables of the maker for Cisco, UniFi,
+TrueNAS and Synology. Synology has not been tried on a real one yet.
+
+One source is one device.
+
+## 1. Let the device answer
+
+Look for SNMP in the settings of the device. Choose **SNMPv3** if it is there, and
+make a user that may **only read**, with:
+
+- a sign-in method, SHA-256 or better if there is a choice, and a password;
+- an encryption method, AES if there is a choice, and another password.
+
+If a device only has **SNMPv2c**, it uses a word called the community instead of a
+user. That word and all answers travel unencrypted, so anyone on that network can
+read them. Set another word than `public`, and allow read-only.
+
+Some devices let you name the addresses that may ask. Enter the address of the
+server that InfraLedger runs on.
+
+## 2. Add it to InfraLedger
+
+As an admin:
+
+1. **Stored logins > Add a login**, kind **SNMPv3 user** or **SNMPv2c community**.
+   Devices with the same user can share one stored login.
+2. **Sources > Add a source > Device over SNMP**, with the address and that login.
+3. The next page asks the device at once, and shows how much of each table it
+   answered. An empty table is normal: a printer has no VLANs.
+
+## What it shows
+
+- **Parts**: power supplies, fans, modules, transceivers and network ports, with
+  serial numbers where the device tells them. A part that is replaced shows in the
+  history.
+- **Links**: a neighbour that a switch reports, and that is known here by its
+  network card or serial number, is linked. A name alone is not enough. If the
+  device at the other end is off, the link stays.
+- **Tables** on the device's page: neighbours, port status, VLANs, temperatures,
+  and the MAC and IP addresses that it has seen lately. Addresses of something
+  known are linked to it. These show the last reading and have no history.
+
+The disks of a NAS are not read over SNMP. Read the NAS [over SSH](ssh.md) as well
+to have them: the two become one asset.
+
+## Good to know
+
+- Many devices stay silent when the login is wrong, just as when they are off.
+- A device that Xen Orchestra or another source already reports becomes one asset
+  with it. See [duplicates](duplicates.md).
+- When a device does not answer, nothing about it changes. It is tried again after
+  an hour.
+- When another device answers at the same address, it is recorded as a new one.
+  The old one waits on the source's page until someone says whether it is gone.

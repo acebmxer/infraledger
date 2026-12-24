@@ -1,0 +1,39 @@
+# One thing, seen by several sources
+
+A server can be known to Xen Orchestra, over SSH and over SNMP, and may have been
+added by hand before all that. InfraLedger makes one asset of it.
+
+## Joined without asking
+
+- The same ID of the virtual machine, or of the hardware.
+- The same maker and serial number. What makers leave in place of a number, such as
+  `To Be Filled By O.E.M.`, does not count.
+- The same network cards: at least half of them, and none of them seen on a third
+  device. Addresses made up by software count for virtual machines only.
+
+Not when something else speaks against it, such as a different hardware ID, and not
+when one source lists both: then it knows them apart. Cloned machines, for example,
+stay separate.
+
+## Asked first
+
+The same name, the same IP address, or a match that is not clear only makes a
+suggestion. **Duplicates** in the menu lists them, and an editor decides: **The same
+thing** or **Two things**. The answer is remembered.
+
+If something is recorded twice and not on the list, open one of the two and choose
+**This is the same as…**.
+
+## What happens when two become one
+
+- The one that was there first stays, with the parts, links and history of both.
+- What a person typed wins. After that, Xen Orchestra goes before SSH, and SSH before
+  SNMP. With several sources, the page shows where each value comes from.
+- If two sources report the same kind of part, such as network ports, those of the
+  first are shown.
+- Every join is in the history, and **Undo** on the asset's page takes the two apart
+  again. They are not joined by themselves after that.
+
+## When one source loses sight of it
+
+As long as another source still sees something, it stays in service.

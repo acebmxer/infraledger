@@ -7,7 +7,7 @@ from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import joinedload
 
-from app import sources
+from app import matching, sources
 from app.dependencies import Db, Viewer, page
 from app.fields import KINDS
 from app.models import Asset, Change, Source
@@ -24,7 +24,7 @@ def overview(request: Request, db: Db, caller: Viewer) -> Response:
         select(Asset.kind, Asset.status, func.count()).group_by(Asset.kind, Asset.status)
     )
     for kind, status, number in rows:
-        if kind in counts:
+        if kind in counts and status in counts[kind]:
             counts[kind][status] = number
     recent = db.scalars(
         select(Change).options(joinedload(Change.asset)).order_by(Change.id.desc()).limit(_RECENT)
@@ -42,4 +42,5 @@ def overview(request: Request, db: Db, caller: Viewer) -> Response:
         kinds=KINDS,
         changes=recent,
         alerts=alerts,
+        duplicates=matching.count_open(db),
     )

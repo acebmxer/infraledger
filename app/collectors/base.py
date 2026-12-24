@@ -22,6 +22,26 @@ class Part:
     details: str = ""
 
 
+@dataclass(frozen=True)
+class Neighbour:
+    """What a device says is at the other end of one of its cables."""
+
+    port: str
+    name: str = ""
+    remote_port: str = ""
+    # As in Observed.identifiers. Only these lead to a link; a name is never enough.
+    identifiers: frozenset[tuple[str, str]] = frozenset()
+
+
+@dataclass(frozen=True)
+class Table:
+    """Something to look up on the asset's page, as it is now, without a history."""
+
+    title: str
+    columns: tuple[str, ...]
+    rows: list[tuple[str, ...]]
+
+
 @dataclass
 class Observed:
     """One object as a source reports it."""
@@ -38,7 +58,12 @@ class Observed:
     links: set[tuple[str, str]] = field(default_factory=set)
     # Shown as it is now, without a history: (label, value).
     facts: list[tuple[str, str]] = field(default_factory=list)
-    # (kind, value), for recognising the same thing in another source.
+    tables: list[Table] = field(default_factory=list)
+    neighbours: list[Neighbour] = field(default_factory=list)
+    # Ports without a signal: whatever was last seen there may only be switched off.
+    quiet_ports: set[str] = field(default_factory=set)
+    # (kind, value), for recognising the same thing in another source. Kinds: uuid,
+    # smbios, serial (made by values.serial_key) and mac.
     identifiers: set[tuple[str, str]] = field(default_factory=set)
     installed: dt.date | None = None
     # What could not be told this time and so stays as it was.

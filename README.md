@@ -8,14 +8,21 @@ A self-hosted app that documents IT infrastructure by itself and records what
 changes in it, for home labs and small or medium businesses.
 
 **Status:** in development, not released. What works today: installing it,
-users and roles, records kept by hand, reading Xen Orchestra by itself, and the
-history of all of it. It reads no other systems yet.
+users and roles, records kept by hand, reading Xen Orchestra, Linux and FreeBSD
+machines and SNMP devices by itself, and the history of all of it.
 
 ## What works now
 
 - Read hosts, virtual machines, storage, networks and backup jobs from Xen
   Orchestra, and follow changes as they happen. See
   [how to set it up](docs/xen-orchestra.md).
+- Read the hardware and system of Linux and FreeBSD machines over
+  [SSH](docs/ssh.md), and of switches, printers, access points and other devices
+  over [SNMP](docs/snmp.md).
+- Search address ranges for devices that are not recorded yet. See
+  [network discovery](docs/discovery.md).
+- Keep one record for a device that several sources report, and ask when that is
+  not certain. See [duplicates](docs/duplicates.md).
 - Record physical devices, virtual machines, networks, storage and racks by
   hand, with a device's parts and the links between things.
 - See who changed what and when, for one asset or for everything in a range of
@@ -88,7 +95,7 @@ database keeps the one it was first started with, so keep that volume too.
 2. Proof tests: what read-only accounts can really read.
 3. Core: sign-in and roles, manual records, history. *(done)*
 4. Xen Orchestra. *(done)*
-5. SNMP, SSH and network discovery.
+5. SNMP, SSH and network discovery. *(done)*
 6. Active Directory.
 7. Excel and PDF exports.
 8. Rack view and network map.

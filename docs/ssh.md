@@ -1,0 +1,109 @@
+# Computers over SSH
+
+InfraLedger signs in to a computer with SSH and reads its hardware, disks, network
+ports, addresses, operating system and installed packages. It runs a fixed list of
+commands that only read, and changes nothing.
+
+Tested with Debian 13, Fedora 45 and Alpine 3.25. Made for XCP-ng hosts, Synology,
+TrueNAS and FreeBSD too, but not yet tried on real ones.
+
+One source is one computer. Its hardware does not change often, so once a day is
+the usual interval.
+
+## 1. Make a key
+
+On any computer with SSH:
+
+```bash
+ssh-keygen -t ed25519 -C infraledger -f infraledger-key
+```
+
+This makes two files: `infraledger-key`, the private key for InfraLedger, and
+`infraledger-key.pub`, for the computers it reads. One key can serve them all.
+
+## 2. Make a user on each computer
+
+Do not use root or your own account. As root on the computer to be read:
+
+```bash
+useradd --create-home --shell /bin/sh infraledger
+mkdir -m 700 /home/infraledger/.ssh
+nano /home/infraledger/.ssh/authorized_keys
+```
+
+Put the word `restrict` and then the line from `infraledger-key.pub` in that file.
+`restrict` turns off everything that InfraLedger does not need, such as tunnels:
+
+```
+restrict ssh-ed25519 AAAA... infraledger
+```
+
+Then make the files the user's own:
+
+```bash
+chown -R infraledger: /home/infraledger/.ssh
+chmod 600 /home/infraledger/.ssh/authorized_keys
+```
+
+On Alpine, `adduser -D infraledger` and then `passwd -u infraledger` replace the
+first command. On a NAS, make the user on its own web pages.
+
+## 3. Allow two programs, for serial numbers and the health of disks
+
+This step can be left out. Everything else is read without it, but the serial
+number of the computer, its memory modules and the health of its disks are for
+root alone. A rule for `sudo` allows exactly the two commands that read them.
+
+Install both programs, for example with `apt install sudo dmidecode smartmontools`.
+Then run `visudo -f /etc/sudoers.d/infraledger` as root and paste this:
+
+```
+Cmnd_Alias INFRALEDGER = /usr/sbin/dmidecode "", \
+  /usr/sbin/smartctl --json\=c -n standby -i -H -A /dev/sd[a-z], \
+  /usr/sbin/smartctl --json\=c -n standby -i -H -A /dev/sd[a-z][a-z], \
+  /usr/sbin/smartctl --json\=c -n standby -i -H -A /dev/nvme[0-9], \
+  /usr/sbin/smartctl --json\=c -n standby -i -H -A /dev/nvme[0-9][0-9]
+infraledger ALL=(root) NOPASSWD: INFRALEDGER
+```
+
+Keep it word for word. The `""` matters: with options, `dmidecode` can write files.
+A `*` in the names of the disks would let other options through as well.
+
+On FreeBSD the programs are in `/usr/local/sbin`, and the disks are named
+`/dev/ada[0-9]` and `/dev/da[0-9]`.
+
+A disk that is asleep is not woken up for this.
+
+## 4. Add it to InfraLedger
+
+As an admin:
+
+1. **Stored logins > Add a login**, kind **SSH key**: the username `infraledger`
+   and the contents of the file `infraledger-key`. A username and password works
+   too, but a key is safer.
+2. **Sources > Add a source > Computer over SSH**, with the address and that login.
+3. The next page shows the computer's host key. Compare its fingerprint with the
+   one that the computer itself gives, then trust it:
+
+   ```bash
+   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+   ```
+
+   Nothing is sent to a computer before its key is trusted. If it ever shows
+   another one, reading stops until an admin has looked at it.
+4. The page then lists what can be read and what cannot.
+
+## Good to know
+
+- A computer that Xen Orchestra or another source already reports becomes one
+  asset with it, not a second one. See [duplicates](duplicates.md).
+- When a disk, memory module or network port is replaced, the old one gets an end
+  date and the new one a start date, and both show in the history.
+- Updated packages are shown as they are now. They are not written to the history,
+  because there would be hundreds of lines a week.
+- When the computer does not answer, nothing about it changes. It is tried again
+  after an hour.
+- When another computer answers at the same address, it is recorded as a new one.
+  The old one waits on the source's page until someone says whether it is gone.
+- A container is recorded as a virtual machine, without the disks and serial
+  numbers of the computer it runs on.

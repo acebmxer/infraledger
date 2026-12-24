@@ -1,9 +1,19 @@
 {% extends "base.html" %}
-{% block title %}{{ "Edit " ~ source.name if source else "Add " ~ kind.label }}{% endblock %}
+{% block title %}{{ "Edit " ~ source.name if source else kind.action }}{% endblock %}
 {% block above %}<p class="breadcrumb">{% if source %}<a href="/sources/{{ source.id }}">{{ source.name }}</a>{% else %}<a href="/sources">Sources</a>{% endif %}</p>{% endblock %}
 {% block content %}
-{% if not logins %}
-<p class="alert alert-warn">First store the API token that InfraLedger signs in with: <a href="/logins/new?kind={{ kind.login }}">add a login</a>, then come back here.</p>
+{% set guide = "https://github.com/acebmxer/infraledger/blob/dev/docs/" ~ kind.guide %}
+{% if not source %}
+<nav class="tabs" aria-label="Kind of source">
+  {% for key, item in kinds.items() %}<a href="/sources/new?kind={{ key }}"{% if key == kind_key %} class="on" aria-current="page"{% endif %}>{{ item.label }}</a>{% endfor %}
+</nav>
+<p class="lead">{{ kind.about }} <a href="{{ guide }}">What it needs</a></p>
+{% endif %}
+{% if login_kinds and not logins %}
+<p class="alert alert-warn">First store what InfraLedger signs in with: {% for key, words in login_kinds.items() %}{% if not loop.first %} or {% endif %}<a href="/logins/new?kind={{ key }}">{{ words }}</a>{% endfor %}. Then come back here.</p>
+{% endif %}
+{% if kind_key == "discovery" %}
+<p class="alert alert-warn">This looks like an attack to a network that watches for one. A firewall that uses decoy addresses, such as UniFi with Device Guard, can cut this server off from the network as soon as the first search starts. Exclude this server there first. <a href="{{ guide }}">More about this</a></p>
 {% endif %}
 <form method="post" action="/sources/{{ source.id ~ '/edit' if source else 'new' }}" class="card stack form-narrow">
   <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -11,23 +21,37 @@
   <label for="f_name">Name</label>
   <input id="f_name" name="name" type="text" value="{{ filled.get('name', '') }}" maxlength="100" required autocomplete="off">
   <p class="hint">Shown in the history as who reported something.</p>
+  {% if kind_key == "xo" %}
   <label for="f_url">Address</label>
   <input id="f_url" name="url" type="text" value="{{ filled.get('url', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="https://xo.example.com">
   <p class="hint">With http:// the token travels unencrypted.</p>
+  {% elif kind_key == "discovery" %}
+  <label for="f_ranges">Address ranges</label>
+  <textarea id="f_ranges" name="ranges" rows="4" maxlength="2000" required autocomplete="off" spellcheck="false" placeholder="192.0.2.0/24">{{ "\n" ~ filled.get('ranges', '') }}</textarea>
+  <p class="hint">Commas or new lines between them, 4096 addresses at most. Every address is pinged and tried on a few common ports, so enter only networks that you may do that in.</p>
+  {% else %}
+  <label for="f_address">Address</label>
+  <input id="f_address" name="address" type="text" value="{{ filled.get('address', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="192.0.2.10">
+  <p class="hint">A name or an IP address. With another port than {{ "22" if kind_key == "ssh" else "161" }}: 192.0.2.10:{{ "2222" if kind_key == "ssh" else "1161" }}</p>
+  {% endif %}
+  {% if login_kinds %}
   <label for="f_login">Stored login</label>
   <select id="f_login" name="credential_id" required>
     <option value=""></option>
-    {% for login in logins %}<option value="{{ login.id }}"{% if filled.get("credential_id") == login.id|string %} selected{% endif %}>{{ login.name }}</option>{% endfor %}
+    {% for login in logins %}<option value="{{ login.id }}"{% if filled.get("credential_id") == login.id|string %} selected{% endif %}>{{ login.name }}{% if login_kinds|length > 1 %} ({{ login_kinds[login.kind] }}){% endif %}</option>{% endfor %}
   </select>
-  <p class="hint">The token of a user that may only read. <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/xen-orchestra.md">How to make one</a></p>
-  <label for="f_interval">Read everything</label>
+  <p class="hint">{{ {"xo": "The token of a user that may only read.", "ssh": "A user of its own, with an SSH key and no other rights.", "snmp": "A user that may only read. SNMPv2c sends everything unencrypted."}[kind_key] }} <a href="{{ guide }}">How to make one</a></p>
+  {% endif %}
+  <label for="f_interval">{{ "Look again" if kind_key == "discovery" else "Read everything" }}</label>
   <select id="f_interval" name="interval_minutes">
     {% for minutes, words in intervals.items() %}<option value="{{ minutes }}"{% if filled.get("interval_minutes") == minutes|string %} selected{% endif %}>{{ words }}</option>{% endfor %}
   </select>
-  <p class="hint">Changes are picked up within a minute anyway, as long as the connection holds.</p>
+  {% if kind.live %}<p class="hint">Changes are picked up within a minute anyway, as long as the connection holds.</p>{% endif %}
+  {% if kind_key == "xo" %}
   <label for="f_days">Retire missing hosts after, in days</label>
   <input id="f_days" name="retire_devices_after_days" type="text" value="{{ filled.get('retire_devices_after_days', '') }}" inputmode="numeric" maxlength="4" autocomplete="off">
   <p class="hint">Left empty: a host that is no longer listed waits until someone confirms that it is gone.</p>
+  {% endif %}
   <div class="button-row">
     <button type="submit" class="btn btn-primary">{{ "Save" if source else "Add" }}</button>
     <a class="btn" href="{{ '/sources/%d' % source.id if source else '/sources' }}">Cancel</a>

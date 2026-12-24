@@ -229,6 +229,10 @@ pre { margin: 0 0 14px; padding: 8px 10px; overflow-x: auto; }
 summary { color: var(--accent); cursor: pointer; }
 .period summary { margin-top: 6px; }
 details .line { margin-top: 8px; }
+.same { margin-top: 12px; }
+.period + .same { margin-top: 0; }
+.lookup { margin-top: 10px; }
+.lookup .table { margin-top: 6px; }
 
 /* ---- forms ---- */
 
@@ -316,6 +320,9 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .table th:first-child, .table td:first-child { padding-left: 16px; }
 .table .long { overflow-wrap: anywhere; }
 .table .details { min-width: 11.5em; }
+.table-pair { table-layout: fixed; }
+.table-pair th:first-child { width: 14em; }
+.table .as-typed { font-size: 13px; letter-spacing: normal; text-transform: none; white-space: normal; overflow-wrap: anywhere; }
 .nowrap { white-space: nowrap; }
 .end { text-align: right; }
 .gone td { color: var(--text-3); }

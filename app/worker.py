@@ -18,7 +18,7 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app import sources, sync
+from app import matching, sources, sync
 from app.collectors.base import CollectorError
 from app.config import ConfigError, Settings, load_settings
 from app.db import current_revision, make_engine, newest_revision
@@ -32,6 +32,7 @@ _LOOK_SECONDS = 2
 # Touched after every good round; app/healthcheck.py looks at its age.
 HEARTBEAT = Path("/tmp/worker-alive")
 _AT_ONCE = 4
+_LIVE = [key for key, kind in sources.KINDS.items() if kind.live]
 
 log = logging.getLogger("infraledger.worker")
 
@@ -43,6 +44,9 @@ def one_round(engine: Engine, settings: Settings) -> bool:
     with Session(engine) as db:
         purge_expired(db, settings)
         sync.forget_old_runs(db)
+        db.commit()
+        # Also what people added or changed by hand since the last sync.
+        matching.run(db, settings)
         db.commit()
     return True
 
@@ -193,7 +197,7 @@ class Syncs:
             for source, changed in db.execute(
                 select(Source, Credential.changed_at)
                 .join(Credential, Credential.id == Source.credential_id)
-                .where(Source.enabled)
+                .where(Source.enabled, Source.kind.in_(_LIVE))
             )
         }
         for source_id, (how, listener) in list(self._listeners.items()):

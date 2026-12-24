@@ -20,6 +20,8 @@ import httpx
 
 from app.collectors import tls
 from app.collectors.base import CollectorError, Listing, Observed, Part
+from app.collectors.values import real, serial_key, size_text
+from app.collectors.values import text as _text
 
 API = "/rest/v0"
 _LARGEST_ANSWER = 256 * 1024 * 1024
@@ -249,6 +251,10 @@ class Client:
                 )
 
 
+def connect(settings: dict, login: dict[str, str]) -> Client:
+    return Client(settings["url"], login["token"], settings.get("certificate"))
+
+
 # ---- what the button "Test connection" shows ----
 
 
@@ -307,10 +313,6 @@ def read(client: Client) -> Listing:
     return listing
 
 
-def _text(value: object) -> str:
-    return value.strip() if isinstance(value, str) else ""
-
-
 def _dict(value: object) -> dict:
     return value if isinstance(value, dict) else {}
 
@@ -320,17 +322,6 @@ def _tags(row: dict) -> str:
     return ", ".join(sorted(filter(None, map(_text, tags)))) if isinstance(tags, list) else ""
 
 
-def size_text(size: object) -> str:
-    """12884901888 as "12 GiB"; empty for anything that is not a size."""
-    if not isinstance(size, int | float) or size <= 0:
-        return ""
-    for unit in ("bytes", "KiB", "MiB", "GiB", "TiB"):
-        if size < 1024 or unit == "TiB":
-            break
-        size /= 1024
-    return f"{size:.1f}".removesuffix(".0") + f" {unit}"
-
-
 def _from_unix(value: object) -> dt.date | None:
     if not isinstance(value, int | float) or value <= 0:
         return None
@@ -338,21 +329,6 @@ def _from_unix(value: object) -> dt.date | None:
         return dt.datetime.fromtimestamp(value, dt.UTC).date()
     except (ValueError, OverflowError, OSError):
         return None
-
-
-# What boards report when nobody filled the value in.
-_PLACEHOLDERS = re.compile(
-    r"default string|to be filled.*|system (product name|manufacturer|version|serial number)"
-    r"|not (specified|available|applicable)|none|n/?a|unknown|oem|o\.e\.m\.|chassis serial number"
-    r"|base board serial number|0+|x+|\.+|1?234567890?|0123456789",
-    re.IGNORECASE,
-)
-
-
-def real(value: object) -> str:
-    """A maker, model or serial number, or empty when it is only a placeholder."""
-    text = _text(value)
-    return "" if _PLACEHOLDERS.fullmatch(text) else text
 
 
 _STORAGE_TYPES = {
@@ -478,6 +454,8 @@ class _Reader:
             scope=_text(row.get("$pool")),
         )
         found.fields["name"] = found.name
+        # The same one when the pool is also read another way.
+        found.identifiers.add(("uuid", row["id"]))
         if self.pools.get(found.scope):
             found.facts.append(("Pool", self.pools[found.scope]))
         return found
@@ -508,9 +486,9 @@ class _Reader:
             ),
             "mac_address": ", ".join(_text(pif.get("mac")) for pif in physical),
         }
-        found.identifiers = {("mac", _text(pif.get("mac")).lower()) for pif in physical}
-        if serial:
-            found.identifiers.add(("serial", serial))
+        found.identifiers |= {("mac", _text(pif.get("mac")).lower()) for pif in physical}
+        if number := serial_key(found.fields["manufacturer"], serial):
+            found.identifiers.add(("serial", number))
 
         chip = _dict(row.get("CPUs"))
         sockets = _dict(row.get("cpus")).get("sockets")
@@ -596,8 +574,7 @@ class _Reader:
             "description": _text(row.get("name_description")),
             "tags": _tags(row),
         }
-        found.identifiers = {("mac", _text(vif.get("MAC")).lower()) for vif in cards}
-        found.identifiers.add(("uuid", row["id"]))
+        found.identifiers |= {("mac", _text(vif.get("MAC")).lower()) for vif in cards}
         # Known only while the guest tools report them, so mostly not when it is off.
         for key in ("os", "ip_address"):
             if not found.fields[key]:

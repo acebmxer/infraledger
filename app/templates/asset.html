@@ -5,7 +5,12 @@
 {% block heading %}{{ asset.name }} {{ status_badge(asset) }}{% endblock %}
 {% block buttons %}{% if caller.may("editor") %}<a class="btn btn-primary" href="/assets/{{ asset.id }}/edit">Edit</a>{% endif %}{% endblock %}
 {% block content %}
+{% for pair in maybe %}
+{% set other = pair.second if pair.first_id == asset.id else pair.first %}
+<p class="alert alert-warn">This may be the same thing as <a href="/assets/{{ other.id }}">{{ other.name }}</a>: {{ pair.reason|lower }}. <a href="/duplicates">{{ "Decide" if caller.may("editor") else "See both" }}</a></p>
+{% endfor %}
 {% set editor = caller.may("editor") %}
+{% macro cell_with_owner(cell) %}{{ cell }}{% if cell in macs %} <a href="/assets/{{ macs[cell][0] }}">{{ macs[cell][1] }}</a>{% endif %}{% endmacro %}
 {% macro link_row(link, words, other) %}
       <tr>
         <td class="nowrap">{{ words }}</td><td class="long"><a href="/assets/{{ other.id }}">{{ other.name }}</a>{% if other.status == "retired" %} <span class="badge">Retired</span>{% endif %}</td>
@@ -24,6 +29,7 @@
       {% set origin = origins.get(field.key) %}
       <dt>{{ field.label }}</dt><dd{% if field.type == "long" %} class="keep-lines"{% endif %}>{{ asset.shown[field.key] }}
         {%- if origin and not origin.source %} <span class="dim">(typed here)</span>{% endif %}
+        {%- if several and origin and origin.source %} <span class="dim">({{ origin.source.name }})</span>{% endif %}
         {%- if origin and origin.differs %}
         <span class="differs">{{ origin.differs.source.name }} says {{ origin.differs.value }}
           {%- if editor %}
@@ -79,6 +85,18 @@
     </details>
     {% endif %}
     {% endif %}
+    {% if joins or editor %}
+    <div class="same">
+      {% for join in joins %}
+      <p class="flat">Also recorded as {{ join.absorbed.name }}: joined on {{ when(join.at) }} by {{ join.actor }}{% if join.reason %} ({{ join.reason|lower }}){% endif %}.
+        {% if editor %}<form method="post" action="/assets/{{ asset.id }}/joins/{{ join.id }}/undo" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="btn btn-quiet">Undo, these are two things</button>
+        </form>{% endif %}</p>
+      {% endfor %}
+      {% if editor %}<a href="/assets/{{ asset.id }}/join">This is the same as…</a>{% endif %}
+    </div>
+    {% endif %}
   </section>
 </div>
 
@@ -91,22 +109,31 @@
     </form>{% endif %}</h2>
   {% if record.gone_at %}<p class="alert">No longer there.</p>
   {% elif record.missing_since %}<p class="alert alert-warn">Missing there since {{ when(record.missing_since) }}. <a href="/sources/{{ record.source_id }}">See the source</a></p>
-  {% elif asset.status == "retired" %}<p class="alert alert-warn">This was retired here, but it is still there.</p>{% endif %}
+  {% elif record.id in still_there %}<p class="alert alert-warn">This was retired here, but it is still there.</p>{% endif %}
   <dl class="facts facts-wide">
     <dt>Last seen</dt><dd>{{ when(record.last_seen_at) }}</dd>
     {% for label, value in record.raw.facts %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
   </dl>
+  {% for table in record.raw.get("tables", []) %}
+  <details class="lookup">
+    <summary>{{ table.title }} ({{ table.rows|length }})</summary>
+    <table class="table">
+      <thead><tr>{% for column in table.columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for row in table.rows %}<tr>{% for cell in row %}<td class="long">{{ cell_with_owner(cell) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table>
+  </details>
+  {% endfor %}
 </section>
 {% endfor %}
 
 {% if asset.kind in with_parts and (asset.kind == "device" or asset.components or editor) %}
 <section class="card card-flush">
   <h2 class="card-title">Parts {% if editor %}<a class="btn btn-quiet" href="/assets/{{ asset.id }}/parts/new">Add a part</a>{% endif %}</h2>
-  {% if asset.components %}
+  {% if parts %}
   <table class="table">
     <thead><tr><th>Part</th><th>Name</th><th>Model</th><th>Serial number</th><th>Details</th><th>Added</th><th>Removed</th>{% if editor %}<th></th>{% endif %}</tr></thead>
     <tbody>
-      {% for part in asset.components|selectattr("removed_on", "none")|list + asset.components|rejectattr("removed_on", "none")|list %}
+      {% for part in parts %}
       <tr{% if part.removed_on %} class="gone"{% endif %}>
         <td>{{ part_kinds.get(part.kind, part.kind) }}</td><td class="long">{{ part.name }}</td><td class="long">{{ part.model }}</td><td class="mono long">{{ part.serial_number }}</td><td class="long details">{{ part.details }}</td>
         <td class="nowrap">{{ part.added_on }}{% if part.added_assumed %} <span class="badge badge-warn">assumed</span>{% endif %}</td><td class="nowrap">{{ part.removed_on or "" }}</td>
@@ -118,6 +145,7 @@
   {% else %}
   <p class="empty">No parts recorded.</p>
   {% endif %}
+  {% for what, names in other_parts %}<p class="empty">{{ what }}: {{ names }} reports these too.</p>{% endfor %}
 </section>
 {% endif %}
 

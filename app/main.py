@@ -23,6 +23,7 @@ from app.dependencies import (
     STATIC_DIR,
     CsrfFailed,
     Forbidden,
+    JoinedElsewhere,
     RedirectToLogin,
     page,
     redirect,
@@ -35,6 +36,7 @@ from app.routes import (
     assets,
     auth,
     changes,
+    duplicates,
     health,
     logins,
     overview,
@@ -88,6 +90,10 @@ def create_app(settings: Settings) -> FastAPI:
     def _sign_in_first(request: Request, exc: RedirectToLogin) -> Response:
         return redirect(f"/login?next={quote(exc.next_url, safe='/')}")
 
+    @app.exception_handler(JoinedElsewhere)
+    def _joined(request: Request, exc: JoinedElsewhere) -> Response:
+        return redirect(f"/assets/{exc.asset_id}")
+
     @app.exception_handler(CsrfFailed)
     def _old_form(request: Request, exc: CsrfFailed) -> Response:
         message = "This form is no longer valid. Go back, reload the page and try again."
@@ -122,6 +128,7 @@ def create_app(settings: Settings) -> FastAPI:
         overview,
         assets,
         changes,
+        duplicates,
         sources,
         logins,
         users,

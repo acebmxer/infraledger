@@ -8,6 +8,7 @@ The rules for something that is no longer listed:
   row lack it. The second look follows soon after the first.
 - A physical device may just be switched off or moved, so a person confirms it, unless
   the source is set to do it after some days.
+- What another source has seen since stays in service.
 - When unusually much would be retired at once, none of it is: that looks more like lost
   permissions than like a clean-up. A person then decides.
 """
@@ -26,9 +27,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app import assets as ledger
-from app import sources
+from app import matching, sources
 from app.assets import Actor
 from app.collectors.base import CollectorError, Listing, Observed, Part
+from app.collectors.values import tells_apart
 from app.config import Settings
 from app.fields import KINDS
 from app.models import (
@@ -47,7 +49,11 @@ log = logging.getLogger("infraledger.sync")
 
 SECOND_LOOK = dt.timedelta(minutes=2)
 _RETRY = dt.timedelta(minutes=10)
+# One device is often just switched off.
+_RETRY_SINGLE = dt.timedelta(hours=1)
 _KEEP_RUNS = dt.timedelta(days=14)
+# What a network discovery found once and that no longer answers.
+_KEEP_FOUND = dt.timedelta(days=30)
 # More than this many, and more than this share, is held for a person.
 _HOLD_NUMBER = 3
 _HOLD_SHARE = 0.2
@@ -82,7 +88,8 @@ def _why_due(db: Session, source: Source, now: dt.datetime) -> str | None:
     since = now - last.finished_at
     interval = dt.timedelta(minutes=source.settings["interval_minutes"])
     if last.state == "failed":
-        return "schedule" if since >= min(interval, _RETRY) else None
+        retry = _RETRY_SINGLE if sources.KINDS[source.kind].single else _RETRY
+        return "schedule" if since >= min(interval, retry) else None
     if since >= interval:
         return "schedule"
     if since >= SECOND_LOOK and db.scalar(
@@ -193,6 +200,15 @@ def run(engine: Engine, settings: Settings, run_id: int) -> None:
         current.finished_at = utcnow()
         db.commit()
         log.info("sync of %r: %s %s %s", name, current.state, current.counts, current.error)
+        if current.state == "failed":
+            return
+        try:
+            matching.run(db, settings)
+            db.commit()
+        except Exception:
+            # What was read is saved, and the worker's next round tries this again.
+            db.rollback()
+            log.exception("looking for the same things after the sync of %r failed", name)
 
 
 def _tidy(value: Any) -> Any:
@@ -234,11 +250,22 @@ def _apply(
 ) -> dict[str, int]:
     actor = Actor(source.name, "source", current.id)
     now, day = utcnow(), today(settings)
+    ledger.hold_syncs(db)
     records = {
         row.external_id: row
         for row in db.scalars(select(SourceRecord).where(SourceRecord.source_id == source.id))
     }
-    assets = _load_assets(db, {row.asset_id for row in records.values() if row.asset_id})
+    if sources.KINDS[source.kind].single:
+        for item in listing.objects:
+            _notice_another(db, item, records, now)
+    cables = {item.external_id: _cables(db, item, records) for item in listing.objects}
+    ends = select(Relationship.to_id).where(Relationship.source_id == source.id)
+    assets = _load_assets(
+        db,
+        {row.asset_id for row in records.values() if row.asset_id}
+        | {asset_id for ports in cables.values() for asset_id in ports.values()}
+        | set(db.scalars(ends)),
+    )
     new: set[int] = set()
     changed: set[int] = set()
     restored = 0
@@ -253,8 +280,11 @@ def _apply(
             db.add(record)
         if item.kind in KINDS:
             asset = assets.get(record.asset_id)
+            if asset is not None and asset.status == "joined":
+                # It was taken for an earlier stage of something listed beside it. It is not.
+                asset = None
             sizes = _steady_sizes(item, record, asset, source)
-            values = ledger.reported(item.kind, _tidy(item.fields))
+            values = ledger.reported(asset.kind if asset else item.kind, _tidy(item.fields))
             if asset is None:
                 values.setdefault("name", item.external_id)
                 asset = ledger.sync_create(
@@ -284,7 +314,7 @@ def _apply(
                 first=asset.id in new,
             ):
                 changed.add(asset.id)
-            raw = {"sizes": sizes}
+            raw = {"sizes": sizes, "cables": cables[item.external_id]}
         else:
             raw = {}
         raw |= {
@@ -292,6 +322,10 @@ def _apply(
             "name": _tidy(item.name),
             "scope": item.scope,
             "facts": [[label, _tidy(value)] for label, value in item.facts if value],
+            "tables": [
+                {"title": table.title, "columns": list(table.columns), "rows": _tidy(table.rows)}
+                for table in item.tables
+            ],
         }
         if record.raw != raw:
             record.raw = raw
@@ -299,7 +333,7 @@ def _apply(
         _present(record, current)
     db.flush()
     _identifiers(db, source, listing, records)
-    changed |= _links(db, source, listing, records, assets, new, actor)
+    changed |= _links(db, source, listing, records, cables, assets, new, actor)
 
     for external_id in listing.also_present & records.keys():
         _present(records[external_id], current)
@@ -323,6 +357,65 @@ def _present(record: SourceRecord, current: SyncRun) -> None:
     # A deletion reported since this read began is newer than what was read.
     if record.delete_seen_at and record.delete_seen_at < current.started_at:
         record.delete_seen_at = None
+
+
+def _notice_another(
+    db: Session, item: Observed, records: dict[str, SourceRecord], now: dt.datetime
+) -> None:
+    """When another device answers at the address of a source for one device, the old one
+    is set aside under a name of its own, and this one is recorded as new."""
+    record = records.get(item.external_id)
+    if record is None:
+        return
+    before: dict[str, set[str]] = {}
+    for kind, value in db.execute(
+        select(Identifier.kind, Identifier.value).where(Identifier.source_record_id == record.id)
+    ):
+        before.setdefault(kind, set()).add(value)
+    after: dict[str, set[str]] = {}
+    for kind, value in item.identifiers:
+        after.setdefault(kind, set()).add(_tidy(value))
+    for found in (before, after):
+        found["mac"] = {one for one in found.get("mac", ()) if tells_apart(one, item.kind)}
+    told = [kind for kind in ("smbios", "serial", "uuid") if before.get(kind) and after.get(kind)]
+    # Network cards get replaced, so they only count when there is nothing better.
+    told = told or [kind for kind in ("mac",) if before[kind] and after[kind]]
+    if not told or any(before[kind] & after[kind] for kind in told):
+        return
+    del records[item.external_id]
+    record.external_id = f"{item.external_id}~{record.id}"
+    record.raw = record.raw | {"replaced": True}
+    record.missing_since, record.missing_runs = now, 2
+    records[record.external_id] = record
+    db.flush()
+
+
+def _cables(db: Session, item: Observed, records: dict[str, SourceRecord]) -> dict[str, int]:
+    """Port: the asset at the other end, as far as exactly one asset is known by what the
+    neighbour says about itself."""
+    record = records.get(item.external_id)
+    own = record.asset_id if record else None
+    found: dict[str, int] = {}
+    for port, asset_id in (record.raw.get("cables", {}) if record else {}).items():
+        # Behind a port without a signal is what was there last.
+        if port in item.quiet_ports or "connected_to" in item.keep_links:
+            asset = db.get(Asset, asset_id)
+            found[port] = ledger.final(db, asset).id if asset else asset_id
+    for line in item.neighbours:
+        for kind, value in sorted(line.identifiers):
+            ids = db.scalars(
+                select(Asset.id)
+                .join(SourceRecord, SourceRecord.asset_id == Asset.id)
+                .join(Identifier, Identifier.source_record_id == SourceRecord.id)
+                .where(Identifier.kind == kind, Identifier.value == value)
+                .where(Asset.status == "active", SourceRecord.gone_at.is_(None))
+                .distinct()
+                .limit(2)
+            ).all()
+            if len(ids) == 1:
+                found[_tidy(line.port)] = ids[0]
+                break
+    return {port: asset_id for port, asset_id in found.items() if asset_id != own}
 
 
 def _steady_sizes(
@@ -365,6 +458,7 @@ def _links(
     source: Source,
     listing: Listing,
     records: dict[str, SourceRecord],
+    cables: dict[str, dict[str, int]],
     assets: dict[int, Asset],
     new: set[int],
     actor: Actor,
@@ -383,6 +477,7 @@ def _links(
             for kind, other in item.links
             if other in records and records[other].asset_id not in (None, asset_id)
         }
+        wanted |= {("connected_to", other) for other in cables[item.external_id].values()}
         before = here.get(asset_id, {})
         for key in sorted(before.keys() - wanted):
             # "Last ran there" ends once it is known to run somewhere else.
@@ -414,10 +509,22 @@ def _missing_now(
     now = utcnow()
     days = source.settings.get("retire_devices_after_days")
     ripe: list[SourceRecord] = []
+    db.flush()
+    elsewhere = set(
+        db.scalars(
+            select(SourceRecord.id).where(
+                SourceRecord.source_id == source.id, sources.seen_elsewhere()
+            )
+        )
+    )
     for record in absent:
         asset = assets.get(record.asset_id)
         if asset is None:
-            db.delete(record)  # only ever shown on the source's page
+            # Only ever shown on the source's page.
+            if record.raw.get("kind") != "found" or now - record.last_seen_at > _KEEP_FOUND:
+                db.delete(record)
+            else:
+                record.missing_since = record.missing_since or now
             continue
         if record.gone_at is not None:
             continue
@@ -425,11 +532,18 @@ def _missing_now(
         if asset.status == "retired":
             record.gone_at = now  # a person was first
             continue
+        if record.id in elsewhere:
+            record.missing_runs += 1
+            if record.raw.get("replaced"):
+                record.gone_at = now  # it has moved, and this address has another now
+            continue
         if record.raw.get("scope") not in listing.scopes:
             # Its whole pool did not answer: that says nothing about this one.
             record.missing_runs = 0
             continue
         record.missing_runs += 1
+        if record.raw.get("replaced"):
+            continue  # whether it still exists, only a person knows
         if asset.kind == "device":
             waited = now - record.missing_since
             if days and record.missing_runs >= 2 and waited >= dt.timedelta(days=days):
@@ -437,7 +551,8 @@ def _missing_now(
         elif record.delete_seen_at or record.missing_runs >= 2:
             ripe.append(record)
 
-    in_service = sum(asset.status == "active" for asset in assets.values())
+    ours = set(db.scalars(select(SourceRecord.asset_id).where(SourceRecord.source_id == source.id)))
+    in_service = sum(assets[i].status == "active" for i in ours if i is not None)
     if len(ripe) > _HOLD_NUMBER and len(ripe) > in_service * _HOLD_SHARE:
         # So a second look is not asked for again and again.
         for record in ripe:
@@ -467,10 +582,22 @@ def waiting(db: Session, source_id: int) -> list[SourceRecord]:
     )
 
 
+def why_waiting(record: SourceRecord) -> str:
+    """Why nothing was retired by itself, for the person who decides."""
+    if record.raw.get("replaced"):
+        return "Another device answers at its address now"
+    if record.missing_runs == 0:
+        return "Its pool is not connected"
+    if record.asset.kind == "device":
+        return "A physical device may only be away"
+    return "Many disappeared at once"
+
+
 def confirm_gone(
     db: Session, source_id: int, record_ids: Iterable[int], actor: Actor, settings: Settings
 ) -> int:
     """Retire what a person was shown as missing, as far as it still is."""
+    ledger.hold_syncs(db)
     shown = set(record_ids)
     rows = [row for row in waiting(db, source_id) if row.id in shown]
     assets = _load_assets(db, {row.asset_id for row in rows})

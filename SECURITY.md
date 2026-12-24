@@ -26,14 +26,19 @@ systems on it, which makes it a target worth protecting.
   system, and the database is not reachable from outside the stack.
 
 **What it does on other systems.** It only reads. Give it accounts that cannot
-change anything, so that a stolen login cannot either. For Xen Orchestra,
-[the guide](docs/xen-orchestra.md) shows how to make one.
+change anything, so that a stolen login cannot either. The guides for
+[Xen Orchestra](docs/xen-orchestra.md), [SSH](docs/ssh.md) and
+[SNMP](docs/snmp.md) show how to make one.
 
 - A login is sent only to the address an admin entered, and redirects are not
-  followed. With an `http://` address it travels unencrypted.
+  followed. With an `http://` address it travels unencrypted, and so does the
+  community of SNMPv2c. Use SNMPv3 with encryption where a device has it.
 - The server's certificate must be one that is publicly trusted or the exact one
   an admin looked at and trusted. Another one stops the sync before the login is
-  sent.
+  sent. The same goes for the host key of a machine read over SSH.
+- Network discovery sends no logins. It only looks at the address ranges an admin
+  entered. It is a port scan, and security equipment may block the server for it:
+  [the guide](docs/discovery.md) says what to do first.
 - What a system reports is treated as untrusted text. Passwords that a storage
   connection contains are not stored.
 

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ asset.name }} is the same as…{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></p>{% endblock %}
+{% block content %}
+<p class="lead">The two become one, with the values, parts, links and history of both. It can be undone on its page.</p>
+<form method="get" action="/assets/{{ asset.id }}/join" class="filters">
+  <label>Search <input type="search" name="q" value="{{ q }}" maxlength="200" autocomplete="off" spellcheck="false"></label>
+  <button type="submit" class="btn">Show</button>
+</form>
+<section class="card card-flush">
+  {% if results %}
+  <table class="table">
+    <thead><tr><th>Name</th><th>Model</th><th>Serial number</th><th>IP address</th><th></th></tr></thead>
+    <tbody>
+      {% for other in results %}
+      {% set v = other.shown %}
+      <tr>
+        <td class="long"><a href="/assets/{{ other.id }}">{{ other.name }}</a>{% if other.status == "retired" %} <span class="badge">Retired</span>{% endif %}</td>
+        <td>{{ [v.manufacturer, v.model]|select|join(" ") }}</td><td class="mono">{{ v.serial_number }}</td><td>{{ v.ip_address }}</td>
+        <td class="end">
+          <form method="post" action="/assets/{{ asset.id }}/join" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="other" value="{{ other.id }}">
+            <button type="submit" class="btn btn-quiet">This is the same</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if results|length == limit %}<p class="empty">Only the first {{ limit }} are shown. Search to find others.</p>{% endif %}
+  {% else %}
+  <p class="empty">{{ "Nothing matches." if q else "There is no other of this kind." }}</p>
+  {% endif %}
+</section>
+{% endblock %}

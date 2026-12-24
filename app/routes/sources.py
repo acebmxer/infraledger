@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+import ipaddress
+from collections.abc import Sequence
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import audit, sources, sync
+from app import audit, credentials, sources, sync
 from app.assets import Actor
-from app.collectors import tls
 from app.collectors.base import CollectorError
+from app.collectors.tls import NotTrusted
 from app.dependencies import (
     Admin,
     AppSettings,
@@ -24,13 +28,14 @@ from app.dependencies import (
     redirect,
 )
 from app.fields import KINDS as ASSET_KINDS
-from app.models import Credential, Source, SourceRecord, SyncRun
+from app.models import Asset, Credential, Source, SourceRecord, SyncRun
 from app.security import client_ip
 from app.sources import INTERVALS, KINDS, SourceError
 
 router = APIRouter(prefix="/sources")
 
 _RUNS = 15
+Short = Annotated[str, Query(max_length=300)]
 
 
 def _load(db: Session, source_id: int) -> Source:
@@ -53,7 +58,7 @@ def source_list(request: Request, db: Db, caller: Viewer) -> Response:
         (source, sources.last_run(db, source), sources.problems(db, source))
         for source in db.scalars(select(Source).order_by(func.lower(Source.name)))
     ]
-    return page(request, "sources.html", caller, rows=rows, kinds=KINDS)
+    return page(request, "sources.html", caller, rows=rows, kinds=KINDS, address=sources.address)
 
 
 def _show(
@@ -65,7 +70,7 @@ def _show(
         .order_by(SyncRun.id.desc())
         .limit(_RUNS)
     ).all()
-    jobs = db.scalars(
+    others = db.scalars(
         select(SourceRecord)
         .where(SourceRecord.source_id == source.id, SourceRecord.asset_id.is_(None))
         .order_by(SourceRecord.id)
@@ -77,23 +82,59 @@ def _show(
         source=source,
         kind=KINDS[source.kind],
         interval=INTERVALS[source.settings["interval_minutes"]],
-        login=db.get(Credential, source.credential_id),
-        certificate=(
-            tls.describe(source.settings["certificate"])
-            if source.settings.get("certificate")
-            else None
-        ),
+        address=sources.address(source),
+        login=db.get(Credential, source.credential_id) if source.credential_id else None,
+        trusted=sources.trusted(source),
         expires=sources.token_expires(source),
         runs=runs,
         busy=any(run.state in ("queued", "running") for run in runs),
         problems=sources.problems(db, source),
         waiting=sync.waiting(db, source.id),
-        jobs=[job for job in jobs if job.raw.get("kind") == "backup_job"],
+        why_waiting=sync.why_waiting,
+        jobs=[row for row in others if row.raw.get("kind") == "backup_job"],
+        described=_described(db, source) if KINDS[source.kind].single else [],
+        found=_found(db, others) if source.kind == "discovery" else None,
         asset_kinds=ASSET_KINDS,
         may_delete=not sources.has_records(db, source),
         status=status,
         **extra,
     )
+
+
+def _described(db: Session, source: Source) -> list[Asset]:
+    """What a source for one device has reported: more than one when it was replaced."""
+    return list(
+        db.scalars(
+            select(Asset)
+            .join(SourceRecord, SourceRecord.asset_id == Asset.id)
+            .where(SourceRecord.source_id == source.id, Asset.status != "joined")
+            .order_by(SourceRecord.last_seen_at.desc())
+        )
+    )
+
+
+def _found(db: Session, records: Sequence[SourceRecord]) -> dict[str, list]:
+    """What a network discovery found: ``new``, and ``known`` with the asset or the source
+    that already has the address."""
+    owners: dict[str, tuple[str, str]] = {}
+    for source in db.scalars(select(Source).order_by(Source.id)):
+        if host := source.settings.get("host"):
+            owners[host] = (f"/sources/{source.id}", source.name)
+    rows = db.execute(
+        select(Asset.id, Asset.name, Asset.shown["ip_address"].astext).where(
+            Asset.status == "active", Asset.shown.has_key("ip_address")
+        )
+    )
+    for asset_id, name, addresses in rows:
+        for one in addresses.split(", "):
+            owners[one] = (f"/assets/{asset_id}", name)
+    result: dict[str, list] = {"new": [], "known": []}
+    for record in sorted(records, key=lambda row: ipaddress.ip_address(row.external_id)):
+        facts = dict(record.raw["facts"])
+        name = facts.get("Name", "")
+        owner = owners.get(record.external_id) or owners.get(name.lower())
+        result["known" if owner else "new"].append((record, name, facts.get("Ports", ""), owner))
+    return result
 
 
 # ---- setting up ----
@@ -112,7 +153,7 @@ def _form(
 ) -> Response:
     logins = db.scalars(
         select(Credential)
-        .where(Credential.kind == KINDS[kind].login)
+        .where(Credential.kind.in_(KINDS[kind].logins))
         .order_by(func.lower(Credential.name))
     ).all()
     return page(
@@ -122,7 +163,9 @@ def _form(
         source=source,
         kind_key=kind,
         kind=KINDS[kind],
+        kinds=KINDS,
         logins=logins,
+        login_kinds={key: credentials.KINDS[key][0] for key in KINDS[kind].logins},
         intervals=INTERVALS,
         filled=filled,
         error=error,
@@ -131,10 +174,13 @@ def _form(
 
 
 @router.get("/new")
-def new(request: Request, db: Db, caller: Admin, kind: str = "xo") -> Response:
+def new(
+    request: Request, db: Db, caller: Admin, kind: str = "xo", name: Short = "", address: Short = ""
+) -> Response:
     if kind not in KINDS:
         raise HTTPException(404)
-    return _form(request, db, caller, kind, None, {"interval_minutes": "60"})
+    filled = {"interval_minutes": str(KINDS[kind].interval), "name": name, "address": address}
+    return _form(request, db, caller, kind, None, filled)
 
 
 @router.post("/new")
@@ -164,7 +210,8 @@ def edit_form(request: Request, db: Db, caller: Admin, source_id: RowId) -> Resp
     days = source.settings.get("retire_devices_after_days")
     filled = {
         "name": source.name,
-        "url": source.settings["url"],
+        # One of these is the field that this kind of source has.
+        **dict.fromkeys(("url", "address", "ranges"), sources.address(source)),
         "credential_id": str(source.credential_id),
         "interval_minutes": str(source.settings["interval_minutes"]),
         "retire_devices_after_days": str(days) if days else "",
@@ -236,9 +283,9 @@ def test(
             found, expires = sources.collector(source).check(client)
     except CollectorError as exc:
         error = str(exc)
-        if isinstance(exc, tls.NotTrusted):
+        if isinstance(exc, NotTrusted):
             try:
-                offered = tls.fetch(source.settings["url"])
+                offered = sources.offer(source)
             except CollectorError as problem:
                 error = str(problem)
     return page(
@@ -246,10 +293,12 @@ def test(
         "source_test.html",
         caller,
         source=source,
+        kind=KINDS[source.kind],
+        address=sources.address(source),
         found=found,
         expires=expires,
         offered=offered,
-        replaces=bool(source.settings.get("certificate")),
+        replaces=bool(offered and source.settings.get(offered.key)),
         error=None if offered else error,
         reason=error,
     )
@@ -257,14 +306,18 @@ def test(
 
 @router.post("/{source_id}/trust")
 def trust(request: Request, db: Db, caller: Admin, form: CheckedForm, source_id: RowId) -> Response:
-    """Trust the certificate whose fingerprint the person was shown, and no other."""
+    """Trust the certificate or host key whose fingerprint the person was shown, and no
+    other."""
     source = _load(db, source_id)
-    error = "The server showed another certificate this time. Look at it again."
+    if source.kind not in ("xo", "ssh"):
+        raise HTTPException(404)
+    what = "host key" if source.kind == "ssh" else "certificate"
+    error = f"The server showed another {what} this time. Look at it again."
     try:
-        offered = tls.fetch(source.settings["url"])
+        offered = sources.offer(source)
         if offered.fingerprint == form.get("fingerprint"):
-            sources.trust(source, offered.pem)
-            _note(db, request, caller, "source certificate trusted", source)
+            sources.trust(source, offered)
+            _note(db, request, caller, f"source {what} trusted", source)
             db.commit()
             return redirect(f"/sources/{source.id}/test")
     except CollectorError as exc:

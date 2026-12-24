@@ -193,13 +193,16 @@ class SyncRun(Base):
 class Asset(Base):
     __tablename__ = "assets"
     __table_args__ = (
-        CheckConstraint("status IN ('active', 'retired')", name="status"),
+        CheckConstraint("status IN ('active', 'retired', 'joined')", name="status"),
+        CheckConstraint("(status = 'joined') = (joined_to_id IS NOT NULL)", name="joined"),
         Index("ix_assets_status_kind", "status", "kind"),
     )
 
     id: Mapped[int] = _id()
     kind: Mapped[str]
+    # joined: it turned out to be the same thing as another asset, which now has all of it.
     status: Mapped[str] = mapped_column(server_default="active")
+    joined_to_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id"), index=True)
     name: Mapped[str]
     shown: Mapped[dict[str, Any]]
     # Every shown value in lower case, one per line, for the search box.
@@ -364,6 +367,58 @@ class Identifier(Base):
     )
     kind: Mapped[str]
     value: Mapped[str]
+
+
+class Join(Base):
+    """Two assets that are one thing: all of ``absorbed`` went to ``kept``. It holds what is
+    needed to take them apart again."""
+
+    __tablename__ = "joins"
+    __table_args__ = (
+        CheckConstraint("kept_id <> absorbed_id", name="not_itself"),
+        Index(
+            "uq_joins_absorbed",
+            "absorbed_id",
+            unique=True,
+            postgresql_where=text("undone_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = _id()
+    kept_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    absorbed_id: Mapped[int] = mapped_column(ForeignKey("assets.id"))
+    at: Mapped[dt.datetime] = _now()
+    # A name, not a link: the entry outlives the account.
+    actor: Mapped[str]
+    reason: Mapped[str]
+    moved: Mapped[dict[str, Any]]
+    undone_at: Mapped[dt.datetime | None]
+    undone_by: Mapped[str] = mapped_column(server_default="")
+
+    absorbed: Mapped[Asset] = relationship(foreign_keys=[absorbed_id])
+
+
+class AssetPair(Base):
+    """Two assets that may be the same thing, or that a person said are not."""
+
+    __tablename__ = "asset_pairs"
+    __table_args__ = (
+        CheckConstraint("first_id < second_id", name="order"),
+        CheckConstraint("state IN ('open', 'rejected')", name="state"),
+        UniqueConstraint("first_id", "second_id", name="uq_asset_pairs_pair"),
+    )
+
+    id: Mapped[int] = _id()
+    first_id: Mapped[int] = mapped_column(ForeignKey("assets.id"))
+    second_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    state: Mapped[str] = mapped_column(server_default="open")
+    reason: Mapped[str]
+    created_at: Mapped[dt.datetime] = _now()
+    decided_at: Mapped[dt.datetime | None]
+    decided_by: Mapped[str] = mapped_column(server_default="")
+
+    first: Mapped[Asset] = relationship(foreign_keys=[first_id])
+    second: Mapped[Asset] = relationship(foreign_keys=[second_id])
 
 
 class Change(Base):

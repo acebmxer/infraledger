@@ -6,6 +6,9 @@
 {% for source, level, words in alerts %}
 <p class="alert {{ 'alert-error' if level == 'crit' else 'alert-warn' }}"><a href="/sources/{{ source.id }}">{{ source.name }}</a>: {{ words }}</p>
 {% endfor %}
+{% if duplicates %}
+<p class="alert alert-warn"><a href="/duplicates">Possible duplicates</a>: {{ duplicates }} {{ "pair waits" if duplicates == 1 else "pairs wait" }} for someone to say whether they are the same thing.</p>
+{% endif %}
 <div class="tiles">
   {% for key, kind in kinds.items() %}
   <a class="tile" href="/assets?kind={{ key }}">

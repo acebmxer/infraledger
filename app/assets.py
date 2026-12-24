@@ -11,7 +11,7 @@ import datetime as dt
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, text, tuple_, update
 from sqlalchemy.orm import Session
 
 from app.collectors.base import Part
@@ -26,7 +26,18 @@ from app.fields import (
     clean,
     parse_date,
 )
-from app.models import Asset, AssetValue, Change, Component, LifecyclePeriod, Relationship, Source
+from app.models import (
+    Asset,
+    AssetPair,
+    AssetValue,
+    Change,
+    Component,
+    Join,
+    LifecyclePeriod,
+    Relationship,
+    Source,
+    SourceRecord,
+)
 from app.security import utcnow
 
 
@@ -69,6 +80,16 @@ def _record(
         )
     )
     asset.changed_at = utcnow()
+
+
+# Any fixed number, other than the one in app/db.py.
+_WRITE_LOCK = 4_917_236_052
+
+
+def hold_syncs(db: Session) -> None:
+    """Until the transaction ends, no sync writes and nothing else is joined: either could
+    otherwise write to an asset that the other just joined to another one."""
+    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _WRITE_LOCK})
 
 
 def lock(db: Session, asset_id: int) -> Asset | None:
@@ -397,10 +418,17 @@ def links_of(db: Session, asset: Asset) -> list[tuple[Relationship, str, Asset]]
         )
     )
     found = []
-    for row in rows:
+    seen = set()
+    # Once each, though two switches both report the cable between them. One that a
+    # person made comes first: that one can be removed.
+    for row in sorted(rows, key=lambda row: (row.source_id is not None, row.id)):
         forward = row.from_id == asset.id
         words = LINK_KINDS[row.kind][0 if forward else 1]
-        found.append((row, words, row.to_asset if forward else row.from_asset))
+        other = row.to_asset if forward else row.from_asset
+        if other.status == "joined" or (words, other.id) in seen:
+            continue
+        seen.add((words, other.id))
+        found.append((row, words, other))
     return sorted(found, key=lambda item: (item[1], item[2].name.lower(), item[0].id))
 
 
@@ -524,6 +552,18 @@ def sync_parts(
     """Bring the parts this source reports up to date. Kinds in ``keep`` it could not list
     this time. For an asset's ``first`` sync its parts are not each written to the history."""
     given = {part.key: part for part in parts}
+    ranks = _ranks(asset) | {source.id: (source.rank, source.id)}
+    better = {
+        row.kind
+        for row in asset.components
+        if row.removed_on is None and ranks.get(row.source_id, ranks[source.id]) < ranks[source.id]
+    }
+
+    def record(kind: str, *what: str) -> None:
+        # Another source already tells the history of parts of this kind.
+        if kind not in better:
+            _record(db, asset, actor, *what)
+
     here = {
         row.external_id: row
         for row in asset.components
@@ -541,6 +581,16 @@ def sync_parts(
                     for old in gone
                     if (old.kind, old.name, _part_about(old))
                     == (part.kind, part.name, _part_about(part))
+                ),
+                None,
+            ) or next(
+                # Its serial number could not be read before, or no longer.
+                (
+                    old
+                    for old in gone
+                    if (old.kind, old.name) == (part.kind, part.name)
+                    and not (old.serial_number and part.serial_number)
+                    and (old.model == part.model or not (old.model and part.model))
                 ),
                 None,
             )
@@ -561,35 +611,80 @@ def sync_parts(
             )
             asset.components.append(row)
             if not first:
-                _record(db, asset, actor, "part added", component_words(row), new=_part_about(row))
+                record(row.kind, "part added", component_words(row), "", _part_about(row))
             changed = True
             continue
         words = component_words(row)
         for field, label in _PART_FIELDS.items():
             old, new = getattr(row, field), getattr(part, field)
             if old != new:
-                _record(db, asset, actor, "changed", f"{words}: {label.lower()}", old, new)
+                record(row.kind, "changed", f"{words}: {label.lower()}", old, new)
                 setattr(row, field, new)
                 changed = True
     for row in gone:
         row.removed_on = max(today, row.added_on)
         day = row.removed_on.isoformat()
-        _record(db, asset, actor, "part removed", component_words(row), new=day)
+        record(row.kind, "part removed", component_words(row), "", day)
         changed = True
     return changed
+
+
+def _ranks(asset: Asset) -> dict[int, tuple[int, int]]:
+    return {v.source_id: (v.source.rank, v.source_id) for v in asset.values if v.source}
+
+
+def parts_to_show(asset: Asset) -> tuple[list[Component], dict[str, set[int]]]:
+    """An asset's parts, those in place first, and which sources were left out per kind.
+
+    Two sources that both see the network ports see the same ones, so of each kind only
+    the best-ranked source's are shown, with those that a person added.
+    """
+    ranks = _ranks(asset)
+    worst = (2**31, 0)
+    leaders: dict[str, tuple[bool, tuple[int, int], int]] = {}
+    for part in asset.components:
+        if part.source_id is not None:
+            rank = (part.removed_on is not None, ranks.get(part.source_id, worst), part.source_id)
+            leaders[part.kind] = min(leaders.get(part.kind, rank), rank)
+    shown: list[Component] = []
+    left_out: dict[str, set[int]] = {}
+    for part in asset.components:
+        if part.source_id is None or part.source_id == leaders[part.kind][2]:
+            shown.append(part)
+        elif part.removed_on is None:
+            left_out.setdefault(part.kind, set()).add(part.source_id)
+    return sorted(shown, key=lambda part: part.removed_on is not None), left_out
 
 
 def sync_link(
     db: Session, asset: Asset, other: Asset, kind: str, source: Source, actor: Actor, *, first: bool
 ) -> None:
+    known = _reported_otherwise(db, asset, other, kind, source.id)
     db.add(Relationship(from_id=asset.id, to_id=other.id, kind=kind, source_id=source.id))
-    if not first:
+    if not first and not known:
         forward, backward = LINK_KINDS[kind]
         _record(db, asset, actor, "link added", forward, new=other.name)
         _record(db, other, actor, "link added", backward, new=asset.name)
 
 
+def _reported_otherwise(db: Session, asset: Asset, other: Asset, kind: str, source_id: int) -> bool:
+    """Whether the history has this link already: from another source, or read from the
+    other end, as with a cable between two switches."""
+    ends = [(asset.id, other.id)]
+    if len(set(LINK_KINDS[kind])) == 1:
+        ends.append((other.id, asset.id))
+    rows = db.execute(
+        select(Relationship.from_id, Relationship.source_id).where(
+            tuple_(Relationship.from_id, Relationship.to_id).in_(ends), Relationship.kind == kind
+        )
+    )
+    return any(row != (asset.id, source_id) for row in rows)
+
+
 def sync_unlink(db: Session, link: Relationship, asset: Asset, other: Asset, actor: Actor) -> None:
+    if _reported_otherwise(db, asset, other, link.kind, link.source_id):
+        db.delete(link)
+        return
     forward, backward = LINK_KINDS[link.kind]
     _record(db, asset, actor, "link removed", forward, old=other.name)
     _record(db, other, actor, "link removed", backward, old=asset.name)
@@ -615,3 +710,218 @@ def sync_restore(db: Session, asset: Asset, actor: Actor, *, today: dt.date) -> 
     asset.status = "active"
     asset.revision += 1
     _record(db, asset, actor, "restored", new=back.isoformat())
+
+
+# ---- two assets that are one thing (decided by app/matching.py or a person) ----
+
+
+def seen(record: SourceRecord) -> bool:
+    """Whether its source listed it the last time everything was read."""
+    return record.missing_since is None and record.gone_at is None
+
+
+def family(db: Session, asset_id: int) -> list[int]:
+    """The asset and all that were joined to it, whose history is now its history too."""
+    found, more = [asset_id], [asset_id]
+    while more:
+        more = list(db.scalars(select(Asset.id).where(Asset.joined_to_id.in_(more))))
+        found += more
+    return found
+
+
+def final(db: Session, asset: Asset) -> Asset:
+    """The asset that now has everything of this one."""
+    while asset.joined_to_id is not None:
+        asset = db.get_one(Asset, asset.joined_to_id)
+    return asset
+
+
+def _records_of(db: Session, asset: Asset) -> list[SourceRecord]:
+    return list(db.scalars(select(SourceRecord).where(SourceRecord.asset_id == asset.id)))
+
+
+def join(
+    db: Session, first: Asset, second: Asset, actor: Actor, *, reason: str, today: dt.date
+) -> Asset:
+    """Make two assets one, and return the one that stays. The caller holds syncs and has
+    locked both. Nothing is thrown away: ``separate`` takes them apart again."""
+    if first.id == second.id or "joined" in (first.status, second.status):
+        raise AssetError("These are already one.")
+    if first.kind != second.kind:
+        raise AssetError("Only two of the same kind can be the same thing.")
+    records = {asset.id: _records_of(db, asset) for asset in (first, second)}
+    # The one that was retired, or was there first, has the longer story.
+    kept, absorbed = sorted((first, second), key=lambda a: (a.status != "retired", a.id))
+    both = {r.source_id for r in records[kept.id]} & {r.source_id for r in records[absorbed.id]}
+    for source_id in both:
+        now = [
+            asset
+            for asset in (kept, absorbed)
+            if any(r.source_id == source_id and seen(r) for r in records[asset.id])
+        ]
+        if len(now) == 2:
+            name = db.get_one(Source, source_id).name
+            raise AssetError(f"{name} lists both of these, so they are two things.")
+        if now == [absorbed]:
+            # What the source still lists has to stay the one that it describes.
+            kept, absorbed = absorbed, kept
+    if absorbed.status == "retired":
+        if kept.status == "active" and both:
+            raise AssetError("One of these is retired. Put it back in service first.")
+        kept, absorbed = absorbed, kept
+    if kept.status == "retired":
+        if absorbed.status == "retired":
+            raise AssetError("Both of these are retired. Put one back in service first.")
+        sync_restore(db, kept, actor, today=today)
+    db.flush()
+
+    before = dict(kept.shown)
+    moving = [r for r in records[absorbed.id] if r.source_id not in both]
+    for record in records[absorbed.id]:
+        if record.source_id in both:
+            record.gone_at = record.gone_at or utcnow()
+    sources = {record.source_id for record in moving}
+    own = {value.field for value in kept.values if value.source_id is None}
+    values = [
+        value.id
+        for value in absorbed.values
+        if value.source_id in sources or (value.source_id is None and value.field not in own)
+    ]
+    hand_values = [v.id for v in absorbed.values if v.source_id is None and v.id in values]
+    parts = [p.id for p in absorbed.components if p.source_id is None or p.source_id in sources]
+    hand_parts = [p.id for p in absorbed.components if p.source_id is None]
+    moved = {
+        "records": [record.id for record in moving],
+        "values": hand_values,
+        "parts": hand_parts,
+        "links": _move_links(db, absorbed, kept),
+        "period": None,
+    }
+    mine, other = kept.periods[-1], absorbed.periods[-1]
+    earlier = other.installed_on < mine.installed_on
+    follows = len(kept.periods) == 1 or other.installed_on >= kept.periods[-2].removed_on
+    if follows and (
+        (mine.installed_assumed and not other.installed_assumed)
+        or (mine.installed_assumed == other.installed_assumed and earlier)
+    ):
+        moved["period"] = [
+            mine.id,
+            mine.installed_on.isoformat(),
+            mine.installed_assumed,
+            other.installed_on.isoformat(),
+        ]
+        mine.installed_on, mine.installed_assumed = other.installed_on, other.installed_assumed
+    absorbed.status, absorbed.joined_to_id = "joined", kept.id
+    absorbed.revision += 1
+    db.add(
+        Join(kept_id=kept.id, absorbed_id=absorbed.id, actor=actor.name, reason=reason, moved=moved)
+    )
+    db.flush()
+    for table, ids in ((SourceRecord, moved["records"]), (AssetValue, values), (Component, parts)):
+        db.execute(update(table).where(table.id.in_(ids)).values(asset_id=kept.id))
+    _reload(db, kept, absorbed)
+    _record(db, kept, actor, "joined", reason, new=absorbed.name)
+    _settle(db, kept, before, actor)
+    return kept
+
+
+def _reload(db: Session, *assets: Asset) -> None:
+    db.flush()
+    for asset in assets:
+        db.expire(asset, ["values", "components"])
+
+
+def _move_links(
+    db: Session, old: Asset, new: Asset, only: Iterable[int] | None = None, sources=()
+) -> list[int]:
+    """Point the links of one asset at another, and return their IDs. A link between the
+    two, or one that the other has already, stays behind."""
+    rows = db.scalars(
+        select(Relationship).where(
+            or_(Relationship.from_id == old.id, Relationship.to_id == old.id)
+        )
+    ).all()
+    there = {
+        (row.from_id, row.to_id, row.kind, row.source_id)
+        for row in db.scalars(
+            select(Relationship).where(
+                or_(Relationship.from_id == new.id, Relationship.to_id == new.id)
+            )
+        )
+    }
+    moved = []
+    for row in rows:
+        if only is not None and row.id not in only and row.source_id not in sources:
+            continue
+        ends = [new.id if end == old.id else end for end in (row.from_id, row.to_id)]
+        key = (*ends, row.kind, row.source_id)
+        if ends[0] == ends[1] or key in there:
+            continue
+        there.add(key)
+        row.from_id, row.to_id = ends
+        moved.append(row.id)
+    db.flush()
+    return moved
+
+
+def separate(db: Session, join: Join, actor: Actor) -> Asset:
+    """Undo a join: the other asset is there again, with what was its own and what its
+    sources reported since. They are not joined by themselves again. The caller holds
+    syncs and has locked both."""
+    if join.undone_at is not None:
+        raise AssetError("These were already taken apart.")
+    absorbed = join.absorbed
+    root = final(db, absorbed)
+    before = dict(root.shown)
+    moved = join.moved
+    records = [r for r in _records_of(db, root) if r.id in moved["records"]]
+    sources = {record.source_id for record in records}
+    values = [
+        value.id
+        for value in root.values
+        if value.source_id in sources or (value.source_id is None and value.id in moved["values"])
+    ]
+    parts = [
+        part.id
+        for part in root.components
+        if part.source_id in sources or (part.source_id is None and part.id in moved["parts"])
+    ]
+    _move_links(db, root, absorbed, set(moved["links"]), sources)
+    if moved["period"]:
+        period_id, day, assumed, taken = moved["period"]
+        for period in root.periods:
+            # Only as long as nobody corrected it since.
+            if period.id == period_id and period.installed_on.isoformat() == taken:
+                period.installed_on, period.installed_assumed = dt.date.fromisoformat(day), assumed
+    absorbed.status, absorbed.joined_to_id = "active", None
+    join.undone_at, join.undone_by = utcnow(), actor.name
+    db.flush()
+    for table, ids in (
+        (SourceRecord, [record.id for record in records]),
+        (AssetValue, values),
+        (Component, parts),
+    ):
+        db.execute(update(table).where(table.id.in_(ids)).values(asset_id=absorbed.id))
+    _reload(db, root, absorbed)
+    for asset in (root, absorbed):
+        if "name" not in resolve(asset.values):
+            asset.values.append(AssetValue(field="name", value=asset.name))
+    _refresh(absorbed)
+    absorbed.revision += 1
+    _record(db, root, actor, "separated", new=absorbed.name)
+    _record(db, absorbed, actor, "separated", new=root.name)
+    _settle(db, root, before, actor)
+    reject(db, root, absorbed, actor)
+    return absorbed
+
+
+def reject(db: Session, first: Asset, second: Asset, actor: Actor) -> None:
+    """A person says that these are two things."""
+    low, high = sorted((first.id, second.id))
+    pair = db.scalar(
+        select(AssetPair).where(AssetPair.first_id == low, AssetPair.second_id == high)
+    )
+    if pair is None:
+        pair = AssetPair(first_id=low, second_id=high, reason="")
+        db.add(pair)
+    pair.state, pair.decided_at, pair.decided_by = "rejected", utcnow(), actor.name
