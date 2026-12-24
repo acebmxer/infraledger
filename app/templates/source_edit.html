@@ -24,17 +24,11 @@
     <input id="f_name" name="name" type="text" value="{{ filled.get('name', '') }}" maxlength="100" required autocomplete="off">
     <p class="hint">Shown in the history as who reported something.</p>
   </div>
-  {% if kind_key == "xo" %}
+  {% if kind.url %}
   <div class="field">
     <label for="f_url">Address</label>
-    <input id="f_url" name="url" type="text" value="{{ filled.get('url', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="https://xo.example.com">
-    <p class="hint">With http:// the token travels unencrypted.</p>
-  </div>
-  {% elif kind_key == "unifi" %}
-  <div class="field">
-    <label for="f_url">Address</label>
-    <input id="f_url" name="url" type="text" value="{{ filled.get('url', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="https://192.0.2.1">
-    <p class="hint">The console's own web page on your network, not unifi.ui.com. A UniFi Network server of your own usually has :8443 at the end.</p>
+    <input id="f_url" name="url" type="text" value="{{ filled.get('url', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="{{ kind.url }}">
+    <p class="hint">{{ kind.url_hint }}</p>
   </div>
   {% elif kind_key == "discovery" %}
   <div class="field">
@@ -59,7 +53,7 @@
   <div class="field">
     <label for="f_address">Address</label>
     <input id="f_address" name="address" type="text" value="{{ filled.get('address', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="192.0.2.10">
-    <p class="hint">A name or an IP address.</p>
+    <p class="hint">A name or an IP address{% if kind.port %}, with the port behind it if that is not {{ kind.port }}{% endif %}.</p>
   </div>
   {% endif %}
   {% if kind.logins %}
@@ -69,7 +63,7 @@
       <option value=""></option>
       {% for login in logins %}<option value="{{ login.id }}"{% if filled.get("credential_id") == login.id|string %} selected{% endif %}>{{ login.name }}{% if login_kinds|length > 1 %} ({{ login_kinds[login.kind] }}){% endif %}</option>{% endfor %}
     </select>
-    <p class="hint">{{ {"xo": "The token of a user that may only read.", "unifi": "An API key, stored as \"API token or key\". Make it as an admin that may only view.", "ad": "An ordinary user of the domain without any other rights, as name@example.com."}[kind_key] }} <a href="{{ guide }}">How to make one</a></p>
+    <p class="hint">{{ kind.login_hint }} <a href="{{ guide }}">How to make one</a></p>
   </div>
   {% endif %}
   <div class="field">
@@ -79,14 +73,14 @@
     </select>
     {% if kind.live %}<p class="hint">Changes are picked up within a minute anyway, as long as the connection holds.</p>{% endif %}
   </div>
-  {% if kind_key == "xo" %}
+  {% if kind.after == "retire_devices_after_days" %}
   <div class="field">
     <label for="f_days">Retire missing hosts after, in days</label>
     <input id="f_days" name="retire_devices_after_days" type="text" value="{{ filled.get('retire_devices_after_days', '') }}" inputmode="numeric" maxlength="4" autocomplete="off">
     <p class="hint">Left empty: a host that is no longer listed waits until someone confirms that it is gone.</p>
   </div>
   {% endif %}
-  {% if kind_key == "ad" %}
+  {% if kind.after == "forget_people_after_days" %}
   <div class="field">
     <label for="f_forget">Forget people after, in days</label>
     <input id="f_forget" name="forget_people_after_days" type="text" value="{{ filled.get('forget_people_after_days', '') }}" inputmode="numeric" maxlength="4" autocomplete="off">
@@ -96,7 +90,7 @@
   </div>
   {% if kind_key == "device" %}
   <h2 class="form-part">Ways to read it</h2>
-  <p class="hint form-lead">Choose a stored login for every way that this device offers. What they tell is combined, so more ways give more details. A way without a login is never tried, and each is tried only once per reading, to not set off a lock.</p>
+  <p class="hint form-lead">Choose a stored login for every way that this device offers. What they tell is combined, so more ways give more details. A way that is not used is never tried, and each is tried only once per reading, to not set off a lock.</p>
   {% if not unifi and not source %}<p class="hint form-lead">For the API key of a UniFi console, <a href="/sources/new?kind=unifi">add UniFi</a> instead.</p>{% endif %}
   <div class="form-grid">
   {% if unifi %}
@@ -117,9 +111,10 @@
       {% for name, one in choices[key].items() %}<option value="{{ name }}"{% if filled.get(key ~ "_system") == name %} selected{% endif %}>{{ one.label }}{% if one.logins|length < way.logins|length %} ({{ login_kinds[one.logins[0]] }}){% endif %}</option>{% endfor %}
     </select>
     {% endif %}
-    <label for="f_{{ key }}_login">Stored login</label>
+    <label for="f_{{ key }}_login">{{ "Stored login" if way.logins else "Read it this way" }}</label>
     <select id="f_{{ key }}_login" name="{{ key }}_credential_id">
       <option value="">Not used</option>
+      {% if way.open %}<option value="none"{% if filled.get(key ~ "_credential_id") == "none" %} selected{% endif %}>Without a login</option>{% endif %}
       {% for login in logins if login.kind in way.logins %}<option value="{{ login.id }}"{% if filled.get(key ~ "_credential_id") == login.id|string %} selected{% endif %}>{{ login.name }} ({{ login_kinds[login.kind] }})</option>{% endfor %}
     </select>
     {% if way.board %}

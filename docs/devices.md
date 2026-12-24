@@ -1,12 +1,14 @@
 # Devices
 
-A server, NAS, switch, access point, printer or other device is added once, with every
+A server, NAS, switch, access point, printer, camera or other device is added once, with every
 way in which it can be read. InfraLedger reads all of them and makes one record of what
 they tell. It only reads.
 
 The ways so far:
 
 - **[SSH](ssh.md)**, for computers, servers and NAS units.
+- **[WinRM](windows.md)**, for Windows computers and servers, with the virtual machines of
+  Hyper-V.
 - **[SSH command line](cli.md)**, for switches, routers and firewalls, with the commands of
   their own system.
 - **[Web API](api.md)**, for firewalls, switches and routers that have one, such as those
@@ -18,9 +20,14 @@ The ways so far:
   an iDRAC or iLO, which answers also while the server is off.
 - **[SNMP](snmp.md)**, for switches, access points, printers, power units and most other
   network devices, and for many servers and NAS units too.
+- **[IPP](printers.md)**, for printers, with what is left of the ink or toner.
+- **[ONVIF](cameras.md)**, for cameras and video recorders.
+- **[Docker API](docker.md)**, for the containers of a computer with Docker or Podman.
 
-UniFi devices can be read all at once from their console instead, or as well: see
-[UniFi](unifi.md).
+Some systems know many devices at once, and are a source of their own, instead or as well: a
+[UniFi](unifi.md) console, [Xen Orchestra](xen-orchestra.md), [Proxmox VE](proxmox.md),
+[VMware](vmware.md), [Kubernetes](kubernetes.md), and a server that looks after
+[UPS units](ups.md).
 
 ## Add a device
 
@@ -29,7 +36,8 @@ As an admin:
 1. **Stored logins > Add a login**: one for each way that the device offers. The guide of
    each way says how to make a login that may only read.
 2. **Sources > Add a source > Device**, with the address. Under **Ways to read it**,
-   choose the stored login for each way. The others stay on **Not used**. Fill in a port
+   choose the stored login for each way, or **Without a login** for a printer or a Docker proxy
+   that needs none. The others stay on **Not used**. Fill in a port
    only when the device uses an unusual one, and the address of a management board when it
    has one of its own.
 3. The next page tries every way at once. For SSH and NETCONF, compare the host key and
@@ -41,9 +49,10 @@ A way can be added later, or taken away: open the source and choose **Edit**.
 
 ## How it becomes one record
 
-- Each detail comes from the best way that has it, in this order: SSH, the TrueNAS API,
-  Redfish, IPMI, SNMP, the web API, NETCONF, RESTCONF, the SSH command line. What the first lacks, such as
-  a serial number that only root may read, comes from the next.
+- Each detail comes from the best way that has it, in this order: SSH, WinRM, the TrueNAS API,
+  Redfish, IPMI, SNMP, IPP, ONVIF, the web API, NETCONF, RESTCONF, the SSH command line, the
+  Docker API. What the first lacks, such as a serial number that only root may read, comes from
+  the next.
 - Disks that only a management board sees, such as those behind a RAID controller, are added
   to the ones that the system itself sees.
 - When a way does not answer, what it told before stays, and the others are still read.
@@ -58,11 +67,11 @@ A way can be added later, or taken away: open the source and choose **Edit**.
 
 The ZFS pools of a device are read over [SSH](ssh.md) or the [TrueNAS API](truenas.md) and
 listed under **Storage**. That page has a section of its own for each source, so the
-shares that Xen Orchestra reports are apart from the pools of the NAS they are on. Storage
+shares that a hypervisor reports are apart from the pools of the NAS they are on. Storage
 added by hand is in the last section. **On device** says what a storage is on:
 
 - the device that reports the pool;
-- for a share, such as one that Xen Orchestra reports, the one device with that address;
+- for a share, such as one that a hypervisor reports, the one device with that address;
 - for a storage without an address, the host that uses it, if it is only one.
 
 It stays empty when that is not certain. The page of the device lists the same under

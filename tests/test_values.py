@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 
 from app.assets import Actor, create, edit
+from app.collectors.values import id_orders
 from app.models import AssetValue, Source
 
 WHO = Actor("someone")
@@ -48,3 +49,12 @@ def test_saving_a_form_does_not_freeze_synced_values(db):
     asset = _synced_asset(db)
     edit(db, asset, dict(asset.shown) | {"owner": "IT"}, WHO, revision=str(asset.revision))
     assert set(_own(asset)) == {"name", "purpose", "owner"}
+
+
+def test_the_id_in_a_mainboard_in_both_orders():
+    one, other = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "3c2d1e0f-5a4b-7869-8796-a5b4c3d2e1f0"
+    assert id_orders(one) == id_orders(other.upper()) == {one, other}
+    # Left empty, or the same in every board of a kind.
+    for raw in ("", "no", "ffffffff-ffff-ffff-ffff-ffffffffffff"):
+        assert id_orders(raw) == set()
+    assert id_orders("03000200-0400-0500-0006-000700080009") == set()

@@ -97,6 +97,9 @@ class Observed:
     fill_fields: set[str] = field(default_factory=set)
     # field: its size in bytes. It has to move by some percent to count as a change.
     sizes: dict[str, int] = field(default_factory=dict)
+    # It cannot tell whether it is a computer or a virtual machine. One that is known already
+    # decides that.
+    unsure: bool = False
     # Which of these are exact, and not a count that moves a little by itself.
     exact_sizes: set[str] = field(default_factory=set)
 
@@ -108,6 +111,9 @@ class Listing:
     complete: bool = True
     # IDs that were there but are not in ``objects``. They are not missing.
     also_present: set[str] = field(default_factory=set)
+    # Of a way to read a device: kinds of object that it may not list, so what it told of them
+    # before stays.
+    unread: set[str] = field(default_factory=set)
     # The parts of the source that answered. What belongs to another is left alone.
     scopes: set[str] = field(default_factory=set)
     # What went wrong, for people.

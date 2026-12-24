@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import re
 import time
-import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -19,7 +18,7 @@ from app.collectors.api import NotThere, Talk
 from app.collectors.base import CollectorError, Listing, Part, Refused, Table
 from app.collectors.equipment import neighbour
 from app.collectors.server import Card, Told
-from app.collectors.values import mac, made_up, maker_key, real, size_text
+from app.collectors.values import id_orders, mac, made_up, maker_key, real, size_text
 from app.collectors.values import text as _text
 from app.collectors.web import Unavailable, Web
 
@@ -416,7 +415,7 @@ class _Server:
         told.name = _words(system.get("HostName"))
         told.asset_tag = _words(system.get("AssetTag")) or _words(case.get("AssetTag"))
         told.firmware = _words(system.get("BiosVersion"))
-        told.ids = _orders(_text(system.get("UUID")))
+        told.ids = id_orders(_text(system.get("UUID")))
         host = _at(system, "Oem", "Hpe", "HostOS") or _at(system, "Oem", "Hp", "HostOS")
         told.os = " ".join(filter(None, map(_words, map(_dict(host).get, ("OsName", "OsVersion")))))
         if real(told.os.partition(" ")[0]) == "":
@@ -774,19 +773,6 @@ class _Server:
                 rows.append((_words(row.get("Name")) or _text(row.get("Id")), version))
         rows = list(dict.fromkeys(rows))
         self.told.tables.append(Table("Firmware", ("Part", "Version"), rows))
-
-
-def _orders(raw: str) -> set[str]:
-    """The ID of a mainboard. Half of it can be written in two orders of bytes, and boards do
-    not agree with the systems on them which it is."""
-    try:
-        one = uuid.UUID(raw)
-    except ValueError:
-        return set()
-    # Boards without one of their own repeat a few characters.
-    if len(set(one.hex)) <= 3 or one.hex.startswith("030002000400"):
-        return set()
-    return {str(one), str(uuid.UUID(bytes_le=one.bytes))}
 
 
 def _link(value: object) -> str:

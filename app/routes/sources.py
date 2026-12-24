@@ -91,7 +91,7 @@ def _show(
         source=source,
         kind=KINDS[source.kind],
         kind_words=sources.kind_words(source),
-        ways=sorted(source.ways, key=lambda way: (way.credential_id is None, WAYS[way.way].rank)),
+        ways=sorted(source.ways, key=lambda way: (not way.used, WAYS[way.way].rank)),
         way_kinds=WAYS,
         way_words=sources.way_words,
         way_trusted=sources.trusted,
@@ -117,6 +117,7 @@ def _show(
         if source.kind in ("discovery", "unifi")
         else None,
         wifi=[row for row in others if row.raw.get("kind") == "wifi"],
+        workloads=[row for row in others if row.raw.get("kind") == "workload"],
         asset_kinds=ASSET_KINDS,
         may_delete=not sources.has_records(db, source),
         status=status,
@@ -132,6 +133,7 @@ def _described(db: Session, source: Source) -> list[Asset]:
             .join(SourceRecord, SourceRecord.asset_id == Asset.id)
             .where(SourceRecord.source_id == source.id, Asset.status != "joined")
             .where(Asset.kind.not_in(("network", "storage")))  # what it has or is in
+            .where(~SourceRecord.external_id.startswith("vm:"))  # what runs on it
             .order_by(SourceRecord.last_seen_at.desc())
         )
     )
@@ -234,11 +236,11 @@ def edit_form(request: Request, db: Db, caller: Admin, source_id: RowId) -> Resp
         **days,
     }
     for way in source.ways:
-        if way.credential_id:
+        if way.used:
             system = way.settings.get("system", "")
             usual = way.settings["port"] == WAYS[way.way].usual_port(system)
             filled[f"{way.way}_system"] = system
-            filled[f"{way.way}_credential_id"] = str(way.credential_id)
+            filled[f"{way.way}_credential_id"] = str(way.credential_id or sources.NO_LOGIN)
             filled[f"{way.way}_address"] = way.settings.get("host", "")
             filled[f"{way.way}_port"] = "" if usual else str(way.settings["port"])
     return _form(request, db, caller, source.kind, source, filled)
@@ -380,7 +382,7 @@ def trust(request: Request, db: Db, caller: Admin, form: CheckedForm, source_id:
     source = _load(db, source_id)
     way = sources.way_of(source, form.get("way", "")) if source.kind == "device" else None
     proof = WAYS[way.way].proof if way else "certificate"
-    if not (source.kind in ("xo", "unifi", "ad") or (way and proof)):
+    if not (KINDS[source.kind].logins or (way and proof)):
         raise HTTPException(404)
     what = proof.replace("_", " ")
     error = f"The server showed another {what} this time. Look at it again."

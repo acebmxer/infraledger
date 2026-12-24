@@ -102,7 +102,9 @@ def read(client: Client) -> Listing:
             problem(line, outcome.error)
             listing.complete = False
             continue
-        outcome.said = found.objects
+        outcome.said = found.objects + [
+            one for one in line.before if one.kind in found.unread and one.external_id != SELF
+        ]
         listing.complete &= found.complete
         for words in found.problems:
             problem(line, words)
@@ -303,7 +305,7 @@ def _same_parts(best: list[Part], other: list[Part]) -> tuple[list[Part], list[P
 _NETWORK = {"Switch", "Router", "Access point"}
 # What a UniFi console knows of its devices.
 _FROM_UNIFI = {"model", "serial", "firmware", "ports", "addresses", "neighbours"}
-_SIMPLE = _NETWORK | {"Printer", "UPS", "PDU", "Other"}
+_SIMPLE = _NETWORK | {"Printer", "UPS", "PDU", "Camera", "Other"}
 
 
 def _computer(one: Observed) -> bool:
@@ -341,12 +343,15 @@ def fits(way: Way, one: Observed | None) -> bool:
         kind = one.fields.get("device_type", "")
         closed = kind == "Firewall" and not _computer(one)
         return one.kind == "device" and kind in ("", *way.types) and not (closed or is_unifi(one))
+    if way.computers:
+        return one.kind == "vm" or _computer(one)
     if way.types:
         kind, maker = (one.fields.get(key, "") for key in ("device_type", "manufacturer"))
         if one.kind == "vm":
             # One that runs what a switch, router or firewall runs.
             system = one.fields.get("os", "")
-            return any(system.startswith(known.name) for known in cli_systems.SYSTEMS)
+            runs = any(system.startswith(known.name) for known in cli_systems.SYSTEMS)
+            return bool(way.makers) and runs
         if kind == "Firewall" and _computer(one):
             return False
         return kind in ("", *way.types) and maker_key(maker) in ("", *way.makers)
@@ -355,7 +360,8 @@ def fits(way: Way, one: Observed | None) -> bool:
     system = one.fields.get("os", "")
     if system and ("os", system) not in _VAGUE:
         # TrueNAS is made from Debian, and some versions say only that.
-        return system.startswith((way.system, "Debian"))
+        more = ("Debian",) if way.system == "TrueNAS" else ()
+        return system.startswith((way.system, *more))
     return one.fields.get("device_type") not in _SIMPLE - {"Other"} and not is_unifi(one)
 
 

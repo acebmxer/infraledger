@@ -27,7 +27,9 @@ systems on it, which makes it a target worth protecting.
 
 **What it does on other systems.** It only reads. Give it accounts that cannot
 change anything, so that a stolen login cannot either. The guides for
-[Xen Orchestra](docs/xen-orchestra.md), [SSH](docs/ssh.md),
+[Xen Orchestra](docs/xen-orchestra.md), [Proxmox VE](docs/proxmox.md),
+[VMware](docs/vmware.md), [Kubernetes](docs/kubernetes.md), [SSH](docs/ssh.md),
+[Windows](docs/windows.md), [cameras](docs/cameras.md),
 network equipment over its [command line](docs/cli.md), [web API](docs/api.md) or
 [NETCONF and RESTCONF](docs/netconf.md), the
 [management boards](docs/management-boards.md) of servers, [SNMP](docs/snmp.md) and
@@ -44,6 +46,18 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   are refused, but by its design a board gives anyone who can reach it something to guess the
   password from, and so does a sign-in that someone else can listen to. Use Redfish where a
   board has it, and otherwise a random password that is used nowhere else.
+- Windows is read over WinRM, with a sign-in by NTLM and everything after it encrypted, also
+  without HTTPS. The password itself is not sent, but someone who can pose as the computer gets an
+  answer to guess it from. Use a long password, or HTTPS on port 5986. Hyper-V has no right to
+  only read its virtual machines, so that login can do more than InfraLedger does.
+- Cameras on a port without HTTPS get a value made from the password, from which someone who
+  listens can try to guess it.
+- The API of Docker gives full control of a computer and knows no users that may only read.
+  [The guide](docs/docker.md) puts a proxy in front of it that lets only questions through. What
+  that answers is not encrypted, and how containers were started can have passwords in it.
+  InfraLedger does not store those. Let nothing else reach the proxy.
+- Printers and UPS units are asked without a login, so nothing secret is sent to them. For a
+  printer over HTTPS the certificate is not checked for that reason.
 - Active Directory is only read over an encrypted connection. On port 389 and for
   the files of group policies, the sign-in is NTLM: the password itself is not
   sent, but someone who can pose as the server gets an answer to guess it from. Use

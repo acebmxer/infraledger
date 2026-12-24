@@ -43,12 +43,19 @@ def not_trusted(where: str, exc: BaseException) -> tls.NotTrusted | None:
 class Web:
     """A server that is only ever asked things. Its login is in ``headers``."""
 
-    def __init__(self, url: str, headers: dict[str, str], certificate: str | None) -> None:
+    def __init__(
+        self,
+        url: str,
+        headers: dict[str, str],
+        certificate: str | None,
+        trust: ssl.SSLContext | None = None,
+    ) -> None:
+        """``trust``: in place of what ``certificate`` makes, where no login goes along."""
         self.url = url
         self.http = httpx.Client(
             base_url=url,
             headers=headers | {"User-Agent": "InfraLedger"},
-            verify=tls.context(certificate),
+            verify=trust or tls.context(certificate),
             timeout=httpx.Timeout(30, connect=10),
             # The login must not follow a redirect to another server.
             follow_redirects=False,
@@ -83,7 +90,7 @@ class Web:
                         raise Unavailable("the answer is too large or too slow")
         except httpx.HTTPError as exc:
             raise self.explain(exc) from exc
-        wanted = ("location", "content-type", "retry-after", "x-auth-token")
+        wanted = ("location", "content-type", "retry-after", "x-auth-token", "www-authenticate")
         headers = {key: value for key, value in got.headers.items() if key in wanted}
         return httpx.Response(got.status_code, headers=headers, content=bytes(body))
 

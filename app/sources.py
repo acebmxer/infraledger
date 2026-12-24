@@ -7,7 +7,7 @@ import ipaddress
 import re
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from types import ModuleType
 from typing import NamedTuple
@@ -18,7 +18,20 @@ from sqlalchemy import delete as sql_delete
 from sqlalchemy.orm import Session, aliased
 
 from app import credentials
-from app.collectors import ad, device, discovery, ldap, ssh, tls, unifi, xo
+from app.collectors import (
+    ad,
+    device,
+    discovery,
+    kubernetes,
+    ldap,
+    nut,
+    proxmox,
+    ssh,
+    tls,
+    unifi,
+    vmware,
+    xo,
+)
 from app.collectors.api_systems import System
 from app.collectors.base import CollectorError, Observed, WayRead
 from app.collectors.ways import WAYS, Way
@@ -50,6 +63,19 @@ class Kind:
     live: bool = False
     # One device per source, which may just be switched off.
     single: bool = False
+    # Where its web address looks like this. Without: it is reached in a way of its own.
+    url: str = ""
+    # May also be read unencrypted.
+    plain: bool = False
+    url_hint: str = "The server's own web page on your network."
+    # Without a web address: the port that it usually has.
+    port: int = 0
+    # Which stored login it needs.
+    login_hint: str = ""
+    # The setting for how many days something is kept, if it has one.
+    after: str = ""
+    # What a sync learns about the source itself, by its name in the status, for its page.
+    shows: Mapping[str, str] = field(default_factory=dict)
     # What it lists is really there. An account of a computer says nothing about that: it
     # stays behind when the computer is gone.
     proof: bool = True
@@ -64,6 +90,55 @@ KINDS = {
         ("token",),
         "xen-orchestra.md",
         live=True,
+        url="https://xo.example.com",
+        plain=True,
+        url_hint="With http:// the token travels unencrypted.",
+        login_hint="The token of a user that may only read.",
+        after="retire_devices_after_days",
+    ),
+    "proxmox": Kind(
+        "Proxmox VE",
+        "Add Proxmox VE",
+        "The nodes of a Proxmox VE cluster or of a single server, with their virtual machines, "
+        "containers, storage, networks and backup jobs.",
+        proxmox,
+        ("token",),
+        "proxmox.md",
+        url="https://192.0.2.1:8006",
+        url_hint="Any node of the cluster, on your network. Its web page usually has :8006 at the "
+        "end.",
+        login_hint='An API token, stored as "API token or key" in the form user@realm!name=secret.',
+        after="retire_devices_after_days",
+        shows={"cluster": "Cluster", "version": "Version", "offline": "Nodes that are offline"},
+    ),
+    "vmware": Kind(
+        "VMware",
+        "Add VMware",
+        "Hosts, virtual machines, storage and networks of a vCenter Server or a single ESXi host.",
+        vmware,
+        ("password",),
+        "vmware.md",
+        url="https://vcenter.example.com",
+        url_hint="The vCenter Server, which knows all of its hosts, or a single ESXi host.",
+        login_hint="A user with the role Read-only.",
+        after="retire_devices_after_days",
+        shows={"product": "Product", "offline": "Hosts that do not answer"},
+    ),
+    "kubernetes": Kind(
+        "Kubernetes",
+        "Add Kubernetes",
+        "The nodes of a Kubernetes cluster, and what runs on it.",
+        kubernetes,
+        ("token",),
+        "kubernetes.md",
+        # The nodes tell more about themselves in any other way.
+        rank=370,
+        url="https://192.0.2.1:6443",
+        url_hint="The API server of the cluster, usually with :6443 at the end.",
+        login_hint='The token of a service account that may only view, stored as "API token or '
+        'key".',
+        after="retire_devices_after_days",
+        shows={"version": "Version", "pods": "Pods", "volumes": "Persistent volumes"},
     ),
     "unifi": Kind(
         "UniFi",
@@ -75,6 +150,11 @@ KINDS = {
         "unifi.md",
         # What a device tells itself, over SSH or SNMP, is fuller where both have it.
         rank=350,
+        url="https://192.0.2.1",
+        url_hint="The console's own web page on your network, not unifi.ui.com. A UniFi Network "
+        "server of your own usually has :8443 at the end.",
+        login_hint='An API key, stored as "API token or key". Make it as an admin that may only '
+        "view.",
     ),
     "device": Kind(
         "Device",
@@ -97,6 +177,21 @@ KINDS = {
         "active-directory.md",
         rank=400,
         proof=False,
+        login_hint="An ordinary user of the domain without any other rights, as name@example.com.",
+        after="forget_people_after_days",
+    ),
+    "nut": Kind(
+        "UPS units (NUT)",
+        "Add UPS units",
+        "Every UPS that a server with Network UPS Tools looks after, such as a NAS or a computer "
+        "with a UPS on its USB port.",
+        nut,
+        (),
+        "ups.md",
+        interval=240,
+        rank=360,
+        port=3493,
+        shows={"version": "Version of the server"},
     ),
     "discovery": Kind(
         "Network discovery",
@@ -109,6 +204,9 @@ KINDS = {
         rank=900,
     ),
 }
+
+# In the form, for a way that is read without a login.
+NO_LOGIN = "none"
 
 # How a domain controller is reached. Both are encrypted.
 DIRECTORY_WAYS = {
@@ -161,13 +259,13 @@ _REFUSALS = 2
 
 def _line(source: Source, way: SourceWay, settings: Settings) -> device.Line:
     before = device.unpack(way.said)
-    if way.credential is None:
+    if not way.used:
         return device.Line(way.way, None, before)
     if waits := waiting_login(way):
         return device.Line(way.way, None, before, waits)
     how = {"host": source.settings["host"]} | way.settings
     try:
-        login = _login(way.credential, settings)
+        login = _login(way.credential, settings) if way.credential else {}
     except CollectorError as exc:
         return device.Line(way.way, None, before, str(exc))
     return device.Line(way.way, partial(WAYS[way.way].module.connect, how, login), before)
@@ -175,7 +273,7 @@ def _line(source: Source, way: SourceWay, settings: Settings) -> device.Line:
 
 def waiting_login(way: SourceWay) -> str:
     """Why this login is not tried now, or empty when it can be."""
-    if not way.refusals:
+    if not way.refusals or way.credential is None:
         return ""
     return _waits(way.error, way.refusals, way.refused_at, way.credential)
 
@@ -255,19 +353,19 @@ def remember(
 
 def origins(source: Source) -> list[device.Origin]:
     """Where each detail of a device comes from, by what its ways told last."""
-    ways = sorted(source.ways, key=lambda way: (way.credential_id is None, WAYS[way.way].rank))
+    ways = sorted(source.ways, key=lambda way: (not way.used, WAYS[way.way].rank))
     told: list[tuple[str, Observed, bool]] = []
     for way in ways:
         one = next((o for o in device.unpack(way.said) if o.external_id == device.SELF), None)
         if one:
-            told.append((way.way, one, bool(way.credential_id) and not way.error))
+            told.append((way.way, one, way.used and not way.error))
     return device.origins(told)
 
 
 def kind_words(source: Source) -> str:
     """What kind of source it is; for a device with the ways in which it is read."""
     label = KINDS[source.kind].label
-    used = [way_words(way) for way in source.ways if way.credential_id]
+    used = [way_words(way) for way in source.ways if way.used]
     return f"{label} ({', '.join(sorted(used))})" if used else label
 
 
@@ -286,14 +384,14 @@ def way_host(source: Source, way: SourceWay) -> str:
 def address(source: Source) -> str:
     """Where it is, as an admin typed it."""
     given = source.settings
-    if source.kind in ("xo", "unifi"):
+    if "url" in given:
         return given["url"]
     if source.kind == "discovery":
         return given["ranges"]
     if source.kind == "device":
         return given["host"]
     host = f"[{given['host']}]" if ":" in given["host"] else given["host"]
-    usual = ldap.PORTS[given["secure"]]
+    usual = KINDS[source.kind].port or ldap.PORTS[given["secure"]]
     return given["host"] if given["port"] == usual else f"{host}:{given['port']}"
 
 
@@ -348,11 +446,10 @@ def _check_host(raw: str, port: int) -> tuple[str, int]:
 
 def _where(source: Source, given: Mapping[str, str]) -> dict[str, object]:
     """How this kind of source is reached, from a submitted form."""
-    if source.kind == "xo":
-        usual = ("http", "https")
-        return {"url": _check_url(given.get("url", ""), "https://xo.example.com", usual)}
-    if source.kind == "unifi":
-        return {"url": _check_url(given.get("url", ""), "https://192.0.2.1", ("https",))}
+    kind = KINDS[source.kind]
+    if kind.url:
+        schemes = ("http", "https") if kind.plain else ("https",)
+        return {"url": _check_url(given.get("url", ""), kind.url, schemes)}
     if source.kind == "discovery":
         try:
             found = discovery.parse_ranges(given.get("ranges", ""))
@@ -364,6 +461,9 @@ def _where(source: Source, given: Mapping[str, str]) -> dict[str, object]:
         if port:
             raise SourceError("Enter only the address there, and the port with its way below.")
         return {"host": host}
+    if kind.port:
+        host, port = _check_host(given.get("address", ""), kind.port)
+        return {"host": host, "port": port}
     secure = given.get("secure", "")
     if secure not in DIRECTORY_WAYS:
         raise SourceError("Choose how to connect from the list.")
@@ -402,7 +502,7 @@ def fitting_choices(source: Source | None) -> dict[str, dict[str, System]]:
 
 def _check_ways(
     db: Session, source: Source, given: Mapping[str, str]
-) -> dict[str, tuple[Credential, dict[str, object]]]:
+) -> dict[str, tuple[Credential | None, dict[str, object]]]:
     """The login of each way that was filled in, and how the device is reached there."""
     found = {}
     source_host, _ = _check_host(given.get("address", ""), 0)
@@ -412,7 +512,8 @@ def _check_ways(
         chosen = given.get(f"{key}_credential_id", "")
         if not chosen:
             continue
-        login = _chosen_login(db, chosen, way.logins)
+        alone = way.open and chosen == NO_LOGIN
+        login = None if alone else _chosen_login(db, chosen, way.logins)
         system = _check_system(way, given.get(f"{key}_system", ""), login)
         settings: dict[str, object] = {"port": _check_port(given, key, way.usual_port(system))}
         if way.board and (own := given.get(f"{key}_address", "").strip()):
@@ -423,9 +524,11 @@ def _check_ways(
                 settings["host"] = host
         if system:
             settings["system"] = system
+        if alone:
+            settings["open"] = True
         found[key] = (login, settings)
     if not found:
-        raise SourceError("Choose a stored login for at least one way to read it.")
+        raise SourceError("Choose at least one way to read it.")
     return found
 
 
@@ -440,8 +543,8 @@ def _chosen_login(db: Session, chosen: str, kinds: Sequence[str]) -> Credential:
     return login
 
 
-def _check_system(way: Way, chosen: str, login: Credential) -> str:
-    if not way.choices:
+def _check_system(way: Way, chosen: str, login: Credential | None) -> str:
+    if not way.choices or login is None:
         return ""
     if chosen not in way.choices:
         raise SourceError(f"Choose the system for {way.label} from the list.")
@@ -462,7 +565,9 @@ def _check_port(given: Mapping[str, str], key: str, usual: int) -> int:
 
 
 def _set_ways(
-    source: Source, chosen: Mapping[str, tuple[Credential, dict[str, object]]], moved: bool
+    source: Source,
+    chosen: Mapping[str, tuple[Credential | None, dict[str, object]]],
+    moved: bool,
 ) -> None:
     here = {way.way: way for way in source.ways}
     for key, way in here.items():
@@ -473,6 +578,7 @@ def _set_ways(
         else:
             # What it told stays recorded: that it is not read says nothing about the device.
             way.credential, way.error, way.refusals = None, "", 0
+            way.settings = {name: value for name, value in way.settings.items() if name != "open"}
     for key, (login, settings) in chosen.items():
         way = here.get(key)
         if way is None:
@@ -484,6 +590,9 @@ def _set_ways(
         other = elsewhere or way.settings.get("system") != settings.get("system")
         if moved or other or way.settings.get("port") != settings["port"]:
             way.settings = settings  # what was trusted belongs to one address
+        elif way.settings.get("open") != settings.get("open"):
+            kept = {name: value for name, value in way.settings.items() if name != "open"}
+            way.settings = kept | settings
         if moved or other or way.credential is not login:
             way.error, way.refusals = "", 0
         way.credential = login
@@ -507,8 +616,7 @@ def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
     interval = given.get("interval_minutes", "")
     if interval not in map(str, INTERVALS):
         raise SourceError("Choose how often to sync from the list.")
-    # The one of these that this kind of source has.
-    after = {"xo": "retire_devices_after_days", "ad": "forget_people_after_days"}.get(source.kind)
+    after = kind.after
     days = given.get(after, "").strip() if after else ""
     if days and not (days.isascii() and days.isdigit() and 1 <= int(days) <= _MAX_DAYS):
         raise SourceError(f"The number of days must be from 1 to {_MAX_DAYS}, or empty.")
@@ -560,7 +668,7 @@ class Offer:
 
 def way_of(source: Source, key: str) -> SourceWay | None:
     """One of its ways that can be read now."""
-    return next((way for way in source.ways if way.way == key and way.credential_id), None)
+    return next((way for way in source.ways if way.way == key and way.used), None)
 
 
 def offer(source: Source, way: SourceWay | None = None) -> Offer:
@@ -666,6 +774,7 @@ def _retired(db: Session, source: Source) -> bool:
         select(Asset.status)
         .join(SourceRecord, SourceRecord.asset_id == Asset.id)
         .where(SourceRecord.source_id == source.id, Asset.kind.not_in(("network", "storage")))
+        .where(~SourceRecord.external_id.startswith("vm:"))
     ).all()
     return bool(states) and "active" not in states
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import uuid
 
 
 def text(value: object) -> str:
@@ -59,6 +60,19 @@ def serial_key(maker: str, serial: str) -> str:
     when either is missing."""
     number, by = real(serial).upper(), maker_key(maker)
     return f"{by}:{number}" if number and by else ""
+
+
+def id_orders(raw: str) -> set[str]:
+    """The ID in a mainboard or virtual machine. Half of it can be written in two orders of
+    bytes, and what tells it does not agree on which it is."""
+    try:
+        one = uuid.UUID(raw)
+    except ValueError:
+        return set()
+    # Boards without one of their own repeat a few characters.
+    if len(set(one.hex)) <= 3 or one.hex.startswith("030002000400"):
+        return set()
+    return {str(one), str(uuid.UUID(bytes_le=one.bytes))}
 
 
 # How the maker or model of a virtual machine is written.

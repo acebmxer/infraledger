@@ -12,6 +12,30 @@ what changes in it.
 
 ### Added
 
+- **Windows and Hyper-V.** Windows computers and servers can be read over WinRM: model, serial
+  number, processors, memory modules, disks, ports, networks and roles, and with administrator
+  rights also installed programs and updates. The virtual machines of Hyper-V are recorded with
+  the computer that they run on. Tested with Windows Server 2022 (#2). See
+  [the guide](docs/windows.md).
+- **Proxmox VE.** One token reads the nodes of a cluster or a single server, with their virtual
+  machines, containers, storage, networks and backup jobs. Tested with Proxmox VE 9.3 on one
+  node (#2). See [the guide](docs/proxmox.md).
+- **VMware.** The hosts, virtual machines, datastores and networks of a vCenter Server or a single
+  ESXi host can be read. Tried with VMware's simulator only, not yet with a real one (#2). See
+  [the guide](docs/vmware.md).
+- **Kubernetes.** The nodes of a cluster become assets, and what runs on it is listed on the
+  source's page. Tested with K3s (#2). See [the guide](docs/kubernetes.md).
+- **Containers.** The containers, images, networks and volumes of a computer with Docker or Podman
+  are listed on its page, read through a proxy that lets only questions through. Tested with
+  Docker, not yet with Podman (#2). See [the guide](docs/docker.md).
+- **Printers over IPP.** A printer tells its model, state, pages printed and what is left of the ink
+  or toner, without a login. Not yet tried on a real printer (#2). See
+  [the guide](docs/printers.md).
+- **UPS units.** Every UPS that a server with Network UPS Tools looks after becomes a device, with
+  its battery, load and state. Not yet tried with a real UPS (#2). See [the guide](docs/ups.md).
+- **Cameras and video recorders over ONVIF.** Model, serial number, firmware, network ports and
+  video streams of any maker that follows this standard, and **Camera** is a type of device now.
+  Not yet tried on a real camera (#2). See [the guide](docs/cameras.md).
 - **Management boards of servers.** Servers can be read from their iDRAC, iLO, XClarity
   Controller or other management board over Redfish or IPMI, also while they are off:
   model and serial number, and over Redfish also processors, memory modules, disks behind a RAID

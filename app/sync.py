@@ -278,6 +278,10 @@ def _apply(
     if sources.KINDS[source.kind].single:
         for item in listing.objects:
             _notice_another(db, item, records, now)
+    for item in listing.objects:
+        if item.unsure and _is_virtual(db, item, records.get(item.external_id)):
+            item.kind = "vm"
+            item.identifiers = {("uuid", value) for _, value in item.identifiers}
     neighbours = {item.external_id: _neighbours(db, item, records) for item in listing.objects}
     cables = {
         item.external_id: _cables(db, item, records, neighbours[item.external_id])
@@ -383,6 +387,23 @@ def _present(record: SourceRecord, current: SyncRun) -> None:
     # A deletion reported since this read began is newer than what was read.
     if record.delete_seen_at and record.delete_seen_at < current.started_at:
         record.delete_seen_at = None
+
+
+def _is_virtual(db: Session, item: Observed, record: SourceRecord | None) -> bool:
+    """Whether this is known as a virtual machine, here or in another source. The ID in the
+    mainboard of one is its own ID."""
+    if record is not None and record.asset_id is not None:
+        return db.get_one(Asset, record.asset_id).kind == "vm"
+    ids = {value for kind, value in item.identifiers if kind in ("smbios", "uuid")}
+    kinds = db.scalars(
+        select(Asset.kind)
+        .join(SourceRecord, SourceRecord.asset_id == Asset.id)
+        .join(Identifier, Identifier.source_record_id == SourceRecord.id)
+        .where(Identifier.kind.in_(("smbios", "uuid")), Identifier.value.in_(ids))
+        .where(Asset.status == "active", SourceRecord.gone_at.is_(None))
+        .distinct()
+    ).all()
+    return kinds == ["vm"]
 
 
 def _notice_another(

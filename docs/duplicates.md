@@ -1,6 +1,6 @@
 # One thing, seen by several sources
 
-A server can be known to Xen Orchestra, over SSH and over SNMP, and may have been
+A server can be known to a hypervisor, over SSH and over SNMP, and may have been
 added by hand before all that. InfraLedger makes one asset of it.
 
 ## Joined without asking
@@ -30,9 +30,9 @@ address in DNS are all it has in common with the machine.
 ## What happens when two become one
 
 - The one that was there first stays, with the parts, links and history of both.
-- What a person typed wins. After that, Xen Orchestra goes before a device that is
-  read over SSH, that before one that is only read over SNMP, and that before Active
-  Directory. With several sources, the page shows where
+- What a person typed wins. After that, a hypervisor (Xen Orchestra, Proxmox VE or VMware) goes
+  before a device that is read over SSH, that before one that is only read over SNMP, then a
+  UniFi console, Kubernetes, and last Active Directory. With several sources, the page shows where
   each value comes from.
 - If two sources report the same kind of part, such as network ports, those of the
   first are shown.

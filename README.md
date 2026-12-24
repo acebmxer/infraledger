@@ -9,9 +9,10 @@ changes in it, for home labs and small or medium businesses.
 
 **Status:** in development, with a [beta](https://github.com/acebmxer/infraledger/releases) to
 try. There is no full release yet. What works today: installing it,
-users and roles, records kept by hand, reading Xen Orchestra, Active Directory,
-Linux and FreeBSD machines, the management boards of servers, SNMP devices, network equipment, UniFi and TrueNAS by itself, the history of all of it,
-a rack view, a network map, and exports to Excel and PDF.
+users and roles, records kept by hand, reading Xen Orchestra, Proxmox VE, VMware, Hyper-V,
+Kubernetes, containers, Active Directory, Linux, FreeBSD and Windows machines, the management
+boards of servers, SNMP devices, network equipment, printers, UPS units, cameras, UniFi and
+TrueNAS by itself, the history of all of it, a rack view, a network map, and exports to Excel and PDF.
 
 ![The overview in the dark theme: how many devices, virtual machines, networks and Active Directory objects are recorded, above the latest changes](docs/images/overview-dark.png)
 
@@ -20,12 +21,21 @@ a rack view, a network map, and exports to Excel and PDF.
 - Read hosts, virtual machines, storage, networks and backup jobs from Xen
   Orchestra, and follow changes as they happen. See
   [how to set it up](docs/xen-orchestra.md).
+- Read the hosts, virtual machines, storage and networks of [Proxmox VE](docs/proxmox.md) and
+  [VMware](docs/vmware.md), and the virtual machines of [Hyper-V](docs/windows.md).
+- Read the nodes of a [Kubernetes](docs/kubernetes.md) cluster and what runs on it, and the
+  [containers](docs/docker.md) of a computer with Docker or Podman.
 - Read the hardware and system of servers, NAS units, switches, printers, access
   points and other [devices](docs/devices.md) over [SSH](docs/ssh.md),
   [SNMP](docs/snmp.md) and the [TrueNAS API](docs/truenas.md), and switches, routers and
   firewalls also with [the commands of their own system](docs/cli.md), their
   [web API](docs/api.md), or [NETCONF and RESTCONF](docs/netconf.md). One device can be read
   in several ways, and what they tell is combined.
+- Read [Windows](docs/windows.md) computers and servers over WinRM, without installing anything
+  on them.
+- Read [printers](docs/printers.md) with what is left of their ink or toner,
+  [UPS units](docs/ups.md) with their battery, and [cameras](docs/cameras.md) of any maker that
+  follows ONVIF.
 - Read servers from their [management board](docs/management-boards.md), such as an iDRAC or
   iLO, over Redfish or IPMI, also while they are off.
 - Read all devices, networks, Wi-Fi networks and clients of a [UniFi](docs/unifi.md)
@@ -81,6 +91,12 @@ real.
 | An OPNsense firewall read over its web API | Testing a switch that is read over NETCONF |
 | ![The page of a server read over Redfish, with its maker, model, serial number, memory and power use](docs/images/management-board-light.png) | ![The connection test of a server over Redfish, with how much of each kind its management board told](docs/images/management-board-test-dark.png) |
 | A server read from its management board | Testing a server that is read over Redfish |
+| ![The page of a Windows server, with its model, serial number, version and tables of ports, disks and roles](docs/images/windows-light.png) | ![The page of a virtual machine of Hyper-V, with its system, address, disk, network card and the server it runs on](docs/images/hyper-v-dark.png) |
+| A Windows server read over WinRM | A virtual machine that runs on it in Hyper-V |
+| ![The source of a Proxmox VE cluster, with its version and backup jobs](docs/images/proxmox-light.png) | ![The source of a Kubernetes cluster, listing what runs on it with its images and addresses](docs/images/kubernetes-dark.png) |
+| A Proxmox VE cluster with its backup jobs | What runs on a Kubernetes cluster |
+| ![The page of a printer, with its state, pages printed and what is left in each cartridge](docs/images/printer-light.png) | ![The page of a UPS, with its battery, load and time left on battery](docs/images/ups-dark.png) |
+| A printer read over IPP | A UPS read from Network UPS Tools |
 
 ## Try it
 
@@ -156,7 +172,7 @@ database keeps the one it was first started with, so keep that volume too.
 
 - Change anything on the systems it reads.
 - Monitor systems or send alerts.
-- Cover hypervisors other than XCP-ng, or cloud services.
+- Cover cloud services.
 
 ## Roadmap
 
@@ -168,8 +184,7 @@ database keeps the one it was first started with, so keep that volume too.
 6. Active Directory. *(done)*
 7. Excel and PDF exports. *(done)*
 8. Rack view and network map. *(done)*
-9. Vendor APIs. UniFi, TrueNAS, the web APIs of network equipment and the management boards
-   of servers are in, others are to come.
+9. Vendor APIs. *(done)*
 10. First public release.
 
 ## Contributing

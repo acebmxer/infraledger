@@ -55,6 +55,8 @@
       {% if source.status.internet %}<dt>Internet connections</dt><dd>{{ source.status.internet|join(", ") }}</dd>{% endif %}
       {% if source.status.version %}<dt>Version of UniFi Network</dt><dd>{{ source.status.version }}</dd>{% endif %}
       {% if source.status.older == false %}<dt>Not offered for this key</dt><dd>Serial numbers, neighbours, and the port that something is on. <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/unifi.md#two-apis">Why</a></dd>{% endif %}
+      {% elif kind.shows %}
+      {% for key, words in kind.shows.items() if source.status[key] %}<dt>{{ words }}</dt><dd>{{ source.status[key] }}</dd>{% else %}<dt>Status</dt><dd>Nothing yet</dd>{% endfor %}
       {% elif lists_only %}
       <dt>Devices that answered</dt><dd>{{ found.new|length + found.known|length }}</dd>
       {% if source.status.pinged == false %}<dt>Ping</dt><dd>Not allowed in this container, so only devices with a common open port are found</dd>{% endif %}
@@ -87,6 +89,22 @@
 </section>
 {% endif %}
 
+{% if workloads %}
+<section class="card card-flush">
+  <h2 class="card-title">What runs on it</h2>
+  <table class="table">
+    {% set columns = ("Kind", "Namespace", "Ready", "Images", "Reached at") %}
+    <thead><tr><th>Name</th>{% for column in columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for one in workloads|sort(attribute="raw.name") %}
+      {% set facts = dict(one.raw.facts) %}
+      <tr><td class="long">{{ one.raw.name }}</td>{% for column in columns %}<td class="long">{{ facts[column] }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
 {% if ways %}
 <section class="card card-flush">
   <h2 class="card-title">Ways it is read</h2>
@@ -94,12 +112,12 @@
     <thead><tr><th>Way</th>{% if caller.may("admin") %}<th>Stored login</th>{% endif %}<th>Port</th><th>Trusted host key or certificate</th><th>Last answered</th><th>State</th></tr></thead>
     <tbody>
       {% for way in ways %}
-      <tr{% if not way.credential_id %} class="gone"{% endif %}>
+      <tr{% if not way.used %} class="gone"{% endif %}>
         <td>{{ way_words(way) }}</td>
-        {% if caller.may("admin") %}<td>{% if way.credential %}<a href="/logins/{{ way.credential_id }}">{{ way.credential.name }}</a>{% endif %}</td>{% endif %}
+        {% if caller.may("admin") %}<td>{% if way.credential %}<a href="/logins/{{ way.credential_id }}">{{ way.credential.name }}</a>{% elif way.used %}None needed{% endif %}</td>{% endif %}
         <td>{{ way.settings.port }}{% if way.settings.host %} at {{ way.settings.host }}{% endif %}</td><td class="long">{{ way_trusted(way) }}</td>
         <td class="nowrap">{{ when(way.read_at) if way.read_at else "Never" }}</td>
-        <td class="long">{% if not way.credential_id %}Not read any more. What it told stays.{% elif waiting_login(way) or way.error %}{{ waiting_login(way) or way.error }}{% elif way.read_at %}<span class="badge badge-ok">Works</span>{% else %}Not read yet{% endif %}</td>
+        <td class="long">{% if not way.used %}Not read any more. What it told stays.{% elif waiting_login(way) or way.error %}{{ waiting_login(way) or way.error }}{% elif way.read_at %}<span class="badge badge-ok">Works</span>{% else %}Not read yet{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>

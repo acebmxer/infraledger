@@ -166,12 +166,12 @@ class SourceWay(Base):
     id: Mapped[int] = _id()
     source_id: Mapped[int] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"))
     way: Mapped[str]
-    # None: no longer read. What it told last stays.
+    # None: it is read without a login, or no longer. What it told last stays.
     credential_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("credentials.id", ondelete="RESTRICT")
     )
     # Its port, its address where that is not the device's, and the host key or certificate
-    # that was trusted.
+    # that was trusted. "open": it is read without a login.
     settings: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     # What it told last, for when it does not answer, and when that was.
     said: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
@@ -183,6 +183,11 @@ class SourceWay(Base):
     refused_at: Mapped[dt.datetime | None]
 
     credential: Mapped[Credential | None] = relationship()
+
+    @property
+    def used(self) -> bool:
+        """Whether it is read, with a login or without."""
+        return self.credential_id is not None or bool(self.settings.get("open"))
 
 
 class SyncRun(Base):

@@ -81,6 +81,7 @@ KINDS: dict[str, Kind] = {
                     "UPS",
                     "PDU",
                     "Printer",
+                    "Camera",
                     "Computer",
                     "Other",
                 ),

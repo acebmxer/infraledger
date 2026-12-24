@@ -17,7 +17,21 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import ModuleType
 
-from app.collectors import api, cli, ipmi, netconf, redfish, restconf, snmp, ssh, truenas
+from app.collectors import (
+    api,
+    cli,
+    docker,
+    ipmi,
+    ipp,
+    netconf,
+    onvif,
+    redfish,
+    restconf,
+    snmp,
+    ssh,
+    truenas,
+    winrm,
+)
 from app.collectors.api_systems import SYSTEMS, System
 
 SELF = "self"
@@ -50,6 +64,10 @@ class Way:
     # The systems an admin chooses from, where each is asked in its own way. The choice is in
     # the settings of the way, as "system".
     choices: Mapping[str, System] = field(default_factory=dict)
+    # Only for what runs a system of its own choice, such as a server, and no closed box.
+    computers: bool = False
+    # Can be read without a login.
+    open: bool = False
     # Asked of the management board of a server, which mostly has an address of its own.
     board: bool = False
 
@@ -95,6 +113,31 @@ WAYS = {
             "packages": "",
         },
         proof="host_key",
+    ),
+    "winrm": Way(
+        "WinRM",
+        winrm,
+        ("password",),
+        5985,
+        "windows.md",
+        210,
+        "For Windows computers and servers, with the virtual machines of Hyper-V. A user that may "
+        "only read; administrator rights tell a little more. Use port 5986 for HTTPS.",
+        {
+            "model": "",
+            "serial": "",
+            "os": "",
+            "processors": "",
+            "memory": "",
+            "modules": "",
+            "disks": "",
+            "health": "with administrator rights",
+            "ports": "",
+            "addresses": "",
+            "packages": "with administrator rights",
+        },
+        proof="certificate",
+        system="Windows",
     ),
     "truenas": Way(
         "TrueNAS API",
@@ -176,6 +219,31 @@ WAYS = {
             "neighbours": "",
         },
     ),
+    "ipp": Way(
+        "IPP",
+        ipp,
+        (),
+        631,
+        "printers.md",
+        310,
+        "For printers: maker, model, state and what is left of the ink or toner. No login.",
+        {"model": "", "serial": ""},
+        types=("Printer", "Other"),
+        open=True,
+    ),
+    "onvif": Way(
+        "ONVIF",
+        onvif,
+        ("password",),
+        80,
+        "cameras.md",
+        315,
+        "For cameras and video recorders of any maker. Often a user of its own, made on the "
+        "camera's page for ONVIF. Use port 443 for HTTPS.",
+        {"model": "", "serial": "", "ports": "", "addresses": ""},
+        proof="certificate",
+        types=("Camera", "Other"),
+    ),
     "api": Way(
         "Web API",
         api,
@@ -245,5 +313,18 @@ WAYS = {
         proof="host_key",
         types=_NETWORK,
         makers=cli.MAKERS,
+    ),
+    "docker": Way(
+        "Docker API",
+        docker,
+        ("password",),
+        2375,
+        "docker.md",
+        360,
+        "For the containers of a computer with Docker or Podman, through a proxy that lets only "
+        "questions through. Never open the API of Docker itself to the network.",
+        proof="certificate",
+        computers=True,
+        open=True,
     ),
 }

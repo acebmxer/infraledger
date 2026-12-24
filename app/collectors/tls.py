@@ -41,6 +41,14 @@ def context(trusted_pem: str | None) -> ssl.SSLContext:
     return result
 
 
+def unchecked() -> ssl.SSLContext:
+    """Accepts any certificate. Only for where no login goes along."""
+    result = ssl.create_default_context()
+    result.check_hostname = False
+    result.verify_mode = ssl.CERT_NONE
+    return result
+
+
 def describe(pem: str) -> Certificate:
     cert = x509.load_pem_x509_certificate(pem.encode("ascii"))
     return Certificate(
@@ -54,13 +62,10 @@ def describe(pem: str) -> Certificate:
 def fetch(url: str) -> Certificate:
     """The certificate the server at ``url`` shows. Nothing is sent to it."""
     parts = urlsplit(url)
-    unchecked = ssl.create_default_context()
-    unchecked.check_hostname = False
-    unchecked.verify_mode = ssl.CERT_NONE
     try:
         with (
             socket.create_connection((parts.hostname, parts.port or 443), timeout=10) as plain,
-            unchecked.wrap_socket(plain, server_hostname=parts.hostname) as secure,
+            unchecked().wrap_socket(plain, server_hostname=parts.hostname) as secure,
         ):
             der = secure.getpeercert(binary_form=True)
         cert = x509.load_der_x509_certificate(der)
