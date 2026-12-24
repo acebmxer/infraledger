@@ -117,7 +117,7 @@ def _about(found: Contents, result: list[dict[str, Any]]) -> dict[str, Any]:
         heads.append(len(rows))
         for source, problems in found.sources:
             read = _time(found, source.last_success_at) or "Never"
-            rows.append([source.name, sources.KINDS[source.kind].label, read, problems])
+            rows.append([source.name, sources.kind_words(source), read, problems])
     return {"title": "About", "columns": None, "rows": rows, "heads": heads}
 
 

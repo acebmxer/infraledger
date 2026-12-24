@@ -6,8 +6,9 @@ import datetime as dt
 import ipaddress
 import re
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from types import ModuleType
 from urllib.parse import urlsplit
 
@@ -16,11 +17,12 @@ from sqlalchemy import delete as sql_delete
 from sqlalchemy.orm import Session, aliased
 
 from app import credentials
-from app.collectors import ad, discovery, ldap, snmp, ssh, tls, xo
-from app.collectors.base import CollectorError
+from app.collectors import ad, device, discovery, ldap, ssh, tls, xo
+from app.collectors.base import CollectorError, Observed, WayRead
+from app.collectors.ways import WAYS
 from app.config import Settings
 from app.crypto import DecryptionError
-from app.models import Asset, Credential, Source, SourceRecord, SyncRun
+from app.models import Asset, Credential, Source, SourceRecord, SourceWay, SyncRun
 from app.security import utcnow
 
 
@@ -61,26 +63,16 @@ KINDS = {
         "xen-orchestra.md",
         live=True,
     ),
-    "ssh": Kind(
-        "Computer over SSH",
-        "Add a computer over SSH",
-        "The hardware, disks and system of a computer with Linux, XCP-ng or FreeBSD.",
-        ssh,
-        ("ssh_key", "password"),
-        "ssh.md",
-        interval=1440,
-        rank=200,
-        single=True,
-    ),
-    "snmp": Kind(
-        "Device over SNMP",
-        "Add a device over SNMP",
-        "A switch, access point, NAS, printer or anything else that answers SNMP.",
-        snmp,
-        ("snmp_v3", "snmp_v2c"),
-        "snmp.md",
+    "device": Kind(
+        "Device",
+        "Add a device",
+        "A computer, server, NAS, switch, access point, printer or other device, read in every "
+        "way it offers.",
+        device,
+        (),
+        "devices.md",
         interval=240,
-        rank=300,
+        rank=200,
         single=True,
     ),
     "ad": Kind(
@@ -129,16 +121,108 @@ def collector(source: Source) -> ModuleType:
 
 def open_client(db: Session, source: Source, settings: Settings):
     """A connection for the collector, signed in with the stored login."""
+    if source.kind == "device":
+        return device.Client([_line(source, way, settings) for way in source.ways])
     given: dict[str, str] = {}
     if source.credential_id is not None:
-        login = db.get_one(Credential, source.credential_id)
-        try:
-            given = login.public | credentials.read_secrets(login, settings.secret_key)
-        except DecryptionError as exc:
-            raise CollectorError(
-                f"The stored login {login.name} cannot be opened with the current key file."
-            ) from exc
+        given = _login(db.get_one(Credential, source.credential_id), settings)
     return collector(source).connect(source.settings, given)
+
+
+def _login(login: Credential, settings: Settings) -> dict[str, str]:
+    try:
+        return login.public | credentials.read_secrets(login, settings.secret_key)
+    except DecryptionError as exc:
+        raise CollectorError(
+            f"The stored login {login.name} cannot be opened with the current key file."
+        ) from exc
+
+
+# ---- the ways of a device ----
+
+# A refused login is tried once more after this, and then not again by itself: devices and
+# firewalls lock out who keeps trying.
+_AFTER_REFUSAL = dt.timedelta(days=1)
+_REFUSALS = 2
+
+
+def _line(source: Source, way: SourceWay, settings: Settings) -> device.Line:
+    before = device.unpack(way.said)
+    if way.credential is None:
+        return device.Line(way.way, None, before)
+    if waits := waiting_login(way):
+        return device.Line(way.way, None, before, waits)
+    how = {"host": source.settings["host"]} | way.settings
+    try:
+        login = _login(way.credential, settings)
+    except CollectorError as exc:
+        return device.Line(way.way, None, before, str(exc))
+    return device.Line(way.way, partial(WAYS[way.way].module.connect, how, login), before)
+
+
+def waiting_login(way: SourceWay) -> str:
+    """Why this login is not tried now, or empty when it can be."""
+    if not way.refusals or way.credential.changed_at > way.refused_at:
+        return ""
+    if way.refusals < _REFUSALS:
+        if utcnow() - way.refused_at >= _AFTER_REFUSAL:
+            return ""
+        return (
+            f"{way.error} To not get locked out, it is tried again only a day later, or when "
+            "someone changes the login or syncs by hand."
+        )
+    return (
+        f"{way.error} To not get locked out, it is not tried again by itself. Change the login, "
+        "or sync by hand."
+    )
+
+
+def try_again(source: Source) -> None:
+    """A person asked for it, so logins that were refused are tried too."""
+    for way in source.ways:
+        way.refusals = 0
+
+
+def remember(
+    source: Source,
+    outcomes: Mapping[str, WayRead],
+    tidy: Callable[[object], object] = lambda value: value,
+) -> None:
+    """Keep what each way told, or how it failed."""
+    now = utcnow()
+    for way in source.ways:
+        outcome = outcomes.get(way.way)
+        if outcome is None:
+            continue
+        if outcome.outdated:
+            way.said = way.read_at = None
+        if not outcome.tried:
+            continue
+        way.error = str(tidy(outcome.error))[:2000]
+        if outcome.said is not None:
+            way.said, way.read_at = tidy(device.pack(outcome.said)), now
+        if outcome.refused:
+            way.refusals, way.refused_at = way.refusals + 1, now
+        elif not outcome.error:
+            way.refusals = 0
+
+
+def origins(source: Source) -> list[device.Origin]:
+    """Where each detail of a device comes from, by what its ways told last."""
+    ways = sorted(source.ways, key=lambda way: (way.credential_id is None, WAYS[way.way].rank))
+    told: list[tuple[str, Observed, bool]] = []
+    for way in ways:
+        one = next((o for o in device.unpack(way.said) if o.external_id == device.SELF), None)
+        if one:
+            told.append((way.way, one, bool(way.credential_id) and not way.error))
+    return device.origins(told)
+
+
+def kind_words(source: Source) -> str:
+    """What kind of source it is; for a device with the ways in which it is read."""
+    label = KINDS[source.kind].label
+    used = [WAYS[way.way].label for way in source.ways if way.credential_id]
+    return f"{label} ({', '.join(sorted(used))})" if used else label
 
 
 def address(source: Source) -> str:
@@ -148,8 +232,10 @@ def address(source: Source) -> str:
         return given["url"]
     if source.kind == "discovery":
         return given["ranges"]
+    if source.kind == "device":
+        return given["host"]
     host = f"[{given['host']}]" if ":" in given["host"] else given["host"]
-    usual = _usual_port(source.kind, given)
+    usual = ldap.PORTS[given["secure"]]
     return given["host"] if given["port"] == usual else f"{host}:{given['port']}"
 
 
@@ -175,13 +261,6 @@ def _check_url(raw: str) -> str:
         raise SourceError("The address must be only the server, like https://xo.example.com.")
     host = f"[{host}]" if ":" in host else host
     return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
-
-
-_PORTS = {"ssh": 22, "snmp": 161}
-
-
-def _usual_port(kind: str, given: Mapping[str, object]) -> int:
-    return ldap.PORTS[str(given["secure"])] if kind == "ad" else _PORTS[kind]
 
 
 _HOST = re.compile(r"[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?")
@@ -219,13 +298,73 @@ def _where(source: Source, given: Mapping[str, str]) -> dict[str, object]:
         except ValueError as exc:
             raise SourceError(str(exc)) from exc
         return {"ranges": ", ".join(map(str, found))}
-    way = {}
-    if source.kind == "ad":
-        way = {"secure": given.get("secure", "")}
-        if way["secure"] not in DIRECTORY_WAYS:
-            raise SourceError("Choose how to connect from the list.")
-    host, port = _check_host(given.get("address", ""), _usual_port(source.kind, way))
-    return {"host": host, "port": port} | way
+    if source.kind == "device":
+        host, port = _check_host(given.get("address", ""), 0)
+        if port:
+            raise SourceError("Enter only the address there, and the port with its way below.")
+        return {"host": host}
+    secure = given.get("secure", "")
+    if secure not in DIRECTORY_WAYS:
+        raise SourceError("Choose how to connect from the list.")
+    host, port = _check_host(given.get("address", ""), ldap.PORTS[secure])
+    return {"host": host, "port": port, "secure": secure}
+
+
+def _check_ways(db: Session, given: Mapping[str, str]) -> dict[str, tuple[Credential, int]]:
+    """The login and port of each way that was filled in."""
+    found = {}
+    for key, way in WAYS.items():
+        chosen = given.get(f"{key}_credential_id", "")
+        if not chosen:
+            continue
+        found[key] = (_chosen_login(db, chosen, way.logins), _check_port(given, key, way.port))
+    if not found:
+        raise SourceError("Choose a stored login for at least one way to read it.")
+    return found
+
+
+def _chosen_login(db: Session, chosen: str, kinds: Sequence[str]) -> Credential:
+    login = None
+    try:
+        login = db.get(Credential, uuid.UUID(chosen))
+    except ValueError:
+        pass
+    if login is None or login.kind not in kinds:
+        raise SourceError("Choose a stored login from the list.")
+    return login
+
+
+def _check_port(given: Mapping[str, str], key: str, usual: int) -> int:
+    raw = given.get(f"{key}_port", "").strip()
+    if not raw:
+        return usual
+    if not (raw.isascii() and raw.isdigit() and len(raw) < 6 and 1 <= int(raw) <= 65535):
+        raise SourceError(f"The port for {WAYS[key].label} must be from 1 to 65535.")
+    return int(raw)
+
+
+def _set_ways(source: Source, chosen: Mapping[str, tuple[Credential, int]], moved: bool) -> None:
+    here = {way.way: way for way in source.ways}
+    for key, way in here.items():
+        if key in chosen:
+            continue
+        if moved or way.said is None:
+            source.ways.remove(way)
+        else:
+            # What it told stays recorded: that it is not read says nothing about the device.
+            way.credential, way.error, way.refusals = None, "", 0
+    for key, (login, port) in chosen.items():
+        way = here.get(key)
+        if way is None:
+            source.ways.append(way := SourceWay(way=key, settings={}, error="", refusals=0))
+        if moved:
+            way.said = way.read_at = None
+        if moved or way.settings.get("port") != port:
+            way.settings = {"port": port}  # a trusted host key belongs to one address
+        if moved or way.credential is not login:
+            way.error, way.refusals = "", 0
+        way.credential = login
+    source.rank = min(WAYS[key].rank for key in chosen)
 
 
 def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
@@ -240,12 +379,8 @@ def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
     where = _where(source, given)
     login = None
     if kind.logins:
-        try:
-            login = db.get(Credential, uuid.UUID(given.get("credential_id", "")))
-        except ValueError:
-            pass
-        if login is None or login.kind not in kind.logins:
-            raise SourceError("Choose a stored login from the list.")
+        login = _chosen_login(db, given.get("credential_id", ""), kind.logins)
+    ways = _check_ways(db, given) if source.kind == "device" else {}
     interval = given.get("interval_minutes", "")
     if interval not in map(str, INTERVALS):
         raise SourceError("Choose how often to sync from the list.")
@@ -259,11 +394,12 @@ def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
     changed = where | {"interval_minutes": int(interval)}
     if after:
         changed[after] = int(days) if days else None
-    # A trusted certificate or host key belongs to one address.
-    if all(before.get(key) == value for key, value in where.items()):
-        for key in ("certificate", "host_key"):
-            if before.get(key):
-                changed[key] = before[key]
+    same = all(before.get(key) == value for key, value in where.items())
+    # A trusted certificate belongs to one address.
+    if same and before.get("certificate"):
+        changed["certificate"] = before["certificate"]
+    if ways:
+        _set_ways(source, ways, moved=not same)
     source.name, source.settings = name, changed
     source.credential_id = login.id if login else None
 
@@ -296,10 +432,15 @@ class Offer:
     about: tuple[tuple[str, str], ...]
 
 
-def offer(source: Source) -> Offer:
-    """What the server shows now. No login is sent to it."""
-    if source.kind == "ssh":
-        found = ssh.fetch_key(source.settings["host"], source.settings["port"])
+def way_of(source: Source, key: str) -> SourceWay | None:
+    """One of its ways that can be read now."""
+    return next((way for way in source.ways if way.way == key and way.credential_id), None)
+
+
+def offer(source: Source, way: SourceWay | None = None) -> Offer:
+    """What the server shows now, for one way of a device. No login is sent to it."""
+    if way is not None:
+        found = ssh.fetch_key(source.settings["host"], way.settings["port"])
         return Offer("host_key", found.line, found.fingerprint, (("Kind of key", found.kind),))
     if source.kind == "ad":
         host, port = source.settings["host"], source.settings["port"]
@@ -310,17 +451,18 @@ def offer(source: Source) -> Offer:
     return Offer("certificate", cert.pem, cert.fingerprint, about)
 
 
-def trust(source: Source, offered: Offer) -> None:
-    source.settings = source.settings | {offered.key: offered.value}
+def trust(source: Source, offered: Offer, way: SourceWay | None = None) -> None:
+    into = source if way is None else way
+    into.settings = into.settings | {offered.key: offered.value}
 
 
-def trusted(source: Source) -> str:
-    """In words, what this source must show, or empty when nothing was trusted by hand."""
-    if source.settings.get("certificate"):
-        cert = tls.describe(source.settings["certificate"])
+def trusted(what: Source | SourceWay) -> str:
+    """In words, what it must show, or empty when nothing was trusted by hand."""
+    if what.settings.get("certificate"):
+        cert = tls.describe(what.settings["certificate"])
         return f"{cert.subject}, until {cert.expires}"
-    if source.settings.get("host_key"):
-        found = ssh.describe(source.settings["host_key"])
+    if what.settings.get("host_key"):
+        found = ssh.describe(what.settings["host_key"])
         return f"{found.kind}, {found.fingerprint}"
     return ""
 

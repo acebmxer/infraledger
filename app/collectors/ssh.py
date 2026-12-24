@@ -19,7 +19,8 @@ from typing import Any
 
 import asyncssh
 
-from app.collectors.base import CollectorError, Listing, Observed, Part, Table
+from app.collectors import products
+from app.collectors.base import CollectorError, Listing, Observed, Part, Refused, Table
 from app.collectors.tls import NotTrusted
 from app.collectors.values import mac, real, serial_key, size_text, tells_apart
 
@@ -150,6 +151,7 @@ class Client:
         self._user = login["username"]
         self._password = login.get("password")
         self._keys = []
+        self._answers: _Answers | None = None
         if "private_key" in login:
             passphrase = login.get("passphrase") or None
             try:
@@ -168,7 +170,10 @@ class Client:
         pass
 
     def fetch(self) -> _Answers:
-        return asyncio.run(self._fetch())
+        """Everything it is asked, only once, however often this is called."""
+        if self._answers is None:
+            self._answers = asyncio.run(self._fetch())
+        return self._answers
 
     async def _connect(self) -> asyncssh.SSHClientConnection:
         if not self._trusted:
@@ -198,9 +203,7 @@ class Client:
                 "at it under Test connection."
             ) from exc
         except asyncssh.PermissionDenied as exc:
-            raise CollectorError(
-                f"{self.where} does not accept the login of {self._user}."
-            ) from exc
+            raise Refused(f"{self.where} does not accept the login of {self._user}.") from exc
         except (TimeoutError, asyncssh.ConnectionLost) as exc:
             raise CollectorError(f"{self.where} did not answer in time over SSH.") from exc
         except (OSError, asyncssh.Error) as exc:
@@ -399,7 +402,6 @@ def read(client: Client) -> Listing:
 
 # ---- what the answers mean ----
 
-_UNREAD = "Not permitted, or the program is missing"
 # As SMBIOS numbers them.
 _CHASSIS = {
     "Computer": {3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 30, 31, 32, 35, 36},
@@ -672,10 +674,8 @@ class _Computer:
         return int(found[1]) * 1024 if found else 0
 
     def _device_type(self, os: str) -> str:
-        if re.match(r"DSM|TrueNAS|FreeNAS|OpenMediaVault|Unraid", os, re.IGNORECASE):
-            return "NAS"
-        if re.match(r"OPNsense|pfSense", os, re.IGNORECASE):
-            return "Firewall"
+        if made_for := products.type_of_system(os):
+            return made_for
         if self.host:
             return "Server"
         number = self.dmi.get("chassis_type", "")
@@ -729,7 +729,8 @@ class _Computer:
                 "device_type": self._device_type(os),
                 "manufacturer": maker or board_maker,
                 "model": model or board,
-                "serial_number": serial,
+                # Self-built: the mainboard is the model, so its number goes with it.
+                "serial_number": serial or ("" if model else real(dmi.get("board_serial"))),
                 "firmware": dmi.get("bios_version", ""),
             }
         self._recognise(found, dmi, serial, [address for _, address, _, _ in cards])
@@ -754,7 +755,7 @@ class _Computer:
                     )
                 )
         found.parts += [Part(f"port:{n}", "port", n, details=a) for n, a, _, _ in cards]
-        self._describe(found, root, v4 + v6, cards)
+        self._describe(found, v4 + v6, cards)
         return found
 
     def _recognise(self, found: Observed, dmi: dict[str, str], serial: str, cards: list[str]):
@@ -772,7 +773,7 @@ class _Computer:
             ids.add(("serial", serial_key(found.fields["manufacturer"], serial)))
         found.identifiers = {(kind, value) for kind, value in ids if value}
 
-    def _describe(self, found, root: bool, addresses: list[str], cards) -> None:
+    def _describe(self, found, addresses: list[str], cards) -> None:
         answers = self.answers
         packages = answers["packages"].lines
         health = {name: self.health(name) for name in answers.smart}
@@ -781,10 +782,6 @@ class _Computer:
             ("All addresses", ", ".join(addresses)),
             ("Packages", str(len(packages)) if packages else ""),
         ]
-        if not self.virtual and not root:
-            found.facts.append(("Serial numbers and memory modules", _UNREAD))
-        if answers.smart and not self.contained and not any(health.values()):
-            found.facts.append(("Health of disks", _UNREAD))
         disks = [
             (
                 row["NAME"],

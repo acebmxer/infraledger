@@ -12,6 +12,15 @@ what changes in it.
 
 ### Added
 
+- **One device, every way it offers.** A device is added once with a login for each way
+  it can be read, SSH and SNMP so far, and what they tell becomes one record. What one
+  way lacks comes from the other, and a way that does not answer takes nothing with it.
+  The source shows where each detail comes from and what would give the missing ones.
+  Sources over SSH or SNMP that were set up before keep working, with their history (#2).
+  See [the guide](docs/devices.md).
+- **No lock-outs.** The ways of a device are read one after the other, with one sign-in
+  each. A login that was refused is tried once more a day later, and then not again until
+  someone changes it or asks for it (#2).
 - **Network map.** A drawing and a list of which device is connected to which, and on
   which port, from the neighbours that switches report and the links made by hand. Where
   only a network card was seen on a port, the connection is suggested as a dashed line,
@@ -42,7 +51,7 @@ what changes in it.
   are read over SNMPv3 or v2c, with their parts, ports, VLANs and the devices
   their ports are connected to. See [the guide](docs/snmp.md).
 - **Network discovery.** Searches address ranges and lists what answers and is
-  not recorded yet, ready to be added as a source. See
+  not recorded yet, ready to be added as a device. See
   [the guide](docs/discovery.md).
 - **One record per device.** A device that several sources report is one asset,
   recognised by its serial number, hardware ID or network addresses. Doubtful

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_parts.html" import check_table, origin_table %}
+{% block title %}Test connection{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/sources/{{ source.id }}">{{ source.name }}</a></p>{% endblock %}
+{% block buttons %}<div class="button-row"><a class="btn" href="/sources/{{ source.id }}/edit">Edit</a><a class="btn" href="/sources/{{ source.id }}/test">Test again</a></div>{% endblock %}
+{% block content %}
+{% if works %}
+<p class="alert {{ 'alert-ok' if whole else 'alert-warn' }}" role="status">{% if whole %}Everything can be read.{% else %}Connected, but not everything can be read. The list below says what would give the rest.{% endif %}</p>
+{% endif %}
+{% for label, words in unopened %}
+<p class="alert alert-error" role="alert">{{ label }}: {{ words }}</p>
+{% endfor %}
+{% for one in checks if one.error and one.way not in offers %}
+<p class="alert alert-error" role="alert">{{ one.label }}: {{ one.error }}</p>
+{% endfor %}
+{% for one in checks if one.way in offers %}
+{% set offered, replaces = offers[one.way], one.way in known %}
+<section class="card">
+  <h2 class="card-title">{{ one.label }}: {{ "The host key has changed" if replaces else "Unknown host key" }}</h2>
+  <p class="lead">{% if replaces %}The device shows another host key than the one that was trusted. That is normal after it was installed again, and a warning sign otherwise.{% else %}{{ address }} shows the host key below, by which it is recognised from now on.{% endif %} Compare the fingerprint with the device's own before trusting it: whoever holds this key gets the login. On the device itself, <code>ssh-keygen -lf</code> with the file of the key, such as <code>/etc/ssh/ssh_host_ed25519_key.pub</code>, shows it.</p>
+  <dl class="facts">
+    {% for label, value in offered.about %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+    <dt>SHA-256 fingerprint</dt><dd class="mono">{{ offered.fingerprint }}</dd>
+  </dl>
+  <form method="post" action="/sources/{{ source.id }}/trust" class="below">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="way" value="{{ one.way }}">
+    <input type="hidden" name="fingerprint" value="{{ offered.fingerprint }}">
+    <button type="submit" class="btn btn-primary">Trust this host key</button>
+  </form>
+</section>
+{% endfor %}
+{% if origins %}
+<section class="card card-flush">
+  <h2 class="card-title">Together</h2>
+  {{ origin_table(origins, way_kinds) }}
+</section>
+{% endif %}
+{% for one in checks if one.found %}
+<section class="card card-flush">
+  <h2 class="card-title">Over {{ one.label }}</h2>
+  {{ check_table(one.found) }}
+</section>
+{% endfor %}
+{% if works %}
+<form method="post" action="/sources/{{ source.id }}/sync">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button type="submit" class="btn btn-primary">Sync now</button>
+</form>
+{% endif %}
+{% endblock %}

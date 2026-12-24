@@ -41,15 +41,30 @@
   {% else %}
   <label for="f_address">Address</label>
   <input id="f_address" name="address" type="text" value="{{ filled.get('address', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="192.0.2.10">
-  <p class="hint">A name or an IP address. With another port than {{ "22" if kind_key == "ssh" else "161" }}: 192.0.2.10:{{ "2222" if kind_key == "ssh" else "1161" }}</p>
+  <p class="hint">A name or an IP address.</p>
+  <h2 class="form-part">Ways to read it</h2>
+  <p class="hint">Choose a stored login for every way that this device offers. What they tell is combined, so more ways give more details. A way without a login is never tried, and each is tried only once per reading, to not set off a lock.</p>
+  {% for key, way in way_kinds.items() %}
+  <fieldset class="stack">
+    <legend>{{ way.label }}</legend>
+    <p class="hint">{{ way.hint }} <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/{{ way.guide }}">How to set it up</a></p>
+    <label for="f_{{ key }}_login">Stored login</label>
+    <select id="f_{{ key }}_login" name="{{ key }}_credential_id">
+      <option value="">Not used</option>
+      {% for login in logins if login.kind in way.logins %}<option value="{{ login.id }}"{% if filled.get(key ~ "_credential_id") == login.id|string %} selected{% endif %}>{{ login.name }} ({{ login_kinds[login.kind] }})</option>{% endfor %}
+    </select>
+    <label for="f_{{ key }}_port">Port</label>
+    <input id="f_{{ key }}_port" name="{{ key }}_port" type="text" value="{{ filled.get(key ~ '_port', '') }}" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="{{ way.port }}">
+  </fieldset>
+  {% endfor %}
   {% endif %}
-  {% if login_kinds %}
+  {% if kind.logins %}
   <label for="f_login">Stored login</label>
   <select id="f_login" name="credential_id" required>
     <option value=""></option>
     {% for login in logins %}<option value="{{ login.id }}"{% if filled.get("credential_id") == login.id|string %} selected{% endif %}>{{ login.name }}{% if login_kinds|length > 1 %} ({{ login_kinds[login.kind] }}){% endif %}</option>{% endfor %}
   </select>
-  <p class="hint">{{ {"xo": "The token of a user that may only read.", "ssh": "A user of its own, with an SSH key and no other rights.", "snmp": "A user that may only read. SNMPv2c sends everything unencrypted.", "ad": "An ordinary user of the domain without any other rights, as name@example.com."}[kind_key] }} <a href="{{ guide }}">How to make one</a></p>
+  <p class="hint">{{ {"xo": "The token of a user that may only read.", "ad": "An ordinary user of the domain without any other rights, as name@example.com."}[kind_key] }} <a href="{{ guide }}">How to make one</a></p>
   {% endif %}
   <label for="f_interval">{{ "Look again" if kind_key == "discovery" else "Read everything" }}</label>
   <select id="f_interval" name="interval_minutes">

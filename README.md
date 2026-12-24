@@ -19,9 +19,10 @@ a rack view, a network map, and exports to Excel and PDF.
 - Read hosts, virtual machines, storage, networks and backup jobs from Xen
   Orchestra, and follow changes as they happen. See
   [how to set it up](docs/xen-orchestra.md).
-- Read the hardware and system of Linux and FreeBSD machines over
-  [SSH](docs/ssh.md), and of switches, printers, access points and other devices
-  over [SNMP](docs/snmp.md).
+- Read the hardware and system of servers, NAS units, switches, printers, access
+  points and other [devices](docs/devices.md) over [SSH](docs/ssh.md) and
+  [SNMP](docs/snmp.md). One device can be read in both ways, and what they tell is
+  combined.
 - Read the users, groups, computers, organisational units, group policies and DNS
   of an [Active Directory](docs/active-directory.md) domain.
 - Search address ranges for devices that are not recorded yet. See
@@ -57,6 +58,8 @@ real.
 | Choosing what goes in an export | Two pages of the PDF it makes |
 | ![The network map, with two switches in the middle, the devices around them and the port at each end of a cable](docs/images/network-map-light.png) | ![Two racks side by side from the front, with the devices in their units](docs/images/racks-dark.png) |
 | The network map, with a dashed line where a connection is only suggested | What is in each rack, seen from the front |
+| ![The page of a NAS that is read over SSH and SNMP, with the way each detail comes from](docs/images/device-ways-light.png) | ![The form of a device, with a stored login for SSH and one for SNMP](docs/images/device-form-dark.png) |
+| A NAS read in two ways, with where each detail comes from and what would give the rest | Choosing the ways in which a device is read |
 
 ## Try it
 

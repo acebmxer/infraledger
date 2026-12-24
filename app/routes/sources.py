@@ -11,8 +11,11 @@ from sqlalchemy.orm import Session
 
 from app import audit, credentials, sources, sync
 from app.assets import Actor
+from app.collectors import device
 from app.collectors.base import CollectorError
 from app.collectors.tls import NotTrusted
+from app.collectors.ways import WAYS
+from app.config import Settings
 from app.dependencies import (
     Admin,
     AppSettings,
@@ -57,7 +60,14 @@ def source_list(request: Request, db: Db, caller: Viewer) -> Response:
         (source, sources.last_run(db, source), sources.problems(db, source))
         for source in db.scalars(select(Source).order_by(func.lower(Source.name)))
     ]
-    return page(request, "sources.html", caller, rows=rows, kinds=KINDS, address=sources.address)
+    return page(
+        request,
+        "sources.html",
+        caller,
+        rows=rows,
+        kind_words=sources.kind_words,
+        address=sources.address,
+    )
 
 
 def _show(
@@ -80,6 +90,12 @@ def _show(
         caller,
         source=source,
         kind=KINDS[source.kind],
+        kind_words=sources.kind_words(source),
+        ways=sorted(source.ways, key=lambda way: (way.credential_id is None, WAYS[way.way].rank)),
+        way_kinds=WAYS,
+        way_trusted=sources.trusted,
+        waiting_login=sources.waiting_login,
+        origins=sources.origins(source),
         interval=INTERVALS[source.settings["interval_minutes"]],
         address=sources.address(source),
         login=db.get(Credential, source.credential_id) if source.credential_id else None,
@@ -130,10 +146,11 @@ def _form(
     status: int = 200,
     error: str | None = None,
 ) -> Response:
+    wanted = KINDS[kind].logins
+    if kind == "device":
+        wanted = tuple(login for way in WAYS.values() for login in way.logins)
     logins = db.scalars(
-        select(Credential)
-        .where(Credential.kind.in_(KINDS[kind].logins))
-        .order_by(func.lower(Credential.name))
+        select(Credential).where(Credential.kind.in_(wanted)).order_by(func.lower(Credential.name))
     ).all()
     return page(
         request,
@@ -144,7 +161,8 @@ def _form(
         kind=KINDS[kind],
         kinds=KINDS,
         logins=logins,
-        login_kinds={key: credentials.KINDS[key][0] for key in KINDS[kind].logins},
+        login_kinds={key: credentials.KINDS[key][0] for key in wanted},
+        way_kinds=WAYS,
         intervals=INTERVALS,
         ways=DIRECTORY_WAYS,
         filled=filled,
@@ -184,6 +202,12 @@ def source_page(request: Request, db: Db, caller: Viewer, source_id: RowId) -> R
     return _show(request, db, caller, _load(db, source_id))
 
 
+def _connection(source: Source) -> tuple:
+    """What decides whether it can be read."""
+    ways = [(way.way, way.credential_id, way.settings) for way in source.ways]
+    return source.settings, source.credential_id, ways
+
+
 @router.get("/{source_id}/edit")
 def edit_form(request: Request, db: Db, caller: Admin, source_id: RowId) -> Response:
     source = _load(db, source_id)
@@ -200,13 +224,18 @@ def edit_form(request: Request, db: Db, caller: Admin, source_id: RowId) -> Resp
         "secure": source.settings.get("secure", ""),
         **days,
     }
+    for way in source.ways:
+        if way.credential_id:
+            usual = way.settings["port"] == WAYS[way.way].port
+            filled[f"{way.way}_credential_id"] = str(way.credential_id)
+            filled[f"{way.way}_port"] = "" if usual else str(way.settings["port"])
     return _form(request, db, caller, source.kind, source, filled)
 
 
 @router.post("/{source_id}/edit")
 def edit(request: Request, db: Db, caller: Admin, form: CheckedForm, source_id: RowId) -> Response:
     source = _load(db, source_id)
-    before = (source.settings, source.credential_id)
+    before = _connection(source)
     try:
         sources.update(db, source, form)
     except SourceError as exc:
@@ -214,7 +243,7 @@ def edit(request: Request, db: Db, caller: Admin, form: CheckedForm, source_id: 
         return _form(request, db, caller, source.kind, source, form, error=str(exc), status=400)
     _note(db, request, caller, "source changed", source)
     db.commit()
-    if (source.settings, source.credential_id) == before:
+    if _connection(source) == before:
         return redirect(f"/sources/{source.id}")
     return redirect(f"/sources/{source.id}/test")
 
@@ -261,6 +290,8 @@ def test(
 ) -> Response:
     """Tries it now, from this container. It only reads, like a sync."""
     source = _load(db, source_id)
+    if source.kind == "device":
+        return _test_device(request, db, settings, caller, source)
     found, expires, error, offered = [], None, None, None
     try:
         with sources.open_client(db, source, settings) as client:
@@ -288,19 +319,57 @@ def test(
     )
 
 
+def _test_device(
+    request: Request, db: Session, settings: Settings, caller: Caller, source: Source
+) -> Response:
+    sources.try_again(source)
+    with sources.open_client(db, source, settings) as client:
+        checks, origins = device.check(client)
+    # A refused login counts here too, so that the next sync does not try it at once.
+    sources.remember(source, {one.way: one.read for one in checks if one.read.refused})
+    db.commit()
+    offers = {}
+    for one in checks:
+        if one.not_trusted:
+            try:
+                offers[one.way] = sources.offer(source, sources.way_of(source, one.way))
+            except CollectorError as problem:
+                one.error = str(problem)
+    # Not even opened: its login cannot be decrypted.
+    unopened = [(WAYS[line.way].label, line.waits) for line in client.lines if line.waits]
+    return page(
+        request,
+        "device_test.html",
+        caller,
+        source=source,
+        address=sources.address(source),
+        checks=checks,
+        unopened=unopened,
+        offers=offers,
+        known={way.way for way in source.ways if way.settings.get("host_key")},
+        origins=origins,
+        way_kinds=WAYS,
+        works=any(not one.error for one in checks),
+        whole=not unopened
+        and all(not one.error and not any(row[2] for row in one.found) for one in checks)
+        and all(one.way for one in origins),
+    )
+
+
 @router.post("/{source_id}/trust")
 def trust(request: Request, db: Db, caller: Admin, form: CheckedForm, source_id: RowId) -> Response:
     """Trust the certificate or host key whose fingerprint the person was shown, and no
     other."""
     source = _load(db, source_id)
-    if source.kind not in ("xo", "ssh", "ad"):
+    way = sources.way_of(source, form.get("way", "")) if source.kind == "device" else None
+    if not (source.kind in ("xo", "ad") or (way and WAYS[way.way].proof)):
         raise HTTPException(404)
-    what = "host key" if source.kind == "ssh" else "certificate"
+    what = "host key" if way else "certificate"
     error = f"The server showed another {what} this time. Look at it again."
     try:
-        offered = sources.offer(source)
+        offered = sources.offer(source, way)
         if offered.fingerprint == form.get("fingerprint"):
-            sources.trust(source, offered)
+            sources.trust(source, offered, way)
             _note(db, request, caller, f"source {what} trusted", source)
             db.commit()
             return redirect(f"/sources/{source.id}/test")
@@ -320,6 +389,7 @@ def sync_now(
     if not source.enabled:
         error = "This source is turned off."
         return _show(request, db, caller, source, error=error, status=400)
+    sources.try_again(source)
     sync.request(db, source.id, "request", caller.name)
     db.commit()
     return redirect(f"/sources/{source.id}")

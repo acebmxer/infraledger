@@ -84,6 +84,27 @@ def test_a_server_with_all_its_hardware(start):
     assert not any(name.startswith("UNKNOWN") for name in fake.asked)
 
 
+def test_a_self_built_computer_goes_by_its_mainboard(start):
+    dmi = (
+        "sys_vendor=ASUS\nproduct_name=System Product Name\nboard_vendor=ASUSTeK COMPUTER INC.\n"
+        "board_name=ROG STRIX X570-E GAMING\nchassis_type=3\n"
+    )
+    dmidecode = (
+        "Handle 0x0001, DMI type 1, 27 bytes\nSystem Information\n"
+        "\tSerial Number: System Serial Number\n\n"
+        "Handle 0x0002, DMI type 2, 15 bytes\nBase Board Information\n"
+        "\tSerial Number: BOARD-0001\n\n"
+    )
+    found = read(start(SERVER | {"dmi": dmi, "dmidecode": dmidecode}))
+    assert found.fields["model"] == "ROG STRIX X570-E GAMING"
+    assert found.fields["serial_number"] == "BOARD-0001"
+    # A number of the mainboard is not what tells the computer apart.
+    assert not any(kind == "serial" for kind, _ in found.identifiers)
+    # The model of a maker with an empty number does not borrow one.
+    dmi = dmi.replace("System Product Name", "ESC4000")
+    assert read(start(SERVER | {"dmi": dmi, "dmidecode": dmidecode})).fields["serial_number"] == ""
+
+
 def test_without_the_rights_for_it_the_rest_is_still_read(start):
     fake = start(SERVER)
     fake.root = False
@@ -91,7 +112,6 @@ def test_without_the_rights_for_it_the_rest_is_still_read(start):
     assert found.fields["serial_number"] == "" and "serial_number" in found.keep_fields
     assert "memory" in found.keep_parts and parts(found, "memory") == []
     assert found.fields["memory"] == "62.6 GiB" and len(parts(found, "disk")) == 3
-    assert ("Health of disks", "Not permitted, or the program is missing") in found.facts
     checked, _ = ssh.check(ssh.connect(fake.settings, fake.login))
     wrong = [what for what, _, problem in checked if problem]
     assert "Serial numbers and memory modules" in wrong and "Health of disks" in wrong

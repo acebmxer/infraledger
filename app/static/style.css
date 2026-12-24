@@ -245,6 +245,9 @@ details .line { margin-top: 8px; }
 .stack label, .field label, .filters label, .line label { font-size: 12px; font-weight: 600; color: var(--text-2); }
 .form-narrow { max-width: 480px; }
 .stack > select.form-narrow, .stack > input.form-narrow { width: 100%; }
+.stack .form-part { margin: 22px 0 0; font-size: 15px; font-weight: 650; }
+.stack fieldset { margin: 12px 0 0; padding: 4px 14px 14px; border: 1px solid var(--line); border-radius: 2px; }
+.stack legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
 .stack .check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 400; color: var(--text); }
 .tick { width: 15px; height: 15px; margin: 0; flex: none; }
 .beside { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }

@@ -12,11 +12,11 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.crypto import DecryptionError, decrypt, encrypt
-from app.models import Credential, Source
+from app.models import Credential, Source, SourceWay
 from app.security import utcnow
 
 
@@ -142,7 +142,8 @@ def update(
 
 
 def delete(db: Session, row: Credential) -> None:
-    if db.scalar(select(exists().where(Source.credential_id == row.id))):
+    used = [exists().where(table.credential_id == row.id) for table in (Source, SourceWay)]
+    if db.scalar(select(or_(*used))):
         raise CredentialError("A source still uses this login. Give the source another one first.")
     db.delete(row)
 

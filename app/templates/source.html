@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_parts.html" import run_badge, alert_list %}
+{% from "_parts.html" import run_badge, alert_list, origin_table %}
 {% block title %}{{ source.name }}{% endblock %}
 {% block head %}{% if busy and request.method == "GET" %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
 {% block above %}<p class="breadcrumb"><a href="/sources">Sources</a></p>{% endblock %}
@@ -22,11 +22,11 @@
   <section class="card">
     <h2 class="card-title">Connection</h2>
     <dl class="facts">
-      <dt>Kind</dt><dd>{{ kind.label }}</dd>
+      <dt>Kind</dt><dd>{{ kind_words }}</dd>
       <dt>Address</dt><dd>{{ address }}</dd>
       {% if caller.may("admin") and login %}<dt>Stored login</dt><dd><a href="/logins/{{ login.id }}">{{ login.name }}</a></dd>{% endif %}
       {% if expires %}<dt>Token works until</dt><dd>{{ when(expires) }}</dd>{% endif %}
-      {% if trusted %}<dt>{{ "Trusted host key" if source.kind == "ssh" else "Trusted certificate" }}</dt><dd>{{ trusted }}</dd>{% endif %}
+      {% if trusted %}<dt>Trusted certificate</dt><dd>{{ trusted }}</dd>{% endif %}
       <dt>Reads everything</dt><dd>{{ interval }}</dd>
       {% if kind.live %}<dt>Changes as they happen</dt><dd>{% if source.live_since %}Yes, since {{ when(source.live_since) }}{% else %}Not now{% endif %}</dd>{% endif %}
       <dt>Last read completely</dt><dd>{{ when(source.last_success_at) if source.last_success_at else "Never" }}</dd>
@@ -75,7 +75,7 @@
         <td class="nowrap">{{ record.external_id }}</td><td class="long">{{ name }}</td><td class="long">{{ ports or "Only ping" }}</td><td class="nowrap">{{ when(record.last_seen_at) }}</td>
         <td>{% if owner %}<a href="{{ owner[0] }}">{{ owner[1] }}</a>{% else %}
           {% set prefill = "&name=" ~ ((name or record.external_id)|urlencode) ~ "&address=" ~ record.external_id %}
-          {% if admin %}<a class="btn btn-quiet" href="/sources/new?kind=snmp{{ prefill }}">Over SNMP</a> <a class="btn btn-quiet" href="/sources/new?kind=ssh{{ prefill }}">Over SSH</a>{% endif %}
+          {% if admin %}<a class="btn btn-quiet" href="/sources/new?kind=device{{ prefill }}">As a device</a>{% endif %}
           {% if editor %}<a class="btn btn-quiet" href="/assets/new?kind=device&name={{ (name or record.external_id)|urlencode }}&ip_address={{ record.external_id }}">By hand</a>{% endif %}{% endif %}</td>
       </tr>
       {% endfor %}
@@ -92,6 +92,32 @@
   </details>
   {% endif %}
 </section>
+{% endif %}
+
+{% if ways %}
+<section class="card card-flush">
+  <h2 class="card-title">Ways it is read</h2>
+  <table class="table">
+    <thead><tr><th>Way</th>{% if caller.may("admin") %}<th>Stored login</th>{% endif %}<th>Port</th><th>Trusted host key</th><th>Last answered</th><th>State</th></tr></thead>
+    <tbody>
+      {% for way in ways %}
+      <tr{% if not way.credential_id %} class="gone"{% endif %}>
+        <td>{{ way_kinds[way.way].label }}</td>
+        {% if caller.may("admin") %}<td>{% if way.credential %}<a href="/logins/{{ way.credential_id }}">{{ way.credential.name }}</a>{% endif %}</td>{% endif %}
+        <td>{{ way.settings.port }}</td><td class="long">{{ way_trusted(way) }}</td>
+        <td class="nowrap">{{ when(way.read_at) if way.read_at else "Never" }}</td>
+        <td class="long">{% if not way.credential_id %}Not read any more. What it told stays.{% elif waiting_login(way) or way.error %}{{ waiting_login(way) or way.error }}{% elif way.read_at %}<span class="badge badge-ok">Works</span>{% else %}Not read yet{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% if origins %}
+<section class="card card-flush">
+  <h2 class="card-title">Where each detail comes from</h2>
+  {{ origin_table(origins, way_kinds) }}
+</section>
+{% endif %}
 {% endif %}
 
 {% if waiting %}

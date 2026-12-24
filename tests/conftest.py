@@ -189,8 +189,8 @@ def reads(monkeypatch) -> dict[int, Listing]:
 
 @pytest.fixture
 def make(db):
-    def add(name: str, kind: str = "ssh", **settings: object) -> Source:
-        settings = {"interval_minutes": 60, "host": name, "port": 22} | settings
+    def add(name: str, kind: str = "device", **settings: object) -> Source:
+        settings = {"interval_minutes": 60, "host": name} | settings
         source = Source(
             name=name, kind=kind, rank=sources.KINDS[kind].rank, settings=settings, status={}
         )

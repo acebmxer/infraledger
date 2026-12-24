@@ -15,7 +15,7 @@ from pyasn1.type import univ
 from pysnmp.hlapi.v3arch import asyncio as hlapi
 from pysnmp.proto import errind, rfc1905
 
-from app.collectors.base import CollectorError
+from app.collectors.base import CollectorError, Refused
 
 Oid = tuple[int, ...]
 
@@ -32,6 +32,8 @@ _PRIVACY = {
     "AES-128": (hlapi.usmAesCfb128Protocol,),
     "AES-256": (hlapi.usmAesBlumenthalCfb256Protocol, hlapi.usmAesCfb256Protocol),
 }
+# Which one it was, so that a device does not count a wrong one at every read.
+_worked: dict[tuple[str, int, str], Any] = {}
 _TIMEOUT = 3
 _RETRIES = 2
 _ROWS_AT_ONCE = 25
@@ -44,6 +46,14 @@ _PAUSE = 0.3
 
 class Unanswered(Exception):
     """One table could not be read whole; the others may still be."""
+
+
+class _WrongLogin(Refused):
+    """The user or the sign-in password, whatever the encryption is."""
+
+
+def _privacy(login: Any) -> Any:
+    return getattr(login, "privacy_protocol", None)
 
 
 def oid(text: str) -> Oid:
@@ -70,6 +80,8 @@ class Session:
         self.where = host if port == 161 else f"{host} port {port}"
         self._address = (host, port)
         self._logins = self._sign_ins(kind, login)
+        self._known = (host, port, login.get("username", ""))
+        self._logins.sort(key=lambda one: _privacy(one) is not _worked.get(self._known))
         self._engine = hlapi.SnmpEngine()
         self._until = time.monotonic() + _LONGEST
 
@@ -102,11 +114,15 @@ class Session:
             self._login = login
             try:
                 await self.get("1.3.6.1.2.1.1.2.0")
-                return
             except Unanswered:
-                return  # it answered, if only to say no to this one
+                pass  # it answered, if only to say no to this one
+            except _WrongLogin:
+                raise  # another way to make the key does not help, and may count as an attack
             except CollectorError as exc:
                 problem = problem or exc
+                continue
+            _worked[self._known] = _privacy(login)
+            return
         raise problem
 
     def close(self) -> None:
@@ -126,15 +142,15 @@ class Session:
     def _explain(self, problem: Any) -> CollectorError:
         # Compared by class: the texts are the library's to change.
         if isinstance(problem, errind.UnknownUserName | errind.UnknownSecurityName):
-            return CollectorError(f"{self.where} does not know this SNMPv3 user.")
+            return _WrongLogin(f"{self.where} does not know this SNMPv3 user.")
         if isinstance(
             problem, errind.WrongDigest | errind.AuthenticationFailure | errind.AuthenticationError
         ):
-            return CollectorError(
+            return _WrongLogin(
                 f"{self.where} does not accept the SNMPv3 sign-in password or method."
             )
         if isinstance(problem, errind.DecryptionError | errind.UnsupportedSecurityLevel):
-            return CollectorError(
+            return Refused(
                 f"{self.where} does not accept the SNMPv3 encryption password or method."
             )
         if isinstance(problem, errind.RequestTimedOut):

@@ -14,13 +14,14 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from app.collectors import products
 from app.collectors.base import CollectorError, Listing, Neighbour, Observed, Part, Table
 from app.collectors.snmp_client import Oid, Session, Unanswered
 from app.collectors.values import mac, made_up, real, serial_key, size_text, tells_apart
 
 # The one object a device's own source reports.
 SELF = "self"
-_SYSTEM = {
+_SYSTEM: dict[str | tuple[str, str], str] = {
     "about": "1.3.6.1.2.1.1.1.0",
     "maker_id": "1.3.6.1.2.1.1.2.0",
     "uptime": "1.3.6.1.2.1.1.3.0",
@@ -29,12 +30,9 @@ _SYSTEM = {
     "location": "1.3.6.1.2.1.1.6.0",
     "memory": "1.3.6.1.2.1.25.2.2.0",
     "bridge": "1.3.6.1.2.1.17.1.1.0",
-    "unifi_model": "1.3.6.1.4.1.41112.1.6.3.3.0",
-    "unifi_version": "1.3.6.1.4.1.41112.1.6.3.6.0",
-    "synology_model": "1.3.6.1.4.1.6574.1.5.1.0",
-    "synology_serial": "1.3.6.1.4.1.6574.1.5.2.0",
-    "synology_version": "1.3.6.1.4.1.6574.1.5.3.0",
 }
+# And where some makers keep theirs.
+_SYSTEM |= {(one.name, key): name for one in products.PRODUCTS for key, name in one.snmp.items()}
 # What is walked, per group: {name: column}. The groups are what the connection test lists.
 _TABLES: dict[str, dict[str, str]] = {
     "Network ports": {
@@ -110,63 +108,6 @@ _TABLES: dict[str, dict[str, str]] = {
         "pool_state": "1.3.6.1.4.1.50536.1.1.1.1.3",
     },
 }
-# The maker behind a device's own ID, for one that does not name its maker elsewhere.
-_MAKERS = {
-    9: "Cisco",
-    11: "HP",
-    253: "Xerox",
-    318: "APC",
-    367: "Ricoh",
-    641: "Lexmark",
-    674: "Dell",
-    890: "Zyxel",
-    1248: "Epson",
-    1347: "Kyocera",
-    1602: "Canon",
-    1991: "Ruckus",
-    2011: "Huawei",
-    2435: "Brother",
-    2636: "Juniper",
-    4526: "Netgear",
-    6574: "Synology",
-    11863: "TP-Link",
-    12356: "Fortinet",
-    14988: "MikroTik",
-    24681: "QNAP",
-    25506: "H3C",
-    30065: "Arista",
-    41112: "Ubiquiti",
-}
-_NAS = (6574, 24681, 50536)
-_UNIFI = re.compile(
-    r"(?:Ubiquiti UniFi )?((?:U[67]|UAP|USW|USP|USG|UDM|UDR|UXG|UCG|UX|UBB)\b[\w-]*),? "
-    r"(\d+\.\d+[\d.]*\d)"
-)
-_UNIFI_TYPES = {
-    "USW": "Switch",
-    "USP": "PDU",
-    "USG": "Router",
-    "UDM": "Router",
-    "UDR": "Router",
-    "UXG": "Router",
-    "UCG": "Router",
-    "U6": "Access point",
-    "U7": "Access point",
-    "UAP": "Access point",
-}
-# (in the description, the system's name)
-_SYSTEMS = (
-    (r"\(NXOS|NX-OS", "NX-OS"),
-    (r"IOS[- ]XE", "IOS XE"),
-    (r"Cisco IOS", "IOS"),
-    (r"RouterOS", "RouterOS"),
-    (r"JUNOS", "Junos"),
-    (r"EOS version", "EOS"),
-    (r"TrueNAS", "TrueNAS"),
-    (r"FreeBSD", "FreeBSD"),
-    (r"Windows", "Windows"),
-    (r"\bLinux\b", "Linux"),
-)
 _VERSION = re.compile(r"(?:Version |version |JUNOS |RouterOS |TrueNAS[- ])v?(\d[\w.()-]*[\w)])")
 # Ports that exist only in software, by name.
 _SOFTWARE_PORT = re.compile(
@@ -211,6 +152,7 @@ class Client:
         kind = "snmp_v2c" if "community" in login else "snmp_v3"
         self._how = (settings["host"], settings["port"], kind, dict(login))
         self.where = settings["host"]
+        self._read: tuple | None = None
 
     def __enter__(self) -> Client:
         return self
@@ -218,9 +160,12 @@ class Client:
     def __exit__(self, *_: object) -> None:
         pass
 
-    def fetch(self) -> tuple[dict[str, Any], dict[str, dict[Oid, Any]], dict[str, str]]:
-        """The single values, every table, and per group of tables why it broke off."""
-        return asyncio.run(self._fetch())
+    def fetch(self) -> tuple[dict[Any, Any], dict[str, dict[Oid, Any]], dict[str, str]]:
+        """The single values, every table, and per group of tables why it broke off. Asked
+        only once, however often it is called."""
+        if self._read is None:
+            self._read = asyncio.run(self._fetch())
+        return self._read
 
     async def _fetch(self):
         async with Session(*self._how) as session:
@@ -299,9 +244,10 @@ class _Device:
         self.tables = tables
         self.broken = broken
         self.about = _words(system["about"])
-        self.unifi = _UNIFI.match(self.about)
+        self.described = products.by_description(self.about)
         own = (system["maker_id"] or "").split(".")
         self.maker_number = int(own[6]) if own[:6] == "1.3.6.1.4.1".split(".") and own[6:] else 0
+        self.product = products.by_number(self.maker_number)
         self.ports = self._ports()
 
     def column(self, name: str) -> dict[int, Any]:
@@ -439,12 +385,13 @@ class _Device:
     def _type(self, printer: bool) -> str:
         if printer:
             return "Printer"
-        if self.unifi:
-            return _UNIFI_TYPES.get(self.unifi[1].split("-")[0], "")
+        if self.described:
+            product, found = self.described
+            return product.types.get(found["model"].split("-")[0], "")
         if self.tables["ups_model"] or self.tables["ups_maker"]:
             return "UPS"
-        if self.maker_number in _NAS:
-            return "NAS"
+        if self.product and self.product.device_type:
+            return self.product.device_type
         if len(self.tables["bridge_port"]) > 4 and any(p["real"] for p in self.ports.values()):
             return "Switch"
         return ""
@@ -453,11 +400,24 @@ class _Device:
         """The operating system, and its version if that is told apart."""
         found = _VERSION.search(self.about)
         version = found[1].rstrip(".") if found else ""
-        for pattern, name in _SYSTEMS:
-            if re.search(pattern, self.about):
-                # A plain Linux tells its kernel here, which is not the system's version.
-                return (f"{name} {version}".strip() if name != "Linux" else name), version
-        return "", version
+        name = products.system_in(self.about)
+        # A plain Linux tells its kernel here, which is not the system's version.
+        return (f"{name} {version}".strip() if name and name != "Linux" else name), version
+
+    def _own_values(self) -> tuple[str, dict[str, str]]:
+        """What the maker's own tables and the device's description tell, and the maker."""
+        maker, told = "", {}
+        for one in products.PRODUCTS:
+            values = {key: real(_words(self.system.get((one.name, key)))) for key in one.snmp}
+            if any(values.values()):
+                maker, told = one.maker, values
+                break
+        if self.described:
+            product, found = self.described
+            maker = maker or product.maker
+            told["model"] = told.get("model") or found["model"]
+            told["firmware"] = told.get("firmware") or found["version"]
+        return (maker if told.get("model") else ""), told
 
     def _virtual(self) -> bool:
         """Every card has an address that software chose: this is no physical device."""
@@ -470,23 +430,20 @@ class _Device:
         chassis = [row for row in entities if row["class"] == 3]
         chassis = chassis or [row for row in entities if row["class"] == 11]
         printer = bool(self.tables["printer_serial"] or self.tables["supply_name"])
-        unifi_model = _words(system["unifi_model"]) or (self.unifi[1] if self.unifi else "")
+        own_maker, own = self._own_values()
 
         maker = next((row["maker"] for row in chassis if row["maker"]), "")
-        maker = maker or self._first("ups_maker") or _MAKERS.get(self.maker_number, "")
-        if unifi_model:
-            maker = "Ubiquiti"
-        model = unifi_model or real(_words(system["synology_model"]))
-        model = model or next((row["model"] for row in chassis if row["model"]), "")
+        maker = maker or self._first("ups_maker") or (self.product.maker if self.product else "")
+        maker = own_maker or maker
+        model = own.get("model") or next((row["model"] for row in chassis if row["model"]), "")
         model = model or self._first("ups_model") or self._printer_model()
         serials = [row["serial"] for row in chassis if row["serial"]]
-        for more in (real(_words(system["synology_serial"])), self._first("printer_serial")):
+        for more in (own.get("serial_number"), self._first("printer_serial")):
             if more:
                 serials.append(more)
-        os, version = ("", "") if self.unifi else self._system()
-        if system["synology_version"]:
-            os = _words(system["synology_version"])
-        firmware = _words(system["unifi_version"]) or (self.unifi[2] if self.unifi else "")
+        os, version = ("", "") if self.described else self._system()
+        os = own.get("os") or os
+        firmware = own.get("firmware", "")
         for row in [*chassis, *(row for row in entities if row["class"] == 9)]:
             firmware = firmware or row["software"] or row["firmware"]
         firmware = firmware or self._first("ups_firmware") or (version if model else "")

@@ -84,6 +84,23 @@ def made_up(address: str) -> bool:
     return bool(int(address[1], 16) & 2) or address.startswith(_VIRTUAL)
 
 
+def contradict(one: set[tuple[str, str]], other: set[tuple[str, str]], kind: str) -> bool:
+    """Whether two sets of identifiers, as (kind, value), belong to different things. ``kind``
+    is what they are taken for."""
+    told: list[dict[str, set[str]]] = []
+    for ids in (one, other):
+        found: dict[str, set[str]] = {}
+        for name, value in ids:
+            if name != "mac" or tells_apart(value, kind):
+                found.setdefault(name, set()).add(value)
+        told.append(found)
+    first, second = told
+    both = [name for name in ("smbios", "serial", "uuid") if name in first and name in second]
+    # Network cards get replaced, so they only count when there is nothing better.
+    both = both or [name for name in ("mac",) if name in first and name in second]
+    return bool(both) and not any(first[name] & second[name] for name in both)
+
+
 def tells_apart(address: str, kind: str) -> bool:
     """Whether a MAC address says which device or virtual machine this is."""
     if not address or address.startswith((*_SHARED, "fe:ff:ff:ff:ff:ff")):

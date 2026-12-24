@@ -43,7 +43,7 @@ def lab(make, say):
     """Each device from a source of its own, read twice so that all know each other."""
 
     def run(*things) -> None:
-        made = [(make(f"source {one.name}", "snmp"), one) for one in things]
+        made = [(make(f"source {one.name}"), one) for one in things]
         for _ in range(2):
             for source, one in made:
                 say(source, one)
@@ -137,16 +137,16 @@ def test_a_neighbour_that_is_not_recorded(db, lab, viewer):
 
 def test_a_neighbour_recorded_after_the_device_that_names_it(db, make, say):
     core = box("core", 1, near("Ethernet1/47", "access", "Port 25", 2))
-    say(make("one", "snmp"), core)
+    say(make("one"), core)
     assert lines(db) == [("core", "Ethernet1/47", "access", "Port 25", "reported")]
     # The core is not read again.
-    say(make("two", "snmp"), box("access", 2, near("0/25", "core", "Ethernet1/47", 1)))
+    say(make("two"), box("access", 2, near("0/25", "core", "Ethernet1/47", 1)))
     assert lines(db) == [("core", "Ethernet1/47", "access", "0/25", "reported")]
     assert all(node.asset_id for node in netmap.build(db).nodes)
 
 
 def test_a_cable_stays_while_the_other_end_is_off(db, make, say):
-    core, access = make("a", "snmp"), make("b", "snmp")
+    core, access = make("a"), make("b")
     say(access, box("access", 2))
     say(core, box("core", 1, near("1", "access", "9", 2)))
     say(core, box("core", 1, quiet_ports={"1"}))
@@ -157,7 +157,7 @@ def test_a_cable_stays_while_the_other_end_is_off(db, make, say):
 
 
 def test_neighbours_that_could_not_be_read_stay(db, make, say):
-    core, access = make("a", "snmp"), make("b", "snmp")
+    core, access = make("a"), make("b")
     say(access, box("access", 2))
     say(core, box("core", 1, near("1", "access", "9", 2)))
     say(core, box("core", 1, keep_links={"connected_to"}))
@@ -249,7 +249,7 @@ def test_a_virtual_machine_leads_to_its_host(db, make, say):
     host = thing("host", ("mac", CARD + "2"), key="h")
     machine = thing("vm", ("mac", CARD + "3"), key="v", kind="vm", links={("runs_on", "h")})
     say(xo, host, machine)
-    say(make("s", "snmp"), box("switch", 1, seen=[(2, "3"), (3, "3")]))
+    say(make("s"), box("switch", 1, seen=[(2, "3"), (3, "3")]))
     assert [(a, p, b, how) for a, p, b, _, how in lines(db)] in (
         [("switch", "3", "host", "suggested")],
         [("host", "", "switch", "suggested")],
@@ -259,7 +259,7 @@ def test_a_virtual_machine_leads_to_its_host(db, make, say):
 def test_a_card_that_two_have_says_nothing(db, make, say):
     xo = make("xo", "xo", url="https://xo.example.com")
     say(xo, thing("x", ("mac", CARD + "2"), key="1"), thing("y", ("mac", CARD + "2"), key="2"))
-    say(make("s", "snmp"), box("switch", 1, seen=[(2, "3")]))
+    say(make("s"), box("switch", 1, seen=[(2, "3")]))
     assert lines(db) == []
 
 
@@ -294,7 +294,7 @@ def test_the_answers_of_two_real_switches(db, make, say):
         finally:
             fake.close()
         source = db.scalar(select(netmap.Source).where(netmap.Source.name == name))
-        say(source or make(name, "snmp"), found)
+        say(source or make(name), found)
     ids = {asset.shown["manufacturer"]: asset.id for asset in db.scalars(select(Asset))}
     both = set(ids.values())
     between = {

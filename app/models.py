@@ -150,6 +150,39 @@ class Source(Base):
     # What the last sync learned about the source itself, for its page.
     status: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
 
+    # Only a device has these.
+    ways: Mapped[list[SourceWay]] = relationship(
+        order_by="SourceWay.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class SourceWay(Base):
+    """One way in which a device is read, such as SNMP. A device can have several, and what
+    they tell is combined (app/collectors/device.py)."""
+
+    __tablename__ = "source_ways"
+    __table_args__ = (UniqueConstraint("source_id", "way", name="uq_source_ways_way"),)
+
+    id: Mapped[int] = _id()
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"))
+    way: Mapped[str]
+    # None: no longer read. What it told last stays.
+    credential_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("credentials.id", ondelete="RESTRICT")
+    )
+    # Its port, and the host key that was trusted.
+    settings: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # What it told last, for when it does not answer, and when that was.
+    said: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    read_at: Mapped[dt.datetime | None]
+    # What went wrong the last time, or empty.
+    error: Mapped[str] = mapped_column(server_default="")
+    # How often in a row its login was refused, and when last. It is not tried without end.
+    refusals: Mapped[int] = mapped_column(server_default="0")
+    refused_at: Mapped[dt.datetime | None]
+
+    credential: Mapped[Credential | None] = relationship()
+
 
 class SyncRun(Base):
     __tablename__ = "sync_runs"

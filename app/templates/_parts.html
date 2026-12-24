@@ -67,3 +67,31 @@
   </tbody>
 </table>
 {% endmacro %}
+
+{# Where the details of a device come from, and how to get those that are missing. #}
+{% macro origin_table(origins, way_kinds) %}
+<table class="table">
+  <thead><tr><th>Detail</th><th>Comes from</th><th>What would give it</th></tr></thead>
+  <tbody>
+    {% for one in origins %}
+    <tr>
+      <td class="nowrap">{{ one.label }}</td>
+      <td>{% if one.way %}{{ one.way }}{% if one.old %} <span class="dim">(from an earlier reading)</span>{% endif %}{% else %}<span class="badge badge-warn">Not told</span>{% endif %}</td>
+      <td class="long">{% for words, way in one.how %}{% set words = words[0]|upper ~ words[1:] if loop.first else words %}{% if way %}<a href="https://github.com/acebmxer/infraledger/blob/dev/docs/{{ way_kinds[way].guide }}">{{ words }}</a>{% else %}{{ words }}{% endif %}{% if not loop.last %}, or {% endif %}{% endfor %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{# What a connection test found: (what, how many, what is wrong). #}
+{% macro check_table(found) %}
+<table class="table">
+  <thead><tr><th>What</th><th>Found</th><th>Problem</th></tr></thead>
+  <tbody>
+    {% for what, number, problem in found %}
+    <tr><td>{{ what }}</td><td>{{ number if number is not none else "" }}</td><td>{% if problem %}<span class="badge badge-warn">{{ problem }}</span>{% endif %}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}

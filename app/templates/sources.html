@@ -12,7 +12,7 @@
       {% for source, run, problems in rows %}
       <tr>
         <td class="long"><a href="/sources/{{ source.id }}">{{ source.name }}</a>{% if not source.enabled %} <span class="badge">Turned off</span>{% endif %}</td>
-        <td>{{ kinds[source.kind].label }}</td><td class="long">{{ address(source) }}</td>
+        <td>{{ kind_words(source) }}</td><td class="long">{{ address(source) }}</td>
         <td class="nowrap">{{ when(source.last_success_at) if source.last_success_at else "Never" }}</td>
         <td>{% if run %}{{ run_badge(run) }}{% endif %}</td>
         <td class="long">{% for level, words in problems %}<p class="flat">{{ words }}</p>{% endfor %}</td>
@@ -21,7 +21,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty">No sources yet.{% if caller.may("admin") %} <a href="/sources/new">Add one</a>: a Xen Orchestra, an Active Directory domain, a computer over SSH, a device over SNMP, or a network to look for devices in.{% endif %}</p>
+  <p class="empty">No sources yet.{% if caller.may("admin") %} <a href="/sources/new">Add one</a>: a Xen Orchestra, a device such as a server, NAS or switch, an Active Directory domain, or a network to look for devices in.{% endif %}</p>
   {% endif %}
 </section>
 {% endblock %}

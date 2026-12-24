@@ -30,7 +30,7 @@ from app import assets as ledger
 from app import matching, sources
 from app.assets import Actor
 from app.collectors.base import CollectorError, Listing, Observed, Part
-from app.collectors.values import tells_apart
+from app.collectors.values import contradict
 from app.config import Settings
 from app.fields import KINDS, MACHINE_KINDS
 from app.models import (
@@ -201,6 +201,7 @@ def run(engine: Engine, settings: Settings, run_id: int) -> None:
             if listing.complete:
                 source.last_success_at = utcnow()
             source.status = _tidy(listing.status)
+            sources.remember(source, listing.ways, _tidy)
         except Exception as exc:
             db.rollback()
             if isinstance(exc, CollectorError):
@@ -210,6 +211,8 @@ def run(engine: Engine, settings: Settings, run_id: int) -> None:
                 message = "Something unexpected went wrong. The worker's log has the details."
             current = db.get_one(SyncRun, run_id)
             current.state, current.error = "failed", message[:2000]
+            if isinstance(exc, CollectorError) and exc.ways:
+                sources.remember(db.get_one(Source, current.source_id), exc.ways, _tidy)
         current.finished_at = utcnow()
         db.commit()
         log.info("sync of %r: %s %s %s", name, current.state, current.counts, current.error)
@@ -386,20 +389,13 @@ def _notice_another(
     record = records.get(item.external_id)
     if record is None:
         return
-    before: dict[str, set[str]] = {}
-    for kind, value in db.execute(
-        select(Identifier.kind, Identifier.value).where(Identifier.source_record_id == record.id)
-    ):
-        before.setdefault(kind, set()).add(value)
-    after: dict[str, set[str]] = {}
-    for kind, value in item.identifiers:
-        after.setdefault(kind, set()).add(_tidy(value))
-    for found in (before, after):
-        found["mac"] = {one for one in found.get("mac", ()) if tells_apart(one, item.kind)}
-    told = [kind for kind in ("smbios", "serial", "uuid") if before.get(kind) and after.get(kind)]
-    # Network cards get replaced, so they only count when there is nothing better.
-    told = told or [kind for kind in ("mac",) if before[kind] and after[kind]]
-    if not told or any(before[kind] & after[kind] for kind in told):
+    query = select(Identifier.kind, Identifier.value)
+    before = {
+        (kind, value)
+        for kind, value in db.execute(query.where(Identifier.source_record_id == record.id))
+    }
+    after = {(kind, _tidy(value)) for kind, value in item.identifiers if value}
+    if not contradict(before, after, item.kind):
         return
     del records[item.external_id]
     record.external_id = f"{item.external_id}~{record.id}"

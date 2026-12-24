@@ -30,8 +30,9 @@ address in DNS are all it has in common with the machine.
 ## What happens when two become one
 
 - The one that was there first stays, with the parts, links and history of both.
-- What a person typed wins. After that, Xen Orchestra goes before SSH, SSH before
-  SNMP, and SNMP before Active Directory. With several sources, the page shows where
+- What a person typed wins. After that, Xen Orchestra goes before a device that is
+  read over SSH, that before one that is only read over SNMP, and that before Active
+  Directory. With several sources, the page shows where
   each value comes from.
 - If two sources report the same kind of part, such as network ports, those of the
   first are shown.

@@ -388,7 +388,7 @@ def test_a_serial_number_that_could_be_read_later_is_the_same_part(db, make, say
 
 
 def test_parts_that_two_sources_see_are_shown_and_told_once(db, make, say):
-    good, other = make("ssh"), make("snmp", "snmp")
+    good, other = make("ssh"), make("snmp")
     say(good, thing("box", SMBIOS, parts=[Part("1", "nic", "eth0")]))
     say(other, thing("box", SMBIOS, parts=[Part("1", "nic", "eth0"), Part("2", "psu", "PSU 1")]))
     (box,) = there(db)
@@ -445,7 +445,7 @@ def test_found_addresses_are_kept_for_a_while(db, make, say):
 
 
 def test_a_neighbour_that_is_known_becomes_a_link(db, make, say):
-    a, b = make("a", "snmp"), make("b", "snmp")
+    a, b = make("a"), make("b")
     left = {"identifiers": frozenset({("mac", CARD + "1")})}
     right = {"identifiers": frozenset({("mac", CARD + "2")})}
     say(a, thing("left", ("mac", CARD + "1"), neighbours=[Neighbour("1", "right", "8", **right)]))
@@ -470,7 +470,7 @@ def test_a_neighbour_that_could_be_two_things_is_no_link(db, make, say):
     xo = make("xo", "xo", url="https://xo.example.com")
     say(xo, thing("x", ("mac", CARD + "2"), key="1"), thing("y", ("mac", CARD + "2"), key="2"))
     seen = Neighbour("1", "x", "", frozenset({("mac", CARD + "2")}))
-    say(make("a", "snmp"), thing("left", ("mac", CARD + "1"), neighbours=[seen]))
+    say(make("a"), thing("left", ("mac", CARD + "1"), neighbours=[seen]))
     assert db.scalars(select(Relationship)).all() == []
 
 

@@ -37,7 +37,7 @@ that is not found. The name comes from your DNS server.
 
 The source's page lists every address that answered:
 
-- **Found, not recorded yet**: set it up over SNMP or over SSH, or add it by hand.
+- **Found, not recorded yet**: add it as a [device](devices.md) to be read, or by hand.
   The name and address are filled in already.
 - **Already recorded**: the address belongs to something InfraLedger knows.
 

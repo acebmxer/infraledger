@@ -1,0 +1,91 @@
+"""The ways in which a device can be read.
+
+Another way is a module and an entry here. The module has:
+
+- ``connect(settings, login)``: a client for ``with``. Nothing is asked of the device yet.
+- ``read(client)``: a Listing. The device itself has the external ID ``SELF``; anything
+  else that belongs to it, such as its storage, has another.
+- ``check(client)``: what the connection test lists.
+
+A read is one connection and one sign-in. A module raises ``Refused`` when the login was
+not accepted, so that it is not tried without end, which devices take for an attack.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import ModuleType
+
+from app.collectors import snmp, ssh
+
+SELF = "self"
+
+
+@dataclass(frozen=True)
+class Way:
+    label: str
+    module: ModuleType
+    # The kinds of stored login it can sign in with.
+    logins: tuple[str, ...]
+    port: int
+    # The page in docs/ that explains it.
+    guide: str
+    # When ways disagree, the lowest rank wins.
+    rank: int
+    hint: str
+    # Which details of app/collectors/device.py it can tell, and what each takes besides
+    # the login, if anything.
+    tells: Mapping[str, str] = field(default_factory=dict)
+    # What proves that it is the right device: a host_key an admin trusts, or nothing.
+    proof: str = ""
+
+
+_ROOT = "with the rights from step 3 of its guide"
+
+WAYS = {
+    "ssh": Way(
+        "SSH",
+        ssh,
+        ("ssh_key", "password"),
+        22,
+        "ssh.md",
+        200,
+        "For computers, servers and NAS units. A user of its own, with an SSH key and no "
+        "other rights.",
+        {
+            "model": "",
+            "serial": _ROOT,
+            "os": "",
+            "processors": "",
+            "memory": "",
+            "modules": _ROOT,
+            "disks": "",
+            "health": _ROOT,
+            "ports": "",
+            "addresses": "",
+            "packages": "",
+        },
+        proof="host_key",
+    ),
+    "snmp": Way(
+        "SNMP",
+        snmp,
+        ("snmp_v3", "snmp_v2c"),
+        161,
+        "snmp.md",
+        300,
+        "For switches, access points, printers, power units and most other network devices. A "
+        "user that may only read. SNMPv2c sends everything unencrypted.",
+        {
+            "model": "",
+            "serial": "",
+            "os": "",
+            "processors": "",
+            "memory": "",
+            "ports": "",
+            "addresses": "",
+            "neighbours": "",
+        },
+    ),
+}

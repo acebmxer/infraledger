@@ -1,5 +1,4 @@
-"""The pages for computers over SSH, devices over SNMP and network discovery, from adding
-one to what is recorded."""
+"""The pages for devices and network discovery, from adding one to what is recorded."""
 
 from __future__ import annotations
 
@@ -51,10 +50,11 @@ def add_login(admin, db, kind: str, **fields: str) -> str:
 def test_a_computer_over_ssh(admin, db, work, computer):
     key = computer.login["private_key"]
     login = add_login(admin, db, "ssh_key", username="reader", private_key=key)
-    page = admin.get("/sources/new?kind=ssh&name=db01&address=192.0.2.20").text
+    page = admin.get("/sources/new?kind=device&name=db01&address=192.0.2.20").text
     assert 'value="192.0.2.20"' in page and "SSH key" in page and "docs/ssh.md" in page
-    given = {"kind": "ssh", "name": "db01", "address": f"127.0.0.1:{computer.port}"}
-    given |= {"credential_id": login, "interval_minutes": "1440"}
+    given = {"kind": "device", "name": "db01", "address": "127.0.0.1"}
+    given |= {"ssh_credential_id": login, "ssh_port": str(computer.port)}
+    given |= {"interval_minutes": "1440"}
     assert admin.submit("/sources/new", **given).headers["location"] == "/sources/1/test"
 
     # Nothing is read before an admin has looked at its key.
@@ -64,9 +64,9 @@ def test_a_computer_over_ssh(admin, db, work, computer):
     page = admin.get("/sources/1/test").text
     assert "Unknown host key" in page and "Trust this host key" in page and "token" not in page
     shown = re.search(r'name="fingerprint" value="(SHA256:[^"]+)"', page)[1]
-    refused = admin.submit("/sources/1/trust", fingerprint="SHA256:other")
+    refused = admin.submit("/sources/1/trust", way="ssh", fingerprint="SHA256:other")
     assert refused.status_code == 400 and "another host key" in refused.text
-    assert admin.submit("/sources/1/trust", fingerprint=shown).status_code == 303
+    assert admin.submit("/sources/1/trust", way="ssh", fingerprint=shown).status_code == 303
     page = admin.get("/sources/1/test").text
     assert "Everything can be read." in page and "token" not in page
     assert "Serial numbers and memory modules" in page
@@ -96,28 +96,37 @@ def test_a_computer_over_ssh(admin, db, work, computer):
 
 def test_moving_a_source_to_another_address_asks_for_trust_again(admin, db, computer):
     login = add_login(admin, db, "password", username="reader", password="S3cret-password")
-    given = {"kind": "ssh", "name": "a", "credential_id": login, "interval_minutes": "1440"}
+    given = {"kind": "device", "name": "a", "interval_minutes": "1440"}
+    given |= {"ssh_credential_id": login}
     admin.submit("/sources/new", address="192.0.2.1", **given)
     source = db.scalar(select(Source))
-    source.settings = source.settings | {"host_key": "a key"}
+    (way,) = source.ways
+    way.settings = way.settings | {"host_key": "a key"}
     db.commit()
     admin.submit("/sources/1/edit", **given | {"name": "b", "address": "192.0.2.1"})
-    db.refresh(source)
-    assert source.name == "b" and source.settings["host_key"] == "a key"
+    db.expire_all()
+    assert source.name == "b" and source.ways[0].settings["host_key"] == "a key"
     assert 'value="192.0.2.1"' in admin.get("/sources/1/edit").text.replace("\n", "")
-    admin.submit("/sources/1/edit", **given | {"address": "192.0.2.1:2222"})
-    db.refresh(source)
-    assert "host_key" not in source.settings and sources.address(source) == "192.0.2.1:2222"
+    admin.submit("/sources/1/edit", **given | {"address": "192.0.2.1", "ssh_port": "2222"})
+    db.expire_all()
+    assert source.ways[0].settings == {"port": 2222}
+    assert 'value="2222"' in admin.get("/sources/1/edit").text
+    source.ways[0].settings = source.ways[0].settings | {"host_key": "a key"}
+    db.commit()
+    admin.submit("/sources/1/edit", **given | {"address": "192.0.2.2", "ssh_port": "2222"})
+    db.expire_all()
+    assert source.ways[0].settings == {"port": 2222}
 
 
 def test_a_switch_over_snmp(admin, db, work, switch):
     login = add_login(admin, db, "snmp_v2c", community=COMMUNITY)
-    given = {"kind": "snmp", "name": "core", "credential_id": login, "interval_minutes": "240"}
-    admin.submit("/sources/new", address=f"127.0.0.1:{switch.port}", **given)
+    given = {"kind": "device", "name": "core", "interval_minutes": "240"}
+    given |= {"snmp_credential_id": login, "snmp_port": str(switch.port)}
+    admin.submit("/sources/new", address="127.0.0.1", **given)
     page = admin.get("/sources/1/test").text
     assert "Everything can be read." in page and "Neighbours" in page and COMMUNITY not in page
     # It has nothing to prove who it is with.
-    assert admin.submit("/sources/1/trust", fingerprint="x").status_code == 404
+    assert admin.submit("/sources/1/trust", way="snmp", fingerprint="x").status_code == 404
     work()
     asset = db.scalar(select(Asset))
     page = admin.get(f"/assets/{asset.id}").text
@@ -144,11 +153,12 @@ def test_one_server_in_xen_orchestra_and_over_ssh(admin, db, work, source, xo, s
     fake = FakeSsh(XCP | {"host": "host-1.example.com\n", "xen": said})
     try:
         login = add_login(admin, db, "ssh_key", **fake.login)
-        given = {"kind": "ssh", "name": "host-1", "credential_id": login}
-        given |= {"address": f"127.0.0.1:{fake.port}", "interval_minutes": "1440"}
+        given = {"kind": "device", "name": "host-1", "ssh_credential_id": login}
+        given |= {"address": "127.0.0.1", "ssh_port": str(fake.port)}
+        given |= {"interval_minutes": "1440"}
         admin.submit("/sources/new", **given)
-        added = db.scalar(select(Source).where(Source.kind == "ssh"))
-        added.settings = added.settings | {"host_key": fake.settings["host_key"]}
+        added = db.scalar(select(Source).where(Source.kind == "device"))
+        added.ways[0].settings = added.ways[0].settings | {"host_key": fake.settings["host_key"]}
         db.commit()
         work()
         hosts = db.scalars(select(Asset).where(Asset.kind == "device", Asset.status != "joined"))
@@ -193,7 +203,7 @@ def test_looking_for_devices(admin, editor, viewer, db, work, monkeypatch):
     new, known = page.split("already recorded")
     assert "192.0.2.9" in new and "Only ping" in new and "192.0.2.1<" not in new
     assert ">router</a>" in known and "<b>vault" not in page
-    assert "/sources/new?kind=snmp&amp;name=192.0.2.9&amp;address=192.0.2.9" in new
+    assert "/sources/new?kind=device&amp;name=192.0.2.9&amp;address=192.0.2.9" in new
     assert "/sources/new?" not in editor.get("/sources/1").text
     assert "/assets/new?kind=device" in editor.get("/sources/1").text
     assert "/assets/new?" not in viewer.get("/sources/1").text
@@ -206,52 +216,70 @@ def test_looking_for_devices(admin, editor, viewer, db, work, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("address", "host", "port"),
+    ("address", "host"),
     [
-        ("192.0.2.10", "192.0.2.10", 161),
-        (" Switch-1.Example.com ", "switch-1.example.com", 161),
-        ("switch-1:1161", "switch-1", 1161),
-        ("2001:db8::1", "2001:db8::1", 161),
-        ("[2001:db8::1]:1161", "2001:db8::1", 1161),
+        ("192.0.2.10", "192.0.2.10"),
+        (" Switch-1.Example.com ", "switch-1.example.com"),
+        ("2001:db8::1", "2001:db8::1"),
+        ("[2001:db8::1]", "2001:db8::1"),
     ],
 )
-def test_addresses(admin, db, address, host, port):
+def test_addresses(admin, db, address, host):
     login = add_login(admin, db, "snmp_v2c", community="c")
-    given = {"kind": "snmp", "name": "s", "credential_id": login, "interval_minutes": "240"}
+    given = {"kind": "device", "name": "s", "snmp_credential_id": login}
+    given |= {"interval_minutes": "240"}
     assert admin.submit("/sources/new", address=address, **given).status_code == 303
     source = db.scalar(select(Source))
-    assert (source.settings["host"], source.settings["port"]) == (host, port)
+    assert source.settings["host"] == host and source.ways[0].settings == {"port": 161}
     # What is shown can be typed back in.
     again = admin.submit("/sources/1/edit", address=sources.address(source), **given)
     assert again.status_code == 303
     db.refresh(source)
-    assert (source.settings["host"], source.settings["port"]) == (host, port)
+    assert source.settings["host"] == host
 
 
 @pytest.mark.parametrize(
-    "address",
-    ["", "https://192.0.2.1", "192.0.2.1/24", "192.0.2.300", "a b", "-x", "h:0", "h:99999", "h:x"],
+    "changes",
+    [
+        {"address": address}
+        for address in (
+            "",
+            "https://192.0.2.1",
+            "192.0.2.1/24",
+            "192.0.2.300",
+            "a b",
+            "-x",
+            "h:0",
+            "h:161",
+            "h:x",
+        )
+    ]
+    + [{"snmp_port": port} for port in ("0", "65536", "x", "-1", "123456")]
+    + [{"snmp_credential_id": ""}, {"snmp_credential_id": "x"}],
 )
-def test_wrong_addresses(admin, db, address):
+def test_wrong_settings(admin, db, changes):
     login = add_login(admin, db, "snmp_v2c", community="c")
-    given = {"kind": "snmp", "name": "s", "credential_id": login, "interval_minutes": "240"}
-    answer = admin.submit("/sources/new", address=address, **given)
-    assert answer.status_code == 400 and db.scalar(select(Source)) is None
+    given = {"kind": "device", "name": "s", "snmp_credential_id": login, "address": "192.0.2.1"}
+    answer = admin.submit("/sources/new", **given | {"interval_minutes": "240"} | changes)
+    assert answer.status_code == 400 and 'role="alert"' in answer.text
+    assert db.scalar(select(Source)) is None
 
 
-def test_every_kind_takes_only_its_own_logins(admin, db):
+def test_every_way_takes_only_its_own_logins(admin, db):
+    assert "First store what" in admin.get("/sources/new?kind=device").text
     login = add_login(admin, db, "token", token="t")
-    for kind in ("ssh", "snmp"):
-        given = {"kind": kind, "name": "s", "credential_id": login, "interval_minutes": "1440"}
-        assert admin.submit("/sources/new", address="192.0.2.1", **given).status_code == 400
-        assert "First store what" in admin.get(f"/sources/new?kind={kind}").text
+    for way in ("ssh", "snmp"):
+        given = {"kind": "device", "name": "s", f"{way}_credential_id": login}
+        given |= {"interval_minutes": "1440", "address": "192.0.2.1"}
+        assert admin.submit("/sources/new", **given).status_code == 400
     assert "First store what" not in admin.get("/sources/new?kind=discovery").text
 
 
 def test_a_device_that_is_off_is_no_alarm(admin, db, work, switch):
     login = add_login(admin, db, "snmp_v2c", community=COMMUNITY)
-    given = {"kind": "snmp", "name": "core", "credential_id": login, "interval_minutes": "240"}
-    admin.submit("/sources/new", address=f"127.0.0.1:{switch.port}", **given)
+    given = {"kind": "device", "name": "core", "interval_minutes": "240"}
+    given |= {"snmp_credential_id": login, "snmp_port": str(switch.port)}
+    admin.submit("/sources/new", address="127.0.0.1", **given)
     work()
     switch.broken = {(1,)}
     switch.rows = {}

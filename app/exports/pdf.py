@@ -75,7 +75,7 @@ def html(found: Contents, paper: str) -> str:
         sources=[
             [
                 source.name,
-                sources.KINDS[source.kind].label,
+                sources.kind_words(source),
                 found.when(source.last_success_at) if source.last_success_at else "Never",
                 problems,
             ]

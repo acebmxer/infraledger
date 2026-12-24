@@ -7,8 +7,8 @@ commands that only read, and changes nothing.
 Tested with Debian 13, Fedora 45 and Alpine 3.25. Made for XCP-ng hosts, Synology,
 TrueNAS and FreeBSD too, but not yet tried on real ones.
 
-One source is one computer. Its hardware does not change often, so once a day is
-the usual interval.
+SSH is one of the ways to read a [device](devices.md). It can be combined with others,
+such as [SNMP](snmp.md).
 
 ## 1. Make a key
 
@@ -54,6 +54,9 @@ This step can be left out. Everything else is read without it, but the serial
 number of the computer, its memory modules and the health of its disks are for
 root alone. A rule for `sudo` allows exactly the two commands that read them.
 
+A self-built computer often has no serial number of its own. It then gets the model and
+serial number of its mainboard.
+
 Install both programs, for example with `apt install sudo dmidecode smartmontools`.
 Then run `visudo -f /etc/sudoers.d/infraledger` as root and paste this:
 
@@ -81,7 +84,7 @@ As an admin:
 1. **Stored logins > Add a login**, kind **SSH key**: the username `infraledger`
    and the contents of the file `infraledger-key`. A username and password works
    too, but a key is safer.
-2. **Sources > Add a source > Computer over SSH**, with the address and that login.
+2. **Sources > Add a source > Device**, with the address, and that login under **SSH**.
 3. The next page shows the computer's host key. Compare its fingerprint with the
    one that the computer itself gives, then trust it:
 
@@ -91,7 +94,7 @@ As an admin:
 
    Nothing is sent to a computer before its key is trusted. If it ever shows
    another one, reading stops until an admin has looked at it.
-4. The page then lists what can be read and what cannot.
+4. The page then lists what can be read, and what would give the rest.
 
 ## Good to know
 
@@ -101,8 +104,9 @@ As an admin:
   date and the new one a start date, and both show in the history.
 - Updated packages are shown as they are now. They are not written to the history,
   because there would be hundreds of lines a week.
-- When the computer does not answer, nothing about it changes. It is tried again
-  after an hour.
+- When the computer does not answer, nothing about it changes.
+- A login that was refused is not tried over and over. See
+  [locks and alarms](devices.md#locks-and-alarms).
 - When another computer answers at the same address, it is recorded as a new one.
   The old one waits on the source's page until someone says whether it is gone.
 - A container is recorded as a virtual machine, without the disks and serial

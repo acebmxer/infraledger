@@ -9,6 +9,27 @@ from dataclasses import dataclass, field
 class CollectorError(Exception):
     """The source could not be read at all; the message is shown to people."""
 
+    # For a device: what went wrong, for each way that was tried.
+    ways: dict[str, WayRead] | None = None
+
+
+class Refused(CollectorError):
+    """The login was not accepted. Trying it again and again would set off locks."""
+
+
+@dataclass
+class WayRead:
+    """How reading a device in one of its ways went (app/collectors/device.py)."""
+
+    # Everything it told this time, or None when it did not answer.
+    said: list[Observed] | None = None
+    error: str = ""
+    refused: bool = False
+    # What it told before is about another device.
+    outdated: bool = False
+    # False: it was left alone this time.
+    tried: bool = True
+
 
 @dataclass(frozen=True)
 class Part:
@@ -89,3 +110,5 @@ class Listing:
     problems: list[str] = field(default_factory=list)
     # About the source itself, for its page.
     status: dict = field(default_factory=dict)
+    # For a device: each way that was tried this time.
+    ways: dict[str, WayRead] = field(default_factory=dict)

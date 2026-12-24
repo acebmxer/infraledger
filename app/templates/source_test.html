@@ -1,18 +1,10 @@
 {% extends "base.html" %}
+{% from "_parts.html" import check_table %}
 {% block title %}Test connection{% endblock %}
 {% block above %}<p class="breadcrumb"><a href="/sources/{{ source.id }}">{{ source.name }}</a></p>{% endblock %}
 {% block buttons %}<div class="button-row"><a class="btn" href="/sources/{{ source.id }}/edit">Edit</a><a class="btn" href="/sources/{{ source.id }}/test">Test again</a></div>{% endblock %}
 {% block content %}
 {% if offered %}
-{% if source.kind == "ssh" %}
-<section class="card">
-  <h2 class="card-title">{{ "The host key has changed" if replaces else "Unknown host key" }}</h2>
-  <p class="lead">{% if replaces %}The computer shows another host key than the one that was trusted. That is normal after it was installed again, and a warning sign otherwise.{% else %}{{ address }} shows the host key below, by which it is recognised from now on.{% endif %} Compare the fingerprint with the computer's own before trusting it: whoever holds this key gets the login. On the computer itself, <code>ssh-keygen -lf</code> with the file of the key, such as <code>/etc/ssh/ssh_host_ed25519_key.pub</code>, shows it.</p>
-  <dl class="facts">
-    {% for label, value in offered.about %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
-    <dt>SHA-256 fingerprint</dt><dd class="mono">{{ offered.fingerprint }}</dd>
-  </dl>
-{% else %}
 <section class="card">
   <h2 class="card-title">{{ "The certificate has changed" if replaces else "Unknown certificate" }}</h2>
   <p class="lead">{% if replaces %}The server shows another certificate than the one that was trusted. That is normal after it was renewed, and a warning sign otherwise.{% else %}{{ address }} uses a certificate that no known authority vouches for under that address. That is usual when a server makes its own.{% endif %} Compare the fingerprint with the server's own before trusting it: whoever holds this certificate gets the {{ "login" if source.kind == "ad" else "token" }}.</p>
@@ -21,24 +13,16 @@
     <dt>SHA-256 fingerprint</dt><dd class="mono">{{ offered.fingerprint }}</dd>
     <dt>Why it was refused</dt><dd>{{ reason }}</dd>
   </dl>
-{% endif %}
   <form method="post" action="/sources/{{ source.id }}/trust" class="below">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="fingerprint" value="{{ offered.fingerprint }}">
-    <button type="submit" class="btn btn-primary">Trust this {{ "host key" if source.kind == "ssh" else "certificate" }}</button>
+    <button type="submit" class="btn btn-primary">Trust this certificate</button>
   </form>
 </section>
 {% elif found %}
 <p class="alert {{ 'alert-ok' if found|rejectattr(2)|list|length == found|length else 'alert-warn' }}" role="status">{% if found|rejectattr(2)|list|length == found|length %}Everything can be read.{% else %}Connected, but not everything can be read. What is missing below stays unrecorded.{% endif %}{% if "token" in kind.logins %} The token {{ "works until " ~ when(expires) if expires else "gives no end date" }}.{% endif %}</p>
 <section class="card card-flush">
-  <table class="table">
-    <thead><tr><th>What</th><th>Found</th><th>Problem</th></tr></thead>
-    <tbody>
-      {% for what, number, problem in found %}
-      <tr><td>{{ what }}</td><td>{{ number if number is not none else "" }}</td><td>{% if problem %}<span class="badge badge-warn">{{ problem }}</span>{% endif %}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  {{ check_table(found) }}
 </section>
 <form method="post" action="/sources/{{ source.id }}/sync">
   <input type="hidden" name="csrf" value="{{ csrf }}">
