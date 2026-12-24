@@ -22,11 +22,11 @@ from app.dependencies import (
 from app.models import User
 from app.security import (
     SESSION_COOKIE,
-    clear_attempts,
     client_ip,
     create_session,
     end_session,
     start_attempt,
+    take_back,
 )
 from app.users import authenticate
 
@@ -73,7 +73,8 @@ def login_submit(request: Request, db: Db, settings: AppSettings, form: OpenForm
             status=status,
         )
 
-    if not start_attempt(db, ip, settings):
+    attempt = start_attempt(db, ip, settings)
+    if attempt is None:
         audit.record(db, "sign-in blocked", username=username, ip=ip, detail="too many tries")
         db.commit()
         minutes = settings.login_lockout_minutes
@@ -83,7 +84,7 @@ def login_submit(request: Request, db: Db, settings: AppSettings, form: OpenForm
         audit.record(db, "sign-in failed", username=username, ip=ip)
         db.commit()
         return again("Wrong username or password, or the account is disabled.", 401)
-    clear_attempts(db, ip)
+    take_back(db, attempt)
     audit.record(db, "signed in", username=user.username, ip=ip)
     response = signed_in(db, user, settings, next_url)
     db.commit()

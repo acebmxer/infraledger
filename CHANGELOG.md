@@ -12,6 +12,9 @@ what changes in it.
 
 ### Added
 
+- **Backup and restore.** A guide with the commands to back up the database and the key for
+  stored logins, and to restore both on the same or another server. See
+  [the guide](docs/backup.md).
 - **Synology.** A Synology NAS can be read over the API of its own pages: model, serial number,
   DSM version, disks, volumes, network ports, shared folders, virtual machines and packages. Most
   of it needs a user in the group administrators. Not yet tried on a real Synology (#2). See
@@ -162,7 +165,8 @@ what changes in it.
   needs a setup code from the web container's log, so there is no default
   password.
 - **Users and roles.** Viewers look, editors add, edit and retire, admins also
-  manage users and stored logins. Sign-ins are limited per address, and an
+  manage users and stored logins. Failed sign-ins are limited per address, also for someone
+  who signs in to an account of their own in between (GHSA-pw5p-2g3q-3h8m), and an
   activity log lists sign-ins, exports and every change to users and stored logins.
 - **Assets by hand.** Physical devices, virtual machines, networks, storage and
   racks, with search, the parts of a device, and links such as "runs on"

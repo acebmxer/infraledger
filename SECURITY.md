@@ -13,12 +13,14 @@ systems on it, which makes it a target worth protecting.
 - Stored logins are encrypted (AES-GCM) with a key in a file on its own volume,
   not in the database. They are never shown again after saving, and never
   logged. A copy of the database alone does not give them up. Someone who
-  controls the server can read them.
+  controls the server can read them, and so can someone with both files of a
+  [backup](docs/backup.md).
 - Passwords are stored as Argon2id hashes. Sessions are stored as hashes, end
   after a time without use and after a longest life, and end at once when an
   account is disabled or gets a new password.
-- Failed sign-ins are limited per address. Behind a reverse proxy, name the
-  proxy in `INFRALEDGER_TRUSTED_PROXIES`, or all visitors share one limit.
+- Failed sign-ins are limited per address, whichever account they are for. Behind
+  a reverse proxy, name the proxy in `INFRALEDGER_TRUSTED_PROXIES`, or all
+  visitors share one limit.
 - HTTPS is on by default, with a certificate InfraLedger makes itself or your
   own. `INFRALEDGER_TLS=off` sends passwords unencrypted.
 - The first account needs a code from the web container's log.

@@ -1,12 +1,14 @@
 #!/bin/sh
 # Uses a freshly started stack the way a person would: makes the first account
 # with the code from the log, adds an asset, restarts everything and looks for
-# it again. Run from the folder with docker-compose.yml.
+# it again, then restores a backup in an empty install. Run from the folder with
+# docker-compose.yml, on a fresh stack only: it deletes the volumes.
 set -eu
 
 base=${1:-https://localhost:8443}
 jar=$(mktemp)
-trap 'rm -f "$jar"' EXIT
+backup=$(mktemp -d)
+trap 'rm -rf "$jar" "$backup"' EXIT
 
 fail() { echo "::error::$1"; exit 1; }
 get() { curl -sSk -b "$jar" -c "$jar" "$base$1"; }
@@ -49,4 +51,25 @@ docker compose up -d --wait --wait-timeout 120
 get /changes | grep -q "Added as smoke-test-device" || fail "the history did not survive a restart"
 get /logins | grep -q "Cannot be opened" && fail "the stored login did not survive a restart"
 [ "$(docker compose logs web | grep -c 'setup code')" = 0 ] || fail "a setup code was offered again"
-echo "installed, used and restarted"
+
+# Backup and restore, with the commands of docs/backup.md.
+docker compose exec -T db pg_dump -U infraledger -Fc infraledger > "$backup/infraledger.dump"
+docker compose exec -T web cat /keys/secret.key > "$backup/secret.key"
+docker compose down -v
+docker compose up -d --wait db
+docker compose exec -T db dropdb -U infraledger --maintenance-db=postgres --if-exists --force infraledger
+docker compose exec -T db createdb -U infraledger --maintenance-db=postgres infraledger
+docker compose exec -T db pg_restore -U infraledger -d infraledger --single-transaction \
+  < "$backup/infraledger.dump"
+docker compose run --rm -T setup sh -c 'rm -f /keys/new; umask 277; cat > /keys/new && test -s /keys/new && mv -f /keys/new /keys/secret.key' \
+  < "$backup/secret.key"
+docker compose up -d --wait --wait-timeout 120
+: > "$jar"
+[ "$(post /login username=admin password=$password)" = 303 ] || fail "nobody can sign in after a restore"
+get /changes | grep -q "Added as smoke-test-device" || fail "the history is not in the restored backup"
+logins=$(get /logins)
+echo "$logins" | grep -q smoke || fail "the stored login is not in the restored backup"
+! echo "$logins" | grep -q "Cannot be opened" || fail "the restored key does not open the stored login"
+! docker compose exec -T db psql -U infraledger -c "DELETE FROM changes" 2>/dev/null \
+  || fail "the history can be deleted after a restore"
+echo "installed, used, restarted and restored"

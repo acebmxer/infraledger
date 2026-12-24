@@ -111,14 +111,32 @@ jobs:
             org.opencontainers.image.description=Self-hosted record of IT infrastructure and its changes
             org.opencontainers.image.version=${{ needs.prepare.outputs.beta }}
 
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      # The same scan as in ci.yml, before anyone can pull this image. Built without a
+      # stored cache: with one, the step that installs Debian's security fixes would be
+      # taken from an earlier build.
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: infraledger:scan
+
+      - name: Scan the image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: infraledger:scan
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+
+      # The layers of the build above, only with other labels.
+      - name: Push the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
 
   # A beta is announced as a GitHub pre-release. Created only after the image
   # is pushed, so the tag never exists for a build that failed.

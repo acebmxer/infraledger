@@ -80,7 +80,19 @@ def test_too_many_tries_lock_an_address_for_a_while(admin, open_browser, db):
     db.execute(update(LoginAttempt).values(attempted_at=utcnow() - dt.timedelta(minutes=16)))
     db.commit()
     assert login(browser).status_code == 303
-    assert db.scalar(select(LoginAttempt)) is None
+
+
+def test_an_own_account_does_not_buy_more_guesses_at_another(admin, viewer, open_browser):
+    browser = open_browser()
+    assert [login(browser, password="no").status_code for _ in range(4)] == [401] * 4
+    assert login(browser, "viewer").status_code == 303
+    form = {"current": PASSWORD, "password": NEW, "password_again": NEW}
+    assert viewer.submit("/account/password", **form).status_code == 303
+    assert [login(browser, password="no").status_code for _ in range(2)] == [401, 429]
+
+
+def test_signing_in_does_not_use_up_tries(admin, open_browser):
+    assert [login(open_browser()).status_code for _ in range(7)] == [303] * 7
 
 
 def test_signing_out_ends_the_session_for_real(admin):

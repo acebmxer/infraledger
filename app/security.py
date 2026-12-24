@@ -123,8 +123,8 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def start_attempt(db: Session, ip: str, settings: Settings) -> bool:
-    """Count one try from ``ip``; False when it has used up its tries.
+def start_attempt(db: Session, ip: str, settings: Settings) -> LoginAttempt | None:
+    """Count one try from ``ip``; None when it has used up its tries.
 
     The try is stored before the password is checked, so many tries sent at the
     same moment cannot all slip past the limit. Commits.
@@ -139,15 +139,17 @@ def start_attempt(db: Session, ip: str, settings: Settings) -> bool:
         .where(LoginAttempt.ip == ip, LoginAttempt.attempted_at > since)
     )
     if tries <= settings.login_max_attempts:
-        return True
+        return attempt
     # A refused try does not make the wait longer.
     db.delete(attempt)
     db.commit()
-    return False
+    return None
 
 
-def clear_attempts(db: Session, ip: str) -> None:
-    db.execute(delete(LoginAttempt).where(LoginAttempt.ip == ip))
+def take_back(db: Session, attempt: LoginAttempt) -> None:
+    """The try was right, so it does not count. The wrong ones before it still do: they may
+    have been guesses at someone else's password, by a person with an account of their own."""
+    db.execute(delete(LoginAttempt).where(LoginAttempt.id == attempt.id))
 
 
 # ---- form tokens ----

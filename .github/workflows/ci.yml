@@ -5,6 +5,9 @@ on:
     branches: [main, dev]
   pull_request:
   workflow_dispatch:
+  # A weakness can become known in a week without changes. Runs on main only.
+  schedule:
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
@@ -100,7 +103,7 @@ jobs:
           cp docker-compose.yml.example docker-compose.yml
           docker compose up -d --build --wait --wait-timeout 120
 
-      - name: Make the first account, add an asset, restart, and find it again
+      - name: Use it, restart it, and restore a backup in an empty install
         run: sh .github/smoke-test.sh
 
       - name: Show logs on failure
@@ -123,3 +126,16 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
           ignore-unfixed: true
+
+      # The image scan covers the Python packages as they are installed. This one looks for
+      # secrets that were committed, and mistakes in the Dockerfile.
+      - name: Scan the repository
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          # The test domain runs as root, and is never published.
+          skip-files: tests/samba/Dockerfile

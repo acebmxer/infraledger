@@ -119,7 +119,7 @@ beta image is not built for ARM, such as a Raspberry Pi.
    cd infraledger
    curl -fL -o docker-compose.yml https://raw.githubusercontent.com/acebmxer/infraledger/dev/docker-compose.yml.example
    echo "INFRALEDGER_TAG=beta" > .env
-   docker compose up -d
+   docker compose up -d --wait
    ```
 
    The `.env` file is needed until the first full release: without it, Compose
@@ -135,15 +135,22 @@ beta image is not built for ARM, such as a Raspberry Pi.
    `:8443`. The browser warns about the certificate, because InfraLedger made it
    itself. Continue, and make the first account with the setup code.
 
+4. Let it read something. Under **Stored logins**, add a login that may only read, and under
+   **Sources**, add what to read with it, such as a [server, switch or NAS](docs/devices.md) or
+   [Xen Orchestra](docs/xen-orchestra.md). Each guide says how to make such a login. The next
+   page tries the connection and asks you to trust the device's key or certificate. Then choose
+   **Sync now**: what was found is under **Assets**.
+
 The settings are in `docker-compose.yml`, each with an explanation: the name in
 the certificate, your own certificate or a reverse proxy, the time zone, and how
 long a sign-in lasts.
 
-**Updating** to the newest beta, from the same folder:
+**Updating** to the newest beta, from the same folder. Make a [backup](docs/backup.md) first: an
+update can change the database, and an older version cannot use it after that.
 
 ```bash
 docker compose pull
-docker compose up -d
+docker compose up -d --wait
 ```
 
 To stay on one beta instead, put its version in `.env`, such as
@@ -164,11 +171,9 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 docker compose exec web python -m app.resetpw USERNAME
 ```
 
-**Backups** need two volumes: `db` holds the records and `keys` holds the key
-for the stored logins. Without that key everything else still works, but the
-stored logins have to be typed again. Keep the two copies apart: together they
-give up the logins. The database password is in the `dbpass` volume; the
-database keeps the one it was first started with, so keep that volume too.
+**Backups** are two files: a copy of the database, and the key for the stored
+logins. [Backup and restore](docs/backup.md) has the commands for both, also for
+moving to another server.
 
 ## What it will do
 
@@ -186,7 +191,7 @@ database keeps the one it was first started with, so keep that volume too.
 ## Roadmap
 
 1. Repository setup: licence, changelog, issue templates, CI. *(done)*
-2. Proof tests: what read-only accounts can really read.
+2. Proof tests: what read-only accounts can really read. *(done)*
 3. Core: sign-in and roles, manual records, history. *(done)*
 4. Xen Orchestra. *(done)*
 5. SNMP, SSH and network discovery. *(done)*

@@ -13,7 +13,7 @@ from app import audit
 from app.dependencies import AppSettings, Db, OpenForm, page, redirect
 from app.models import User
 from app.routes.auth import signed_in
-from app.security import clear_attempts, client_ip, start_attempt
+from app.security import client_ip, start_attempt, take_back
 from app.users import UserError, create_user
 
 router = APIRouter()
@@ -41,7 +41,8 @@ def setup_submit(request: Request, db: Db, settings: AppSettings, form: OpenForm
         db.rollback()
         return page(request, "setup.html", username=username, error=message, status=status)
 
-    if not start_attempt(db, ip, settings):
+    attempt = start_attempt(db, ip, settings)
+    if attempt is None:
         minutes = settings.login_lockout_minutes
         return again(f"Too many tries. Wait {minutes} minutes and try again.", 429)
     if not hmac.compare_digest(form.get("code", "").strip().encode(), code.encode()):
@@ -51,7 +52,7 @@ def setup_submit(request: Request, db: Db, settings: AppSettings, form: OpenForm
         request.app.state.setup_code = None
         return redirect("/")
     # The code was right, so mistakes in the rest of the form do not count.
-    clear_attempts(db, ip)
+    take_back(db, attempt)
     try:
         user = create_user(
             db, username, form.get("password", ""), form.get("password_again", ""), "admin"

@@ -2,7 +2,7 @@
 #
 # This file alone is a complete install. Save it as docker-compose.yml, run
 #
-#   docker compose up -d
+#   docker compose up -d --wait
 #   docker compose logs web
 #
 # and open https://<this server>:8443. The log shows the setup code for making
@@ -122,7 +122,8 @@ services:
       start_interval: 2s
 
 volumes:
-  # Back up both db and keys: without keys, stored logins cannot be opened.
+  # To back up what is in db and keys, see docs/backup.md in the repository. Without
+  # keys, stored logins cannot be opened.
   db:
   keys:
   dbpass:

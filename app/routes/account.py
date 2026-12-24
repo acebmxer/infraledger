@@ -17,7 +17,7 @@ from app.dependencies import (
     redirect,
     safe_next,
 )
-from app.security import clear_attempts, client_ip, start_attempt, verify_password
+from app.security import client_ip, start_attempt, take_back, verify_password
 from app.users import MAX_PASSWORD, MIN_PASSWORD, ROLES, UserError, set_password
 
 router = APIRouter()
@@ -50,12 +50,13 @@ def change_password(
         )
 
     # Counted like a sign-in: a browser left open must not allow endless guesses.
-    if not start_attempt(db, ip, settings):
+    attempt = start_attempt(db, ip, settings)
+    if attempt is None:
         minutes = settings.login_lockout_minutes
         return again(f"Too many failed tries. Wait {minutes} minutes and try again.", 429)
     if not verify_password(form.get("current", "")[: MAX_PASSWORD + 1], caller.user.password_hash):
         return again("Your current password is not right.", 400)
-    clear_attempts(db, ip)
+    take_back(db, attempt)
     db.commit()
     try:
         set_password(
