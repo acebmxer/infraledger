@@ -65,7 +65,8 @@ what changes in it.
 - **The full width of the window.** On a wide screen, a list stands in two halves side by
   side whose rows and columns line up, the counts of the Overview are one row, and the
   sections of a device or a source stand in two columns. Forms have their fields beside
-  each other at every size (#8).
+  each other at every size. In a smaller window, a list has a line under every row, also in
+  its middle (#8).
 - **Switches, routers and firewalls over SSH.** InfraLedger can sign in to network
   equipment and read it with the commands of its own system: Cisco, Arista, Aruba, HP, H3C,
   Juniper, Fortinet, Palo Alto, MikroTik, Extreme and Huawei. It can stand alone or be

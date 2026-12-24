@@ -340,6 +340,10 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .table .as-typed { font-size: 13px; letter-spacing: normal; text-transform: none; white-space: normal; overflow-wrap: anywhere; }
 .head-again, .filler { display: none; }
 .table tr:has(+ .filler) td { border-bottom: none; }
+/* In one piece, a list in halves goes on after its first half, so that needs its line. */
+@media (width < 2400px) {
+  .halves > tbody:has(+ tbody > tr:not(.head-again, .filler)) > tr:last-child > td { border-bottom: 1px solid var(--line-soft); }
+}
 .nowrap { white-space: nowrap; }
 .end { text-align: right; }
 .gone td { color: var(--text-3); }
