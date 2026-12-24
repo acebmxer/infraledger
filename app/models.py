@@ -170,7 +170,8 @@ class SourceWay(Base):
     credential_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("credentials.id", ondelete="RESTRICT")
     )
-    # Its port, and the host key that was trusted.
+    # Its port, its address where that is not the device's, and the host key or certificate
+    # that was trusted.
     settings: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     # What it told last, for when it does not answer, and when that was.
     said: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
@@ -417,7 +418,8 @@ class SourceRecord(Base):
 
 
 class Identifier(Base):
-    """A serial number, UUID or MAC address a source reported, for recognising a device."""
+    """A serial number, UUID or MAC address a source reported, for recognising a device. The
+    kind "board" is the MAC address of a server's management board."""
 
     __tablename__ = "identifiers"
     __table_args__ = (

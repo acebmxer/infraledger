@@ -214,6 +214,7 @@ def combine(told: list[Observed]) -> Observed:
                 if key in one.fill_fields:
                     found.fill_fields.add(key)
     found.parts = _parts(told)
+    found.adds_parts = set().union(*(one.adds_parts for one in told))
     kinds = {part.kind for part in found.parts}
     lines: dict[tuple[str, str], Neighbour] = {}
     facts: dict[str, str] = {}
@@ -252,15 +253,21 @@ def _parts(told: list[Observed]) -> list[Part]:
     kinds = dict.fromkeys(part.kind for one in told for part in one.parts)
     found: dict[str, Part] = {}
     for kind in kinds:
-        lists = [[part for part in one.parts if part.kind == kind] for one in told]
-        best, *rest = [parts for parts in lists if parts]
-        for parts in rest:
+        lists = [(one, [part for part in one.parts if part.kind == kind]) for one in told]
+        (_, best), *rest = [pair for pair in lists if pair[1]]
+        for one, parts in rest:
             best, left = _same_parts(best, parts)
-            if kind == _MIXED:
+            if kind == _MIXED or kind in one.adds_parts:
                 best += left
         for part in best:
             found.setdefault(part.key, part)
     return list(found.values())
+
+
+def _same_serial(one: str, other: str) -> bool:
+    """Some ways tell the maker's letters in front of it too: "WD-WX1" and "WX1"."""
+    short, long = sorted((one.upper(), other.upper()), key=len)
+    return bool(short) and (short == long or len(short) >= 8 and long.endswith(f"-{short}"))
 
 
 def _same_parts(best: list[Part], other: list[Part]) -> tuple[list[Part], list[Part]]:
@@ -269,7 +276,7 @@ def _same_parts(best: list[Part], other: list[Part]) -> tuple[list[Part], list[P
     result = []
     for part in best:
         same = next(
-            (one for one in left if one.serial_number and one.serial_number == part.serial_number),
+            (one for one in left if _same_serial(one.serial_number, part.serial_number)),
             None,
         ) or next(
             (
@@ -320,7 +327,8 @@ def _part(kind: str) -> Callable[[Observed], bool]:
 
 
 def _healthy(one: Observed) -> bool:
-    return any(row[-1] for table in one.tables if table.title == "Disks now" for row in table.rows)
+    titles = ("Disks now", "Drives")
+    return any(row[-1] for table in one.tables if table.title in titles for row in table.rows)
 
 
 def fits(way: Way, one: Observed | None) -> bool:
@@ -329,6 +337,10 @@ def fits(way: Way, one: Observed | None) -> bool:
         return True
     if way.choices:
         return bool(choices(way, one))
+    if way.board:
+        kind = one.fields.get("device_type", "")
+        closed = kind == "Firewall" and not _computer(one)
+        return one.kind == "device" and kind in ("", *way.types) and not (closed or is_unifi(one))
     if way.types:
         kind, maker = (one.fields.get(key, "") for key in ("device_type", "manufacturer"))
         if one.kind == "vm":
@@ -478,6 +490,7 @@ def origins(told: list[tuple[str, Observed, bool]]) -> list[Origin]:
                     continue
                 if key in way.tells and name not in used:
                     extra = f", {way.tells[key]}" if way.tells[key] else ""
+                    extra += ", if it has a management board" if way.board else ""
                     how.append((f"reading it over {way.label} too{extra}", name))
                 elif way.tells.get(key) and detail.refused(used[name]):
                     how.append((f"{way.label} {way.tells[key]}", name))
@@ -555,6 +568,7 @@ def pack(objects: list[Observed]) -> dict[str, Any]:
 
 
 _SETS = ("quiet_ports", "keep_fields", "keep_parts", "keep_links", "fill_fields", "exact_sizes")
+_SETS += ("adds_parts",)
 
 
 def unpack(kept: dict[str, Any] | None) -> list[Observed]:

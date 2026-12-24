@@ -122,6 +122,10 @@
       <option value="">Not used</option>
       {% for login in logins if login.kind in way.logins %}<option value="{{ login.id }}"{% if filled.get(key ~ "_credential_id") == login.id|string %} selected{% endif %}>{{ login.name }} ({{ login_kinds[login.kind] }})</option>{% endfor %}
     </select>
+    {% if way.board %}
+    <label for="f_{{ key }}_address">Address of the management board</label>
+    <input id="f_{{ key }}_address" name="{{ key }}_address" type="text" value="{{ filled.get(key ~ '_address', '') }}" maxlength="300" autocomplete="off" spellcheck="false" placeholder="The same as above">
+    {% endif %}
     <label for="f_{{ key }}_port">Port</label>
     <input id="f_{{ key }}_port" name="{{ key }}_port" type="text" value="{{ filled.get(key ~ '_port', '') }}" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="{{ choices[key].values()|map(attribute='port')|unique|join(" or ") if key in choices else way.port }}">
   </fieldset>

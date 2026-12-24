@@ -270,7 +270,7 @@ def _known_macs(
         select(Identifier.value, Asset.id, Asset.name)
         .join(SourceRecord, SourceRecord.id == Identifier.source_record_id)
         .join(Asset, Asset.id == SourceRecord.asset_id)
-        .where(Identifier.kind == "mac", Identifier.value.in_(seen))
+        .where(Identifier.kind.in_(("mac", "board")), Identifier.value.in_(seen))
         .where(Asset.status == "active")
         .distinct()
     )

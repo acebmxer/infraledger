@@ -10,7 +10,7 @@ changes in it, for home labs and small or medium businesses.
 **Status:** in development, with a [beta](https://github.com/acebmxer/infraledger/releases) to
 try. There is no full release yet. What works today: installing it,
 users and roles, records kept by hand, reading Xen Orchestra, Active Directory,
-Linux and FreeBSD machines, SNMP devices, network equipment, UniFi and TrueNAS by itself, the history of all of it,
+Linux and FreeBSD machines, the management boards of servers, SNMP devices, network equipment, UniFi and TrueNAS by itself, the history of all of it,
 a rack view, a network map, and exports to Excel and PDF.
 
 ![The overview in the dark theme: how many devices, virtual machines, networks and Active Directory objects are recorded, above the latest changes](docs/images/overview-dark.png)
@@ -26,6 +26,8 @@ a rack view, a network map, and exports to Excel and PDF.
   firewalls also with [the commands of their own system](docs/cli.md), their
   [web API](docs/api.md), or [NETCONF and RESTCONF](docs/netconf.md). One device can be read
   in several ways, and what they tell is combined.
+- Read servers from their [management board](docs/management-boards.md), such as an iDRAC or
+  iLO, over Redfish or IPMI, also while they are off.
 - Read all devices, networks, Wi-Fi networks and clients of a [UniFi](docs/unifi.md)
   console with one API key.
 - List the VLANs and subnets of every device that has them, such as switches, gateways
@@ -67,7 +69,7 @@ real.
 | Choosing what goes in an export | Two pages of the PDF it makes |
 | ![The network map, with two switches in the middle, the devices around them and the port at each end of a cable](docs/images/network-map-light.png) | ![Two racks side by side from the front, with the devices in their units](docs/images/racks-dark.png) |
 | The network map, with a dashed line where a connection is only suggested | What is in each rack, seen from the front |
-| ![The page of a NAS that is read over SSH and SNMP, with the way each detail comes from](docs/images/device-ways-light.png) | ![The form of a device, with a place for a stored login for SSH and one for SNMP](docs/images/device-form-dark.png) |
+| ![The page of a NAS that is read over SSH and SNMP, with the way each detail comes from](docs/images/device-ways-light.png) | ![The form of a device, with a place for a stored login for each way, such as SSH, Redfish and SNMP](docs/images/device-form-dark.png) |
 | A NAS read in two ways, with where each detail comes from and what would give the rest | Choosing the ways in which a device is read |
 | ![The page of a UniFi console, with its sites, connected clients and Wi-Fi networks](docs/images/unifi-light.png) | ![A TrueNAS that is read over its own API, with its storage pools and disks](docs/images/truenas-dark.png) |
 | What a UniFi console reports, with clients ready to be recorded | A TrueNAS read with an API key |
@@ -77,6 +79,8 @@ real.
 | A firewall read with the commands of its own system | How it is read, and where each detail comes from |
 | ![The page of an OPNsense firewall, with its version, processor, addresses and ports](docs/images/web-api-light.png) | ![The connection test of a switch over NETCONF, with how much of each kind it told](docs/images/netconf-dark.png) |
 | An OPNsense firewall read over its web API | Testing a switch that is read over NETCONF |
+| ![The page of a server read over Redfish, with its maker, model, serial number, memory and power use](docs/images/management-board-light.png) | ![The connection test of a server over Redfish, with how much of each kind its management board told](docs/images/management-board-test-dark.png) |
+| A server read from its management board | Testing a server that is read over Redfish |
 
 ## Try it
 
@@ -164,8 +168,8 @@ database keeps the one it was first started with, so keep that volume too.
 6. Active Directory. *(done)*
 7. Excel and PDF exports. *(done)*
 8. Rack view and network map. *(done)*
-9. Vendor APIs. UniFi, TrueNAS and the web APIs of network equipment are in, others are to
-   come.
+9. Vendor APIs. UniFi, TrueNAS, the web APIs of network equipment and the management boards
+   of servers are in, others are to come.
 10. First public release.
 
 ## Contributing

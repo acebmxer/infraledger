@@ -276,6 +276,17 @@ def test_a_virtual_machine_leads_to_its_host(db, make, say):
     )
 
 
+def test_the_cable_of_a_management_board_leads_to_its_server(db, make, say):
+    server, switch = make("server"), make("switch")
+    say(server, thing("db01", ("mac", f"{CARD}1"), ("board", f"{CARD}9")))
+    say(switch, box("sw", 5, seen=[(9, "Gi1/0/3")]))
+    assert lines(db) == [("db01", "", "sw", "Gi1/0/3", "suggested")]
+    # A switch that names it as its neighbour means the server as well.
+    say(switch, box("sw", 5, near("Gi1/0/3", "idrac-db01", "", 9)))
+    ((one, _, other, _, how),) = lines(db)
+    assert {one, other} == {"db01", "sw"} and how != "suggested"
+
+
 def test_a_card_that_two_have_says_nothing(db, make, say):
     xo = make("xo", "xo", url="https://xo.example.com")
     say(xo, thing("x", ("mac", CARD + "2"), key="1"), thing("y", ("mac", CARD + "2"), key="2"))

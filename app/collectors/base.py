@@ -91,6 +91,8 @@ class Observed:
     keep_fields: set[str] = field(default_factory=set)
     keep_parts: set[str] = field(default_factory=set)
     keep_links: set[str] = field(default_factory=set)
+    # Kinds of part of which it can see some that no other way sees.
+    adds_parts: set[str] = field(default_factory=set)
     # Fields used only while there is no value yet.
     fill_fields: set[str] = field(default_factory=set)
     # field: its size in bytes. It has to move by some percent to count as a change.

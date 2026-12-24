@@ -435,11 +435,13 @@ def _neighbours(
 
 
 def _known_by(db: Session, kind: str, value: str) -> int | None:
+    # The card of its management board leads to a server too.
+    kinds = ("mac", "board") if kind == "mac" else (kind,)
     ids = db.scalars(
         select(Asset.id)
         .join(SourceRecord, SourceRecord.asset_id == Asset.id)
         .join(Identifier, Identifier.source_record_id == SourceRecord.id)
-        .where(Identifier.kind == kind, Identifier.value == value)
+        .where(Identifier.kind.in_(kinds), Identifier.value == value)
         .where(Asset.status == "active", SourceRecord.gone_at.is_(None))
         .distinct()
         .limit(2)

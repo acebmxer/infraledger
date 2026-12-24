@@ -239,6 +239,7 @@ def edit_form(request: Request, db: Db, caller: Admin, source_id: RowId) -> Resp
             usual = way.settings["port"] == WAYS[way.way].usual_port(system)
             filled[f"{way.way}_system"] = system
             filled[f"{way.way}_credential_id"] = str(way.credential_id)
+            filled[f"{way.way}_address"] = way.settings.get("host", "")
             filled[f"{way.way}_port"] = "" if usual else str(way.settings["port"])
     return _form(request, db, caller, source.kind, source, filled)
 
@@ -358,7 +359,7 @@ def _test_device(
         "device_test.html",
         caller,
         source=source,
-        address=sources.address(source),
+        addresses={way.way: sources.way_host(source, way) for way in source.ways},
         checks=checks,
         unopened=unopened,
         offers=offers,

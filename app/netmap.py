@@ -262,6 +262,7 @@ class _Builder:
             .where(Identifier.value.in_({key.partition(":")[2] for key in keys}))
             .where(SourceRecord.gone_at.is_(None))
         ):
+            kind = "mac" if kind == "board" else kind
             if f"{kind}:{value}" in keys and asset_id in self.assets:
                 owners[f"{kind}:{value}"].add(asset_id)
         return {key: next(iter(ids)) for key, ids in owners.items() if len(ids) == 1}
@@ -303,7 +304,7 @@ class _Builder:
         rows = self.db.execute(
             select(Identifier.value, SourceRecord.asset_id)
             .join(SourceRecord, SourceRecord.id == Identifier.source_record_id)
-            .where(Identifier.kind == "mac", SourceRecord.gone_at.is_(None))
+            .where(Identifier.kind.in_(("mac", "board")), SourceRecord.gone_at.is_(None))
         )
         typed = (
             (value, asset.id)

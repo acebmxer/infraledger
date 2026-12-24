@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import ModuleType
 
-from app.collectors import api, cli, netconf, restconf, snmp, ssh, truenas
+from app.collectors import api, cli, ipmi, netconf, redfish, restconf, snmp, ssh, truenas
 from app.collectors.api_systems import SYSTEMS, System
 
 SELF = "self"
@@ -50,6 +50,8 @@ class Way:
     # The systems an admin chooses from, where each is asked in its own way. The choice is in
     # the settings of the way, as "system".
     choices: Mapping[str, System] = field(default_factory=dict)
+    # Asked of the management board of a server, which mostly has an address of its own.
+    board: bool = False
 
     def usual_port(self, choice: str = "") -> int:
         return self.choices[choice].port if choice in self.choices else self.port
@@ -64,6 +66,8 @@ _MODELS = {
     "addresses": "",
     "neighbours": "",
 }
+
+_BOARD = ("Server", "NAS", "Computer", "Firewall", "Other")
 
 _ROOT = "with the rights from step 3 of its guide"
 
@@ -113,6 +117,44 @@ WAYS = {
         },
         proof="certificate",
         system="TrueNAS",
+    ),
+    "redfish": Way(
+        "Redfish",
+        redfish,
+        ("password",),
+        443,
+        "management-boards.md",
+        260,
+        "For the management board of a server, such as an iDRAC, iLO or XClarity Controller. It "
+        "answers also while the server is off. A user that may only read.",
+        {
+            "model": "",
+            "serial": "",
+            "processors": "",
+            "memory": "",
+            "modules": "",
+            "disks": "",
+            "health": "",
+            "power": "",
+            "ports": "",
+            "temperatures": "",
+        },
+        proof="certificate",
+        types=_BOARD,
+        board=True,
+    ),
+    "ipmi": Way(
+        "IPMI",
+        ipmi,
+        ("password",),
+        623,
+        "management-boards.md",
+        270,
+        "For a management board without Redfish. It tells less, and its sign-in is weaker: use a "
+        "password that is used nowhere else.",
+        {"model": "", "serial": "", "power": "", "temperatures": ""},
+        types=_BOARD,
+        board=True,
     ),
     "snmp": Way(
         "SNMP",

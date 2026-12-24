@@ -43,6 +43,7 @@ _MAKERS = {
     "asustek": "asus",
     "ubnt": "ubiquiti",
     "ibm": "lenovo",
+    "lnvo": "lenovo",
     "micro": "msi",
 }
 

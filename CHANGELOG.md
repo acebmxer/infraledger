@@ -12,6 +12,12 @@ what changes in it.
 
 ### Added
 
+- **Management boards of servers.** Servers can be read from their iDRAC, iLO, XClarity
+  Controller or other management board over Redfish or IPMI, also while they are off:
+  model and serial number, and over Redfish also processors, memory modules, disks behind a RAID
+  controller, power supplies, cards and firmware. The board can have an address of its own, and
+  is combined with SSH to the server's system. Not yet tried on a real server (#2). See
+  [the guide](docs/management-boards.md).
 - **The full width of the window.** On a wide screen, a list stands in two halves side by
   side whose rows and columns line up, the counts of the Overview are one row, and the
   sections of a device or a source stand in two columns. Forms have their fields beside

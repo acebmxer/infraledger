@@ -83,7 +83,7 @@ class Web:
                         raise Unavailable("the answer is too large or too slow")
         except httpx.HTTPError as exc:
             raise self.explain(exc) from exc
-        wanted = ("location", "content-type", "retry-after")
+        wanted = ("location", "content-type", "retry-after", "x-auth-token")
         headers = {key: value for key, value in got.headers.items() if key in wanted}
         return httpx.Response(got.status_code, headers=headers, content=bytes(body))
 

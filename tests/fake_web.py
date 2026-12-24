@@ -33,6 +33,9 @@ class FakeWeb:
             def do_POST(self) -> None:
                 fake._post(self)
 
+            def do_DELETE(self) -> None:
+                fake._delete(self)
+
         self.server = _Server(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
         scheme = "http"
@@ -75,6 +78,9 @@ class FakeWeb:
         self._send(handler, 405, "")
 
     def _post(self, handler: BaseHTTPRequestHandler) -> None:
+        self._send(handler, 405, "")
+
+    def _delete(self, handler: BaseHTTPRequestHandler) -> None:
         self._send(handler, 405, "")
 
     def _send(self, handler: BaseHTTPRequestHandler, status: int, content: object, **headers):

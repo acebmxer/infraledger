@@ -278,6 +278,11 @@ def way_words(way: SourceWay) -> str:
     return f"{known.label} for {chosen.label}" if chosen else known.label
 
 
+def way_host(source: Source, way: SourceWay) -> str:
+    """Where this way is asked: at the address of the device, or one of its own."""
+    return way.settings.get("host") or source.settings["host"]
+
+
 def address(source: Source) -> str:
     """Where it is, as an admin typed it."""
     given = source.settings
@@ -400,6 +405,7 @@ def _check_ways(
 ) -> dict[str, tuple[Credential, dict[str, object]]]:
     """The login of each way that was filled in, and how the device is reached there."""
     found = {}
+    source_host, _ = _check_host(given.get("address", ""), 0)
     # Another address can be another device.
     moved = (source.settings or {}).get("host") != given.get("address", "").strip()
     for key, way in (WAYS if moved else fitting_ways(source)).items():
@@ -409,6 +415,12 @@ def _check_ways(
         login = _chosen_login(db, chosen, way.logins)
         system = _check_system(way, given.get(f"{key}_system", ""), login)
         settings: dict[str, object] = {"port": _check_port(given, key, way.usual_port(system))}
+        if way.board and (own := given.get(f"{key}_address", "").strip()):
+            host, port = _check_host(own, 0)
+            if port:
+                raise SourceError(f"Enter the port for {way.label} in its own field.")
+            if host != source_host:
+                settings["host"] = host
         if system:
             settings["system"] = system
         found[key] = (login, settings)
@@ -465,9 +477,11 @@ def _set_ways(
         way = here.get(key)
         if way is None:
             source.ways.append(way := SourceWay(way=key, settings={}, error="", refusals=0))
-        if moved:
+        # A management board can have an address of its own.
+        elsewhere = way.settings.get("host") != settings.get("host")
+        if moved or elsewhere:
             way.said = way.read_at = None
-        other = way.settings.get("system") != settings.get("system")
+        other = elsewhere or way.settings.get("system") != settings.get("system")
         if moved or other or way.settings.get("port") != settings["port"]:
             way.settings = settings  # what was trusted belongs to one address
         if moved or other or way.credential is not login:
@@ -557,7 +571,7 @@ def offer(source: Source, way: SourceWay | None = None) -> Offer:
     if "url" in source.settings:
         cert = tls.fetch(source.settings["url"])
     else:
-        host = source.settings["host"]
+        host = way_host(source, way) if way else source.settings["host"]
         port = (way or source).settings["port"]
         cert = tls.fetch(f"tls://{f'[{host}]' if ':' in host else host}:{port}")
     about = (("For", cert.subject), ("Valid until", cert.expires))
@@ -734,7 +748,8 @@ def found_devices(db: Session, records: Sequence[SourceRecord]) -> dict[str, lis
     owners: dict[str, tuple[str, str]] = {}
     for source in db.scalars(select(Source).order_by(Source.id)):
         if host := source.settings.get("host"):
-            owners[host] = (f"/sources/{source.id}", source.name)
+            for one in (host, *(way_host(source, way) for way in source.ways)):
+                owners[one] = (f"/sources/{source.id}", source.name)
     rows = db.execute(
         select(
             Asset.id,
@@ -753,7 +768,8 @@ def found_devices(db: Session, records: Sequence[SourceRecord]) -> dict[str, lis
         select(Identifier.value, Asset.id, Asset.name)
         .join(SourceRecord, SourceRecord.id == Identifier.source_record_id)
         .join(Asset, Asset.id == SourceRecord.asset_id)
-        .where(Identifier.kind == "mac", Asset.status == "active", SourceRecord.gone_at.is_(None))
+        .where(Identifier.kind.in_(("mac", "board")))
+        .where(Asset.status == "active", SourceRecord.gone_at.is_(None))
     )
     for card, asset_id, name in cards:
         owners.setdefault(card, (f"/assets/{asset_id}", name))

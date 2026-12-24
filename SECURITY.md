@@ -29,7 +29,8 @@ systems on it, which makes it a target worth protecting.
 change anything, so that a stolen login cannot either. The guides for
 [Xen Orchestra](docs/xen-orchestra.md), [SSH](docs/ssh.md),
 network equipment over its [command line](docs/cli.md), [web API](docs/api.md) or
-[NETCONF and RESTCONF](docs/netconf.md), [SNMP](docs/snmp.md) and
+[NETCONF and RESTCONF](docs/netconf.md), the
+[management boards](docs/management-boards.md) of servers, [SNMP](docs/snmp.md) and
 [Active Directory](docs/active-directory.md) show how to make one.
 
 - A login is sent only to the address an admin entered, and redirects are not
@@ -39,6 +40,10 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   an admin looked at and trusted. Another one stops the sync before the login is
   sent. The same goes for the host key of a machine or device read over SSH or
   NETCONF.
+- IPMI has no certificate or host key. Its sessions are signed and encrypted, and older ones
+  are refused, but by its design a board gives anyone who can reach it something to guess the
+  password from, and so does a sign-in that someone else can listen to. Use Redfish where a
+  board has it, and otherwise a random password that is used nowhere else.
 - Active Directory is only read over an encrypted connection. On port 389 and for
   the files of group policies, the sign-in is NTLM: the password itself is not
   sent, but someone who can pose as the server gets an answer to guess it from. Use

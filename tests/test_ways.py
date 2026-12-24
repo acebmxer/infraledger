@@ -167,7 +167,8 @@ def test_what_is_missing_comes_with_the_ways_to_get_it():
     rows = {one.label: one for one in device.origins([("snmp", box(device_type="NAS"), True)])}
     words = [how for how, _ in rows["Memory modules"].how]
     assert words[0].startswith("reading it over SSH too, with the rights")
-    assert words[1].startswith("typing it in")
+    assert words[1] == "reading it over Redfish too, if it has a management board"
+    assert words[2].startswith("typing it in")
     assert rows["Disks"].how[0] == ("reading it over SSH too", "ssh")
     # Without the rights it says so, and with them it does not ask for them again.
     lacks = box(device_type="NAS", keep_fields={"serial_number"}, keep_parts={"memory"})
