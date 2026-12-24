@@ -142,7 +142,12 @@ class Source(Base):
     )
     enabled: Mapped[bool] = mapped_column(server_default=text("true"))
     created_at: Mapped[dt.datetime] = _now()
+    # The last time its whole list was read.
     last_success_at: Mapped[dt.datetime | None]
+    # Set while the worker is being told of changes as they happen.
+    live_since: Mapped[dt.datetime | None]
+    # What the last sync learned about the source itself, for its page.
+    status: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
 
 
 class SyncRun(Base):
@@ -156,12 +161,22 @@ class SyncRun(Base):
             unique=True,
             postgresql_where=text("state = 'running'"),
         ),
+        # A second request while one is waiting adds nothing.
+        Index(
+            "uq_sync_runs_queued",
+            "source_id",
+            unique=True,
+            postgresql_where=text("state = 'queued'"),
+        ),
+        CheckConstraint("cause IN ('schedule', 'request', 'event', 'check')", name="cause"),
     )
 
     id: Mapped[int] = _id()
     source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"), index=True)
     state: Mapped[str] = mapped_column(server_default="queued")
-    # Empty when the schedule started it.
+    # check: a second look, soon after something was missing for the first time.
+    cause: Mapped[str] = mapped_column(server_default="schedule")
+    # Empty unless a person asked for it.
     requested_by: Mapped[str] = mapped_column(server_default="")
     requested_at: Mapped[dt.datetime] = _now()
     started_at: Mapped[dt.datetime | None]
@@ -255,11 +270,21 @@ class Component(Base):
     __tablename__ = "components"
     __table_args__ = (
         CheckConstraint("removed_on IS NULL OR removed_on >= added_on", name="order"),
+        Index(
+            "uq_components_reported",
+            "asset_id",
+            "source_id",
+            "external_id",
+            unique=True,
+            postgresql_where=text("removed_on IS NULL"),
+        ),
     )
 
     id: Mapped[int] = _id()
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
     source_id: Mapped[int | None] = mapped_column(ForeignKey("sources.id"), index=True)
+    # The source's own ID for it; empty for a part added by hand.
+    external_id: Mapped[str | None]
     kind: Mapped[str]
     name: Mapped[str]
     model: Mapped[str] = mapped_column(server_default="")
@@ -297,7 +322,8 @@ class Relationship(Base):
 
 
 class SourceRecord(Base):
-    """What one source says about one object, as it said it."""
+    """What one source says about one object. Without an asset it is something that is
+    only shown on the source's page, such as a pool or a backup job."""
 
     __tablename__ = "source_records"
     __table_args__ = (
@@ -311,6 +337,16 @@ class SourceRecord(Base):
     raw: Mapped[dict[str, Any]]
     first_seen_at: Mapped[dt.datetime] = _now()
     last_seen_at: Mapped[dt.datetime] = _now()
+    # When a complete read first lacked it, and how many in a row have since.
+    missing_since: Mapped[dt.datetime | None]
+    missing_runs: Mapped[int] = mapped_column(server_default="0")
+    # When the source itself said it was deleted.
+    delete_seen_at: Mapped[dt.datetime | None]
+    # When it was accepted as gone. Only then does its return start a new period.
+    gone_at: Mapped[dt.datetime | None]
+
+    source: Mapped[Source] = relationship()
+    asset: Mapped[Asset | None] = relationship()
 
 
 class Identifier(Base):
@@ -347,6 +383,6 @@ class Change(Base):
     actor_kind: Mapped[str]
     # A name, not a link: the entry outlives the account.
     actor: Mapped[str]
-    sync_run_id: Mapped[int | None] = mapped_column(ForeignKey("sync_runs.id"))
+    sync_run_id: Mapped[int | None] = mapped_column(ForeignKey("sync_runs.id"), index=True)
 
     asset: Mapped[Asset] = relationship()

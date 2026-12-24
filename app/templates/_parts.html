@@ -22,6 +22,20 @@
 </table>
 {% endmacro %}
 
+{% macro run_badge(run) %}
+{%- if run.state == "ok" %}<span class="badge badge-ok">Done</span>
+{%- elif run.state == "partial" %}<span class="badge badge-warn">Not everything read</span>
+{%- elif run.state == "failed" %}<span class="badge badge-crit">Failed</span>
+{%- elif run.state == "running" %}<span class="badge">Reading…</span>
+{%- else %}<span class="badge">Waiting to start</span>{% endif -%}
+{% endmacro %}
+
+{% macro alert_list(problems) %}
+{% for level, words in problems %}
+<p class="alert {{ 'alert-error' if level == 'crit' else 'alert-warn' }}">{{ words }}</p>
+{% endfor %}
+{% endmacro %}
+
 {% macro pager(found, chosen) %}
 {% if found.number > 1 or found.more %}
 <nav class="pager" aria-label="Pages">

@@ -8,11 +8,14 @@ A self-hosted app that documents IT infrastructure by itself and records what
 changes in it, for home labs and small or medium businesses.
 
 **Status:** in development, not released. What works today: installing it,
-users and roles, records kept by hand, and their history. It does not read
-anything from your systems by itself yet.
+users and roles, records kept by hand, reading Xen Orchestra by itself, and the
+history of all of it. It reads no other systems yet.
 
 ## What works now
 
+- Read hosts, virtual machines, storage, networks and backup jobs from Xen
+  Orchestra, and follow changes as they happen. See
+  [how to set it up](docs/xen-orchestra.md).
 - Record physical devices, virtual machines, networks, storage and racks by
   hand, with a device's parts and the links between things.
 - See who changed what and when, for one asset or for everything in a range of
@@ -20,7 +23,7 @@ anything from your systems by itself yet.
 - Retire something with a removal date, and put it back later. Nothing recorded
   is deleted.
 - Three roles: viewer, editor and admin.
-- Store the logins the coming syncs will use, encrypted.
+- Store the logins the syncs use, encrypted.
 
 ## Try it
 
@@ -66,11 +69,8 @@ database keeps the one it was first started with, so keep that volume too.
 
 - Keep track of hardware as it is added and removed, with install and removal
   dates and the details the devices report over SNMP, SSH and their APIs.
-- Keep track of virtual infrastructure on XCP-ng through Xen Orchestra.
 - Document a local Microsoft Active Directory: users, computers, group
   policies, DNS and related records.
-- Update itself on a schedule, and let you edit by hand without waiting for a
-  sync.
 - Keep the history of every change. Things that disappear are marked as
   retired with a date, not deleted.
 - Export all of it, or a part, to Excel and PDF.
@@ -87,7 +87,7 @@ database keeps the one it was first started with, so keep that volume too.
 1. Repository setup: licence, changelog, issue templates, CI. *(done)*
 2. Proof tests: what read-only accounts can really read.
 3. Core: sign-in and roles, manual records, history. *(done)*
-4. Xen Orchestra.
+4. Xen Orchestra. *(done)*
 5. SNMP, SSH and network discovery.
 6. Active Directory.
 7. Excel and PDF exports.

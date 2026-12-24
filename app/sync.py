@@ -1,0 +1,485 @@
+"""Syncs: which are due, and writing down what a collector read.
+
+The rules for something that is no longer listed:
+
+- Only a complete read can find something missing, and only within the parts of the
+  source (pools) that answered.
+- It is retired when the source said it was deleted, or when two complete reads in a
+  row lack it. The second look follows soon after the first.
+- A physical device may just be switched off or moved, so a person confirms it, unless
+  the source is set to do it after some days.
+- When unusually much would be retired at once, none of it is: that looks more like lost
+  permissions than like a clean-up. A person then decides.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import re
+from collections.abc import Iterable
+from typing import Any
+
+from sqlalchemy import Engine, delete, exists, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, joinedload, selectinload
+
+from app import assets as ledger
+from app import sources
+from app.assets import Actor
+from app.collectors.base import CollectorError, Listing, Observed, Part
+from app.config import Settings
+from app.fields import KINDS
+from app.models import (
+    Asset,
+    AssetValue,
+    Change,
+    Identifier,
+    Relationship,
+    Source,
+    SourceRecord,
+    SyncRun,
+)
+from app.security import day_of, today, utcnow
+
+log = logging.getLogger("infraledger.sync")
+
+SECOND_LOOK = dt.timedelta(minutes=2)
+_RETRY = dt.timedelta(minutes=10)
+_KEEP_RUNS = dt.timedelta(days=14)
+# More than this many, and more than this share, is held for a person.
+_HOLD_NUMBER = 3
+_HOLD_SHARE = 0.2
+# A size has to move by more than this to be a change.
+_SIZE_SLACK = 0.05
+_FINISHED = ("ok", "partial", "failed")
+# Unusable in the database, or on a page.
+_UNPRINTABLE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")
+
+
+# ---- the queue ----
+
+
+def request(db: Session, source_id: int, cause: str, by: str = "") -> bool:
+    """Ask the worker for a sync. False if one is already waiting. The caller commits."""
+    added = db.execute(
+        insert(SyncRun)
+        .values(source_id=source_id, cause=cause, requested_by=by)
+        .on_conflict_do_nothing()
+        .returning(SyncRun.id)
+    )
+    return added.first() is not None
+
+
+def _why_due(db: Session, source: Source, now: dt.datetime) -> str | None:
+    runs = select(SyncRun).where(SyncRun.source_id == source.id)
+    if db.scalar(select(runs.where(SyncRun.state.not_in(_FINISHED)).exists())):
+        return None
+    last = db.scalar(runs.order_by(SyncRun.id.desc()).limit(1))
+    if last is None:
+        return "schedule"
+    since = now - last.finished_at
+    interval = dt.timedelta(minutes=source.settings["interval_minutes"])
+    if last.state == "failed":
+        return "schedule" if since >= min(interval, _RETRY) else None
+    if since >= interval:
+        return "schedule"
+    if since >= SECOND_LOOK and db.scalar(
+        select(sources.missing_records(source.id).where(SourceRecord.missing_runs == 1).exists())
+    ):
+        return "check"
+    return None
+
+
+def queue_due(db: Session) -> None:
+    """Queue every source whose time has come."""
+    now = utcnow()
+    for source in db.scalars(select(Source).where(Source.enabled)):
+        cause = _why_due(db, source, now)
+        if cause:
+            request(db, source.id, cause)
+
+
+def claim(db: Session) -> list[int]:
+    """Mark every waiting sync that can start as running, and return their IDs. Commits."""
+    waiting = db.scalars(
+        select(SyncRun).where(SyncRun.state == "queued").order_by(SyncRun.id)
+    ).all()
+    busy = set(db.scalars(select(SyncRun.source_id).where(SyncRun.state == "running")))
+    started = [run for run in waiting if run.source_id not in busy]
+    for run in started:
+        run.state, run.started_at = "running", utcnow()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Another worker was first.
+        db.rollback()
+        return []
+    return [run.id for run in started]
+
+
+def abandon_running(db: Session) -> None:
+    """At the worker's start nothing runs yet: what says so was cut off."""
+    db.execute(
+        update(SyncRun)
+        .where(SyncRun.state == "running")
+        .values(state="failed", finished_at=utcnow(), error="InfraLedger was stopped during this.")
+    )
+    db.execute(update(Source).values(live_since=None))
+
+
+def fail(db: Session, run_id: int, why: str) -> None:
+    db.execute(
+        update(SyncRun)
+        .where(SyncRun.id == run_id, SyncRun.state == "running")
+        .values(state="failed", finished_at=utcnow(), error=why)
+    )
+
+
+def forget_old_runs(db: Session) -> None:
+    """Drop old syncs that changed nothing, but never a source's last one."""
+    newest = select(func.max(SyncRun.id)).group_by(SyncRun.source_id)
+    db.execute(
+        delete(SyncRun).where(
+            SyncRun.finished_at < utcnow() - _KEEP_RUNS,
+            SyncRun.id.not_in(newest),
+            ~exists().where(Change.sync_run_id == SyncRun.id),
+        )
+    )
+
+
+def note_deleted(db: Session, source_id: int, external_id: str) -> None:
+    """The source said that this was deleted. The next complete read confirms it."""
+    db.execute(
+        update(SourceRecord)
+        .where(SourceRecord.source_id == source_id, SourceRecord.external_id == external_id)
+        .values(delete_seen_at=utcnow())
+    )
+
+
+# ---- one sync ----
+
+
+def run(engine: Engine, settings: Settings, run_id: int) -> None:
+    """Read one source and write down what changed, or why it could not be read."""
+    with Session(engine) as db:
+        current = db.get_one(SyncRun, run_id)
+        source = db.get_one(Source, current.source_id)
+        name = source.name
+        try:
+            collector = sources.collector(source)
+            with sources.open_client(db, source, settings) as client:
+                db.commit()  # nothing stays open during a long read
+                listing = collector.read(client)
+            counts = _apply(db, source, current, listing, settings)
+            whole = listing.complete and not listing.problems
+            current.state = "ok" if whole else "partial"
+            current.complete = listing.complete
+            current.counts = counts
+            current.error = " ".join(_tidy(listing.problems))[:2000]
+            if listing.complete:
+                source.last_success_at = utcnow()
+            source.status = _tidy(listing.status)
+        except Exception as exc:
+            db.rollback()
+            if isinstance(exc, CollectorError):
+                message = _tidy(str(exc))
+            else:
+                log.exception("the sync of %r failed", name)
+                message = "Something unexpected went wrong. The worker's log has the details."
+            current = db.get_one(SyncRun, run_id)
+            current.state, current.error = "failed", message[:2000]
+        current.finished_at = utcnow()
+        db.commit()
+        log.info("sync of %r: %s %s %s", name, current.state, current.counts, current.error)
+
+
+def _tidy(value: Any) -> Any:
+    """Text from a source without the characters that cannot be stored."""
+    if isinstance(value, str):
+        return _UNPRINTABLE.sub("", value)
+    if isinstance(value, list | tuple):
+        return [_tidy(item) for item in value]
+    if isinstance(value, dict):
+        return {_tidy(key): _tidy(item) for key, item in value.items()}
+    return value
+
+
+def _clean_part(part: Part) -> Part:
+    values = {key: _tidy(value)[:500].strip() for key, value in vars(part).items()}
+    values["name"] = values["name"] or "without a name"
+    return Part(**values)
+
+
+def _load_assets(db: Session, ids: Iterable[int]) -> dict[int, Asset]:
+    """Lock and load. Always in the same order, so a person's edit cannot block this."""
+    query = (
+        select(Asset)
+        .where(Asset.id.in_(sorted(ids)))
+        .order_by(Asset.id)
+        .options(
+            selectinload(Asset.values).joinedload(AssetValue.source),
+            selectinload(Asset.components),
+            selectinload(Asset.periods),
+        )
+        .with_for_update(of=Asset)
+        .execution_options(populate_existing=True)
+    )
+    return {asset.id: asset for asset in db.scalars(query)}
+
+
+def _apply(
+    db: Session, source: Source, current: SyncRun, listing: Listing, settings: Settings
+) -> dict[str, int]:
+    actor = Actor(source.name, "source", current.id)
+    now, day = utcnow(), today(settings)
+    records = {
+        row.external_id: row
+        for row in db.scalars(select(SourceRecord).where(SourceRecord.source_id == source.id))
+    }
+    assets = _load_assets(db, {row.asset_id for row in records.values() if row.asset_id})
+    new: set[int] = set()
+    changed: set[int] = set()
+    restored = 0
+
+    for item in listing.objects:
+        record = records.get(item.external_id)
+        if record is None:
+            record = SourceRecord(
+                source_id=source.id, external_id=item.external_id, raw={}, first_seen_at=now
+            )
+            records[item.external_id] = record
+            db.add(record)
+        if item.kind in KINDS:
+            asset = assets.get(record.asset_id)
+            sizes = _steady_sizes(item, record, asset, source)
+            values = ledger.reported(item.kind, _tidy(item.fields))
+            if asset is None:
+                values.setdefault("name", item.external_id)
+                asset = ledger.sync_create(
+                    db, item.kind, source, values, actor, installed=item.installed, today=day
+                )
+                assets[asset.id] = asset
+                record.asset_id = asset.id
+                new.add(asset.id)
+            else:
+                if record.gone_at is not None and asset.status == "retired":
+                    ledger.sync_restore(db, asset, actor, today=day)
+                    restored += 1
+                for key in item.fill_fields:
+                    if any(v.field == key and v.source_id == source.id for v in asset.values):
+                        values.pop(key, None)
+                        item.keep_fields.add(key)
+                if ledger.sync_values(db, asset, source, values, actor, keep=item.keep_fields):
+                    changed.add(asset.id)
+            if ledger.sync_parts(
+                db,
+                asset,
+                source,
+                [_clean_part(part) for part in item.parts],
+                actor,
+                today=day,
+                keep=item.keep_parts,
+                first=asset.id in new,
+            ):
+                changed.add(asset.id)
+            raw = {"sizes": sizes}
+        else:
+            raw = {}
+        raw |= {
+            "kind": item.kind,
+            "name": _tidy(item.name),
+            "scope": item.scope,
+            "facts": [[label, _tidy(value)] for label, value in item.facts if value],
+        }
+        if record.raw != raw:
+            record.raw = raw
+        record.last_seen_at = now
+        _present(record, current)
+    db.flush()
+    _identifiers(db, source, listing, records)
+    changed |= _links(db, source, listing, records, assets, new, actor)
+
+    for external_id in listing.also_present & records.keys():
+        _present(records[external_id], current)
+    retired = held = 0
+    if listing.complete:
+        seen = {item.external_id for item in listing.objects} | listing.also_present
+        absent = [row for key, row in records.items() if key not in seen]
+        retired, held = _missing_now(db, source, listing, absent, assets, actor, settings)
+    return {
+        "listed": sum(item.kind in KINDS for item in listing.objects),
+        "added": len(new),
+        "changed": len(changed - new),
+        "retired": retired,
+        "restored": restored,
+        "held": held,
+    }
+
+
+def _present(record: SourceRecord, current: SyncRun) -> None:
+    record.missing_since, record.missing_runs, record.gone_at = None, 0, None
+    # A deletion reported since this read began is newer than what was read.
+    if record.delete_seen_at and record.delete_seen_at < current.started_at:
+        record.delete_seen_at = None
+
+
+def _steady_sizes(
+    item: Observed, record: SourceRecord, asset: Asset | None, source: Source
+) -> dict[str, int]:
+    """The sizes to remember. One that hardly moved keeps its earlier value."""
+    before = record.raw.get("sizes", {})
+    kept = {}
+    for key, size in item.sizes.items():
+        old = before.get(key)
+        stored = asset and next(
+            (v.value for v in asset.values if v.field == key and v.source_id == source.id), None
+        )
+        if old and stored and abs(size - old) <= old * _SIZE_SLACK:
+            item.fields[key] = stored
+            size = old
+        kept[key] = size
+    return kept
+
+
+def _identifiers(
+    db: Session, source: Source, listing: Listing, records: dict[str, SourceRecord]
+) -> None:
+    ours = select(SourceRecord.id).where(SourceRecord.source_id == source.id)
+    here: dict[int, dict[tuple[str, str], Identifier]] = {}
+    for row in db.scalars(select(Identifier).where(Identifier.source_record_id.in_(ours))):
+        here.setdefault(row.source_record_id, {})[row.kind, row.value] = row
+    for item in listing.objects:
+        record = records[item.external_id]
+        given = {(kind, _tidy(value)) for kind, value in item.identifiers if value}
+        before = here.get(record.id, {})
+        for key in before.keys() - given:
+            db.delete(before[key])
+        for kind, value in sorted(given - before.keys()):
+            db.add(Identifier(source_record_id=record.id, kind=kind, value=value))
+
+
+def _links(
+    db: Session,
+    source: Source,
+    listing: Listing,
+    records: dict[str, SourceRecord],
+    assets: dict[int, Asset],
+    new: set[int],
+    actor: Actor,
+) -> set[int]:
+    """Make the links of everything listed match. Returns the assets this changed."""
+    here: dict[int, dict[tuple[str, int], Relationship]] = {}
+    for row in db.scalars(select(Relationship).where(Relationship.source_id == source.id)):
+        here.setdefault(row.from_id, {})[row.kind, row.to_id] = row
+    changed: set[int] = set()
+    for item in listing.objects:
+        asset_id = records[item.external_id].asset_id
+        if asset_id is None:
+            continue
+        wanted = {
+            (kind, records[other].asset_id)
+            for kind, other in item.links
+            if other in records and records[other].asset_id not in (None, asset_id)
+        }
+        before = here.get(asset_id, {})
+        for key in sorted(before.keys() - wanted):
+            # "Last ran there" ends once it is known to run somewhere else.
+            if key[0] not in item.keep_links:
+                ledger.sync_unlink(db, before[key], assets[asset_id], assets[key[1]], actor)
+                changed |= {asset_id, key[1]}
+        for kind, other_id in sorted(wanted - before.keys()):
+            first = asset_id in new or other_id in new
+            other = assets[other_id]
+            ledger.sync_link(db, assets[asset_id], other, kind, source, actor, first=first)
+            if not first:
+                changed |= {asset_id, other_id}
+    return changed
+
+
+# ---- what is no longer there ----
+
+
+def _missing_now(
+    db: Session,
+    source: Source,
+    listing: Listing,
+    absent: list[SourceRecord],
+    assets: dict[int, Asset],
+    actor: Actor,
+    settings: Settings,
+) -> tuple[int, int]:
+    """Count what is absent, and retire what is certain. Returns (retired, held)."""
+    now = utcnow()
+    days = source.settings.get("retire_devices_after_days")
+    ripe: list[SourceRecord] = []
+    for record in absent:
+        asset = assets.get(record.asset_id)
+        if asset is None:
+            db.delete(record)  # only ever shown on the source's page
+            continue
+        if record.gone_at is not None:
+            continue
+        record.missing_since = record.missing_since or now
+        if asset.status == "retired":
+            record.gone_at = now  # a person was first
+            continue
+        if record.raw.get("scope") not in listing.scopes:
+            # Its whole pool did not answer: that says nothing about this one.
+            record.missing_runs = 0
+            continue
+        record.missing_runs += 1
+        if asset.kind == "device":
+            waited = now - record.missing_since
+            if days and record.missing_runs >= 2 and waited >= dt.timedelta(days=days):
+                ripe.append(record)
+        elif record.delete_seen_at or record.missing_runs >= 2:
+            ripe.append(record)
+
+    in_service = sum(asset.status == "active" for asset in assets.values())
+    if len(ripe) > _HOLD_NUMBER and len(ripe) > in_service * _HOLD_SHARE:
+        # So a second look is not asked for again and again.
+        for record in ripe:
+            record.missing_runs = max(record.missing_runs, 2)
+        return 0, len(ripe)
+    for record in ripe:
+        _retire(db, record, assets[record.asset_id], actor, settings)
+    return len(ripe), 0
+
+
+def _retire(
+    db: Session, record: SourceRecord, asset: Asset, actor: Actor, settings: Settings
+) -> None:
+    removed = day_of(record.delete_seen_at or record.missing_since, settings)
+    ledger.sync_retire(db, asset, actor, removed=removed, today=today(settings))
+    record.gone_at = utcnow()
+
+
+def waiting(db: Session, source_id: int) -> list[SourceRecord]:
+    """What is missing and stays in service until a person decides."""
+    return list(
+        db.scalars(
+            sources.waiting_records(source_id)
+            .options(joinedload(SourceRecord.asset))
+            .order_by(func.lower(Asset.name), Asset.id)
+        )
+    )
+
+
+def confirm_gone(
+    db: Session, source_id: int, record_ids: Iterable[int], actor: Actor, settings: Settings
+) -> int:
+    """Retire what a person was shown as missing, as far as it still is."""
+    shown = set(record_ids)
+    rows = [row for row in waiting(db, source_id) if row.id in shown]
+    assets = _load_assets(db, {row.asset_id for row in rows})
+    done = 0
+    for row in rows:
+        db.refresh(row)
+        asset = assets[row.asset_id]
+        if row.missing_since is None or asset.status != "active":
+            continue
+        _retire(db, row, asset, actor, settings)
+        done += 1
+    return done

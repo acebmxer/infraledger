@@ -4,7 +4,8 @@
 {% block content %}
 <form method="post" action="/assets/{{ asset.id }}/parts/{{ part.id if part else 'new' }}" class="card">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  {% if part %}<p class="lead">For correcting what is written here. If the part itself was swapped, mark it as removed below and add the new one.</p>{% endif %}
+  {% if part and part.source_id %}<p class="lead">A sync found this part and keeps it up to date, so only its dates can be corrected.</p>
+  {% elif part %}<p class="lead">For correcting what is written here. If the part itself was swapped, mark it as removed below and add the new one.</p>{% endif %}
   <div class="form-grid">
     {% if not part %}
     <div class="field">
@@ -18,7 +19,7 @@
     {% for key, words, hint in [("name", "Name", "For example Bay 3 or DIMM A1."), ("model", "Model", ""), ("serial_number", "Serial number", ""), ("details", "Details", "For example size or speed.")] %}
     <div class="field">
       <label for="f_{{ key }}">{{ words }}</label>
-      <input id="f_{{ key }}" name="{{ key }}" type="text" value="{{ filled.get(key, '') }}" maxlength="500" autocomplete="off" spellcheck="false"{% if key == "name" %} required{% endif %}>
+      <input id="f_{{ key }}" name="{{ key }}" type="text" value="{{ filled.get(key, '') }}" maxlength="500" autocomplete="off" spellcheck="false"{% if key == "name" %} required{% endif %}{% if part and part.source_id %} disabled{% endif %}>
       {% if hint %}<p class="hint">{{ hint }}</p>{% endif %}
     </div>
     {% endfor %}
@@ -39,7 +40,7 @@
     <a class="btn" href="/assets/{{ asset.id }}">Cancel</a>
   </div>
 </form>
-{% if part and not part.removed_on %}
+{% if part and not part.removed_on and not part.source_id %}
 <section class="card">
   <h2 class="card-title">Mark as removed</h2>
   <form method="post" action="/assets/{{ asset.id }}/parts/{{ part.id }}/remove" class="line">

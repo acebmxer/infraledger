@@ -12,6 +12,20 @@ what changes in it.
 
 ### Added
 
+- **Xen Orchestra.** Hosts, virtual machines, storage, networks and backup jobs
+  are read with a token that can only read, and kept up to date as they change.
+  Each source has a page with its last syncs, a "Sync now" button and a
+  connection test, and the front page says when a source needs attention. See
+  [the guide](docs/xen-orchestra.md).
+- **Retired by itself.** A virtual machine, storage or network that is deleted
+  is marked as retired with the date, also when that happened while InfraLedger
+  was off. A missing host, or many things at once, wait for someone to confirm.
+  Nothing is retired when a source cannot be read completely.
+- **Typed values win.** A sync never replaces a value that someone typed. The
+  asset's page shows where each value comes from, and what the source says when
+  that differs.
+- **Parts of virtual machines**, such as disks and network cards, the link
+  "stored on", and fields for firmware, memory, description and tags.
 - **Install with one Compose file.** The web pages, a background worker and a
   PostgreSQL database. The key for stored logins and the database password are
   made at the first start, HTTPS is on from the start, and the first account
@@ -29,6 +43,6 @@ what changes in it.
 - **History.** Every change to an asset with who made it, the old and new value
   and the time, on the asset's page and on a Changes page that filters by date
   and person. The database refuses to alter or delete an entry.
-- **Stored logins** for the coming syncs: username and password, API token, SSH
+- **Stored logins** for the syncs: username and password, API token, SSH
   key, SNMPv3 and SNMPv2c. They are encrypted with a key kept outside the
-  database and never shown again. Nothing uses them yet.
+  database and never shown again.

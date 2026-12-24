@@ -20,11 +20,13 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
+from app import credentials, sources
 from app.config import Settings, database_url
 from app.db import make_engine, upgrade_schema
 from app.main import create_app
-from app.models import Base, User
+from app.models import Base, Source, User
 from app.security import hash_password
+from tests.fake_xo import TOKEN, FakeXo
 
 PASSWORD = "correct-horse-battery"
 _HASH = hash_password(PASSWORD)  # once: hashing is slow on purpose
@@ -95,7 +97,7 @@ class Browser(TestClient):
         assert found, "no form token: not signed in"
         return found[1]
 
-    def submit(self, url: str, **form: str):
+    def submit(self, url: str, /, **form: str):
         return self.post(url, data={"csrf": self.token(), **form})
 
 
@@ -145,3 +147,28 @@ def editor(sign_in: Callable[[str], Browser]) -> Browser:
 @pytest.fixture
 def viewer(sign_in: Callable[[str], Browser]) -> Browser:
     return sign_in("viewer")
+
+
+@pytest.fixture
+def xo() -> Iterator[FakeXo]:
+    """A pretend Xen Orchestra over plain HTTP."""
+    fake = FakeXo()
+    yield fake
+    fake.close()
+
+
+@pytest.fixture
+def source(db: Session, settings: Settings, xo: FakeXo) -> Source:
+    """That Xen Orchestra, set up as a source."""
+    login = credentials.create(
+        db, "token", "xo", {"token": TOKEN}, secret_key=settings.secret_key, by="admin"
+    )
+    form = {
+        "name": "Lab XO",
+        "url": xo.url,
+        "credential_id": str(login.id),
+        "interval_minutes": "60",
+    }
+    found = sources.create(db, "xo", form)
+    db.commit()
+    return found

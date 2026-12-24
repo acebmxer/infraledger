@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit " ~ source.name if source else "Add " ~ kind.label }}{% endblock %}
+{% block above %}<p class="breadcrumb">{% if source %}<a href="/sources/{{ source.id }}">{{ source.name }}</a>{% else %}<a href="/sources">Sources</a>{% endif %}</p>{% endblock %}
+{% block content %}
+{% if not logins %}
+<p class="alert alert-warn">First store the API token that InfraLedger signs in with: <a href="/logins/new?kind={{ kind.login }}">add a login</a>, then come back here.</p>
+{% endif %}
+<form method="post" action="/sources/{{ source.id ~ '/edit' if source else 'new' }}" class="card stack form-narrow">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if not source %}<input type="hidden" name="kind" value="{{ kind_key }}">{% endif %}
+  <label for="f_name">Name</label>
+  <input id="f_name" name="name" type="text" value="{{ filled.get('name', '') }}" maxlength="100" required autocomplete="off">
+  <p class="hint">Shown in the history as who reported something.</p>
+  <label for="f_url">Address</label>
+  <input id="f_url" name="url" type="text" value="{{ filled.get('url', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="https://xo.example.com">
+  <p class="hint">With http:// the token travels unencrypted.</p>
+  <label for="f_login">Stored login</label>
+  <select id="f_login" name="credential_id" required>
+    <option value=""></option>
+    {% for login in logins %}<option value="{{ login.id }}"{% if filled.get("credential_id") == login.id|string %} selected{% endif %}>{{ login.name }}</option>{% endfor %}
+  </select>
+  <p class="hint">The token of a user that may only read. <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/xen-orchestra.md">How to make one</a></p>
+  <label for="f_interval">Read everything</label>
+  <select id="f_interval" name="interval_minutes">
+    {% for minutes, words in intervals.items() %}<option value="{{ minutes }}"{% if filled.get("interval_minutes") == minutes|string %} selected{% endif %}>{{ words }}</option>{% endfor %}
+  </select>
+  <p class="hint">Changes are picked up within a minute anyway, as long as the connection holds.</p>
+  <label for="f_days">Retire missing hosts after, in days</label>
+  <input id="f_days" name="retire_devices_after_days" type="text" value="{{ filled.get('retire_devices_after_days', '') }}" inputmode="numeric" maxlength="4" autocomplete="off">
+  <p class="hint">Left empty: a host that is no longer listed waits until someone confirms that it is gone.</p>
+  <div class="button-row">
+    <button type="submit" class="btn btn-primary">{{ "Save" if source else "Add" }}</button>
+    <a class="btn" href="{{ '/sources/%d' % source.id if source else '/sources' }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

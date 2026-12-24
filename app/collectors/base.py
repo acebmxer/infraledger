@@ -1,0 +1,66 @@
+"""What every collector returns. app/sync.py is the only reader, and does all the writing."""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass, field
+
+
+class CollectorError(Exception):
+    """The source could not be read at all; the message is shown to people."""
+
+
+@dataclass(frozen=True)
+class Part:
+    """A part of a device or virtual machine, under the source's own ID for it."""
+
+    key: str
+    kind: str
+    name: str
+    model: str = ""
+    serial_number: str = ""
+    details: str = ""
+
+
+@dataclass
+class Observed:
+    """One object as a source reports it."""
+
+    external_id: str
+    # One of the asset kinds, or another word for something only the source's page shows.
+    kind: str
+    name: str
+    # The part of the source it belongs to, such as a pool. See Listing.scopes.
+    scope: str = ""
+    fields: dict[str, str] = field(default_factory=dict)
+    parts: list[Part] = field(default_factory=list)
+    # (kind of link, the other object's external ID)
+    links: set[tuple[str, str]] = field(default_factory=set)
+    # Shown as it is now, without a history: (label, value).
+    facts: list[tuple[str, str]] = field(default_factory=list)
+    # (kind, value), for recognising the same thing in another source.
+    identifiers: set[tuple[str, str]] = field(default_factory=set)
+    installed: dt.date | None = None
+    # What could not be told this time and so stays as it was.
+    keep_fields: set[str] = field(default_factory=set)
+    keep_parts: set[str] = field(default_factory=set)
+    keep_links: set[str] = field(default_factory=set)
+    # Fields used only while there is no value yet.
+    fill_fields: set[str] = field(default_factory=set)
+    # field: its size in bytes. It has to move by some percent to count as a change.
+    sizes: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class Listing:
+    objects: list[Observed] = field(default_factory=list)
+    # Whether everything was listed. Only then can something count as missing.
+    complete: bool = True
+    # IDs that were there but are not in ``objects``. They are not missing.
+    also_present: set[str] = field(default_factory=set)
+    # The parts of the source that answered. What belongs to another is left alone.
+    scopes: set[str] = field(default_factory=set)
+    # What went wrong, for people.
+    problems: list[str] = field(default_factory=list)
+    # About the source itself, for its page.
+    status: dict = field(default_factory=dict)

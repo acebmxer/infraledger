@@ -6,12 +6,32 @@
 {% block buttons %}{% if caller.may("editor") %}<a class="btn btn-primary" href="/assets/{{ asset.id }}/edit">Edit</a>{% endif %}{% endblock %}
 {% block content %}
 {% set editor = caller.may("editor") %}
+{% macro link_row(link, words, other) %}
+      <tr>
+        <td class="nowrap">{{ words }}</td><td class="long"><a href="/assets/{{ other.id }}">{{ other.name }}</a>{% if other.status == "retired" %} <span class="badge">Retired</span>{% endif %}</td>
+        {% if editor %}<td class="end">{% if not link.source_id %}
+          <form method="post" action="/assets/{{ asset.id }}/links/{{ link.id }}/remove" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button type="submit" class="btn btn-quiet">Remove</button>
+          </form>{% endif %}</td>{% endif %}
+      </tr>
+{% endmacro %}
 <div class="columns">
   <section class="card">
     <h2 class="card-title">Details</h2>
     <dl class="facts">
       {% for field in kind.fields if asset.shown.get(field.key) %}
-      <dt>{{ field.label }}</dt><dd{% if field.type == "long" %} class="keep-lines"{% endif %}>{{ asset.shown[field.key] }}</dd>
+      {% set origin = origins.get(field.key) %}
+      <dt>{{ field.label }}</dt><dd{% if field.type == "long" %} class="keep-lines"{% endif %}>{{ asset.shown[field.key] }}
+        {%- if origin and not origin.source %} <span class="dim">(typed here)</span>{% endif %}
+        {%- if origin and origin.differs %}
+        <span class="differs">{{ origin.differs.source.name }} says {{ origin.differs.value }}
+          {%- if editor %}
+          <form method="post" action="/assets/{{ asset.id }}/fields/{{ field.key }}/drop" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button type="submit" class="btn btn-quiet">Use that</button>
+          </form>{% endif %}</span>
+        {%- endif %}</dd>
       {% endfor %}
     </dl>
   </section>
@@ -62,7 +82,24 @@
   </section>
 </div>
 
-{% if asset.kind == "device" %}
+{% for record in records %}
+<section class="card">
+  <h2 class="card-title"><span>Reported by <a href="/sources/{{ record.source_id }}">{{ record.source.name }}</a></span>
+    {% if editor and record.source.enabled %}<form method="post" action="/sources/{{ record.source_id }}/sync" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="btn btn-quiet">Sync now</button>
+    </form>{% endif %}</h2>
+  {% if record.gone_at %}<p class="alert">No longer there.</p>
+  {% elif record.missing_since %}<p class="alert alert-warn">Missing there since {{ when(record.missing_since) }}. <a href="/sources/{{ record.source_id }}">See the source</a></p>
+  {% elif asset.status == "retired" %}<p class="alert alert-warn">This was retired here, but it is still there.</p>{% endif %}
+  <dl class="facts facts-wide">
+    <dt>Last seen</dt><dd>{{ when(record.last_seen_at) }}</dd>
+    {% for label, value in record.raw.facts %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+  </dl>
+</section>
+{% endfor %}
+
+{% if asset.kind in with_parts and (asset.kind == "device" or asset.components or editor) %}
 <section class="card card-flush">
   <h2 class="card-title">Parts {% if editor %}<a class="btn btn-quiet" href="/assets/{{ asset.id }}/parts/new">Add a part</a>{% endif %}</h2>
   {% if asset.components %}
@@ -71,9 +108,9 @@
     <tbody>
       {% for part in asset.components|selectattr("removed_on", "none")|list + asset.components|rejectattr("removed_on", "none")|list %}
       <tr{% if part.removed_on %} class="gone"{% endif %}>
-        <td>{{ part_kinds.get(part.kind, part.kind) }}</td><td class="long">{{ part.name }}</td><td class="long">{{ part.model }}</td><td class="mono long">{{ part.serial_number }}</td><td class="long">{{ part.details }}</td>
+        <td>{{ part_kinds.get(part.kind, part.kind) }}</td><td class="long">{{ part.name }}</td><td class="long">{{ part.model }}</td><td class="mono long">{{ part.serial_number }}</td><td class="long details">{{ part.details }}</td>
         <td class="nowrap">{{ part.added_on }}{% if part.added_assumed %} <span class="badge badge-warn">assumed</span>{% endif %}</td><td class="nowrap">{{ part.removed_on or "" }}</td>
-        {% if editor %}<td><a href="/assets/{{ asset.id }}/parts/{{ part.id }}">{{ "Edit" if part.removed_on else "Edit or remove" }}</a></td>{% endif %}
+        {% if editor %}<td><a href="/assets/{{ asset.id }}/parts/{{ part.id }}">{{ "Edit" if part.removed_on else ("Correct the date" if part.source_id else "Edit or remove") }}</a></td>{% endif %}
       </tr>
       {% endfor %}
     </tbody>
@@ -89,20 +126,19 @@
   {% if links %}
   <table class="table">
     <tbody>
-      {% for link, words, other in links %}
-      <tr>
-        <td class="nowrap">{{ words }}</td><td class="long"><a href="/assets/{{ other.id }}">{{ other.name }}</a>{% if other.status == "retired" %} <span class="badge">Retired</span>{% endif %}</td>
-        {% if editor %}<td class="end">{% if not link.source_id %}
-          <form method="post" action="/assets/{{ asset.id }}/links/{{ link.id }}/remove" class="inline">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button type="submit" class="btn btn-quiet">Remove</button>
-          </form>{% endif %}</td>{% endif %}
-      </tr>
-      {% endfor %}
+      {% for link, words, other in links %}{{ link_row(link, words, other) }}{% endfor %}
     </tbody>
   </table>
   {% else %}
-  <p class="empty">Not linked to anything.</p>
+  <p class="empty">Not linked to anything{{ " in service" if old_links else "" }}.</p>
+  {% endif %}
+  {% if old_links %}
+  <details class="empty">
+    <summary>Links to {{ old_links|length }} retired</summary>
+    <table class="table">
+      <tbody>{% for link, words, other in old_links %}{{ link_row(link, words, other) }}{% endfor %}</tbody>
+    </table>
+  </details>
   {% endif %}
 </section>
 

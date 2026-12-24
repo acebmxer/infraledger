@@ -3,6 +3,9 @@
 {% block title %}Overview{% endblock %}
 {% block buttons %}{% if caller.may("editor") %}<a class="btn btn-primary" href="/assets/new">Add an asset</a>{% endif %}{% endblock %}
 {% block content %}
+{% for source, level, words in alerts %}
+<p class="alert {{ 'alert-error' if level == 'crit' else 'alert-warn' }}"><a href="/sources/{{ source.id }}">{{ source.name }}</a>: {{ words }}</p>
+{% endfor %}
 <div class="tiles">
   {% for key, kind in kinds.items() %}
   <a class="tile" href="/assets?kind={{ key }}">

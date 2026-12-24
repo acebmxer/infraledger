@@ -45,7 +45,9 @@ entry.
 **Documentation ships with the code**, not after it.
 
 **Nothing changes a scanned system.** InfraLedger only reads from the systems
-it documents. Do not add code that writes to one.
+it documents. Do not add code that writes to one. Each kind of system has a
+module in `app/collectors/`, which only fetches; what that means for the records
+is decided in `app/sync.py`.
 
 **Never commit real infrastructure data.** Replace names, addresses, serial
 numbers and users in samples, tests and screenshots with made-up ones.

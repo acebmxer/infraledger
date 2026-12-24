@@ -10,3 +10,5 @@ def configure_logging(level: str) -> None:
     # Alembic announces itself on every look at the schema version, which the worker
     # does each minute. app/db.py logs a real upgrade.
     logging.getLogger("alembic").setLevel(logging.WARNING)
+    # One line per request to a source is too much; app/worker.py logs each sync.
+    logging.getLogger("httpx").setLevel(logging.WARNING)

@@ -7,7 +7,7 @@ and fixes go into the next release rather than being backported.
 
 ## Threat model
 
-**What it holds.** A map of the network and, for the coming syncs, logins to the
+**What it holds.** A map of the network and the logins its syncs use on the
 systems on it, which makes it a target worth protecting.
 
 - Stored logins are encrypted (AES-GCM) with a key in a file on its own volume,
@@ -25,8 +25,17 @@ systems on it, which makes it a target worth protecting.
 - The containers run as a normal user without extra rights, on a read-only file
   system, and the database is not reachable from outside the stack.
 
-**What it does on other systems.** Nothing yet. The syncs, when they come, only
-read, and are meant to be given accounts that cannot change anything.
+**What it does on other systems.** It only reads. Give it accounts that cannot
+change anything, so that a stolen login cannot either. For Xen Orchestra,
+[the guide](docs/xen-orchestra.md) shows how to make one.
+
+- A login is sent only to the address an admin entered, and redirects are not
+  followed. With an `http://` address it travels unencrypted.
+- The server's certificate must be one that is publicly trusted or the exact one
+  an admin looked at and trusted. Another one stops the sync before the login is
+  sent.
+- What a system reports is treated as untrusted text. Passwords that a storage
+  connection contains are not stored.
 
 **Where it belongs.** On a trusted management network, not exposed to the
 internet.

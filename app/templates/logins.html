@@ -2,7 +2,7 @@
 {% block title %}Stored logins{% endblock %}
 {% block buttons %}<a class="btn btn-primary" href="/logins/new">Add a login</a>{% endblock %}
 {% block content %}
-<p class="lead">What a sync will sign in with. Passwords and keys are encrypted and never shown again. Use accounts that can only read. No sync uses them yet.</p>
+<p class="lead">What a sync signs in with. Passwords and keys are encrypted and never shown again. Use accounts that can only read.</p>
 {% if unreadable %}
 <p class="alert alert-error" role="alert">Some logins cannot be opened: they were saved with a different key file. Put the original key back, or open each one and type its secrets again.</p>
 {% endif %}

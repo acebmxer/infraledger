@@ -39,6 +39,7 @@ from app.routes import (
     logins,
     overview,
     setup,
+    sources,
     users,
 )
 
@@ -121,6 +122,7 @@ def create_app(settings: Settings) -> FastAPI:
         overview,
         assets,
         changes,
+        sources,
         logins,
         users,
         activity,

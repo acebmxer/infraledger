@@ -26,6 +26,7 @@ NAME = Field("name", "Name")
 _ADDRESSES = Field("ip_address", "IP address", "addresses", hint="Several: put commas between.")
 _MACS = Field("mac_address", "MAC address", "macs", hint="Several: put commas between.")
 _OS = Field("os", "Operating system")
+_MEMORY = Field("memory", "Memory", hint="For example 8 GiB.")
 
 # Only a person knows these; no sync ever fills them in.
 _PERSON = (
@@ -78,6 +79,8 @@ KINDS: dict[str, Kind] = {
             Field("serial_number", "Serial number"),
             Field("asset_tag", "Asset tag"),
             _OS,
+            Field("firmware", "Firmware", hint="For example the BIOS version."),
+            _MEMORY,
             _ADDRESSES,
             _MACS,
             *_PERSON,
@@ -93,11 +96,13 @@ KINDS: dict[str, Kind] = {
             NAME,
             _OS,
             Field("cpus", "CPUs", "number"),
-            Field("memory", "Memory", hint="For example 8 GiB."),
+            _MEMORY,
             Field("disk", "Disk", hint="For example 100 GiB."),
             _ADDRESSES,
             _MACS,
             Field("uuid", "UUID"),
+            Field("description", "Description"),
+            Field("tags", "Tags", hint="Several: put commas between."),
             *_PERSON[:2],
             *_NOTES,
         ),
@@ -155,9 +160,13 @@ COMPONENT_KINDS = {
     "other": "Other part",
 }
 
+# The kinds of asset that have parts.
+WITH_PARTS = ("device", "vm")
+
 # kind: (read from the first asset, read from the second)
 LINK_KINDS = {
     "runs_on": ("Runs on", "Runs"),
+    "stored_on": ("Stored on", "Stores"),
     "connected_to": ("Connected to", "Connected to"),
     "part_of": ("Part of", "Contains"),
     "related_to": ("Related to", "Related to"),

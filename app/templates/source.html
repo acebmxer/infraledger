@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% from "_parts.html" import run_badge, alert_list %}
+{% block title %}{{ source.name }}{% endblock %}
+{% block head %}{% if busy and request.method == "GET" %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/sources">Sources</a></p>{% endblock %}
+{% block heading %}{{ source.name }}{% if not source.enabled %} <span class="badge">Turned off</span>{% endif %}{% endblock %}
+{% block buttons %}
+<div class="button-row">
+  {% if caller.may("admin") %}<a class="btn" href="/sources/{{ source.id }}/test">Test connection</a><a class="btn" href="/sources/{{ source.id }}/edit">Edit</a>{% endif %}
+  {% if caller.may("editor") and source.enabled %}
+  <form method="post" action="/sources/{{ source.id }}/sync" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="btn btn-primary"{% if busy %} disabled{% endif %}>{{ "Syncing…" if busy else "Sync now" }}</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}
+{% block content %}
+{{ alert_list(problems) }}
+<div class="columns">
+  <section class="card">
+    <h2 class="card-title">Connection</h2>
+    <dl class="facts">
+      <dt>Kind</dt><dd>{{ kind.label }}</dd>
+      <dt>Address</dt><dd>{{ source.settings.url }}</dd>
+      {% if caller.may("admin") and login %}<dt>Stored login</dt><dd><a href="/logins/{{ login.id }}">{{ login.name }}</a></dd>{% endif %}
+      {% if expires %}<dt>Token works until</dt><dd>{{ when(expires) }}</dd>{% endif %}
+      {% if certificate %}<dt>Trusted certificate</dt><dd>{{ certificate.subject }}, until {{ certificate.expires }}</dd>{% endif %}
+      <dt>Reads everything</dt><dd>{{ interval }}</dd>
+      <dt>Changes as they happen</dt><dd>{% if source.live_since %}Yes, since {{ when(source.live_since) }}{% else %}Not now{% endif %}</dd>
+      <dt>Last read completely</dt><dd>{{ when(source.last_success_at) if source.last_success_at else "Never" }}</dd>
+    </dl>
+    {% if caller.may("admin") %}
+    <div class="button-row below">
+      <form method="post" action="/sources/{{ source.id }}/enabled" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="enabled" value="{{ 'no' if source.enabled else 'yes' }}">
+        <button type="submit" class="btn">{{ "Turn off" if source.enabled else "Turn on" }}</button>
+      </form>
+      {% if may_delete %}<a class="btn btn-danger" href="/sources/{{ source.id }}/delete">Delete</a>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2 class="card-title">Found there</h2>
+    <dl class="facts">
+      <dt>Pools</dt><dd>{{ source.status.pools|join(", ") if source.status.pools else "None yet" }}</dd>
+      {% if source.status.not_connected %}<dt>Pools it is not connected to</dt><dd>{{ source.status.not_connected|join(", ") }}</dd>{% endif %}
+      <dt>Everything it reports</dt><dd><a href="/changes?who={{ source.name|urlencode }}">What it changed here</a></dd>
+    </dl>
+  </section>
+</div>
+
+{% if waiting %}
+<section class="card card-flush">
+  <h2 class="card-title">No longer listed</h2>
+  <form method="post" action="/sources/{{ source.id }}/confirm">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p class="empty">These stay in service, because it is not certain that they are gone. Tick the ones that are, and retire them. If they come back by themselves, nothing needs doing.</p>
+    <table class="table">
+      <thead><tr>{% if caller.may("editor") %}<th></th>{% endif %}<th>Name</th><th>Kind</th><th>Missing since</th><th>Why it waits</th></tr></thead>
+      <tbody>
+        {% for row in waiting %}
+        <tr>
+          {% if caller.may("editor") %}<td><input type="checkbox" class="tick" name="row_{{ row.id }}" value="yes" aria-label="{{ row.asset.name }} is gone"></td>{% endif %}
+          <td class="long"><a href="/assets/{{ row.asset_id }}">{{ row.asset.name }}</a></td><td>{{ asset_kinds[row.asset.kind].label }}</td><td class="nowrap">{{ when(row.missing_since) }}</td>
+          <td>{% if row.missing_runs == 0 %}Its pool is not connected{% elif row.asset.kind == "device" %}A physical device may only be away{% else %}Many disappeared at once{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if caller.may("editor") %}<p class="empty"><button type="submit" class="btn btn-danger">Retire what is ticked</button></p>{% endif %}
+  </form>
+</section>
+{% endif %}
+
+{% if jobs %}
+<section class="card card-flush">
+  <h2 class="card-title">Backup jobs</h2>
+  <table class="table">
+    <thead><tr><th>Name</th><th>Mode</th><th>Virtual machines</th><th>Schedule</th></tr></thead>
+    <tbody>
+      {% for job in jobs %}
+      {% set facts = dict(job.raw.facts) %}
+      <tr><td class="long">{{ job.raw.name }}</td><td>{{ facts["Mode"] }}</td><td class="long">{{ facts["Virtual machines"] }}</td><td class="long">{{ facts["Schedule"] }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<section class="card card-flush">
+  <h2 class="card-title">Latest syncs</h2>
+  {% if runs %}
+  <table class="table">
+    <thead><tr><th>When</th><th>Why</th><th>Result</th><th>Listed</th><th>Added</th><th>Changed</th><th>Retired</th><th>Put back</th><th>Message</th></tr></thead>
+    <tbody>
+      {% for run in runs %}
+      <tr>
+        <td class="nowrap">{{ when(run.started_at or run.requested_at) }}</td>
+        <td>{{ {"schedule": "On schedule", "event": "Something changed there", "check": "Second look at what is missing"}.get(run.cause, "Asked for by " ~ run.requested_by) }}</td>
+        <td>{{ run_badge(run) }}</td>
+        {% for key in ("listed", "added", "changed", "retired", "restored") %}<td>{{ run.counts.get(key, "") }}</td>{% endfor %}
+        <td class="long">{{ run.error }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">Not synced yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app import assets as ledger
 from app.assets import Actor, AssetError
@@ -24,8 +24,8 @@ from app.dependencies import (
     redirect,
     today,
 )
-from app.fields import COMPONENT_KINDS, KINDS, LINK_KINDS
-from app.models import Asset, Change, Component, Relationship
+from app.fields import COMPONENT_KINDS, KINDS, LINK_KINDS, WITH_PARTS
+from app.models import Asset, Change, Component, Relationship, SourceRecord
 from app.paging import PageNumber, take_page
 
 router = APIRouter(prefix="/assets")
@@ -106,13 +106,24 @@ def _show(
         .order_by(Change.id.desc())
         .limit(_HISTORY_ON_PAGE + 1)
     ).all()
+    records = db.scalars(
+        select(SourceRecord)
+        .where(SourceRecord.asset_id == asset.id)
+        .options(joinedload(SourceRecord.source))
+        .order_by(SourceRecord.id)
+    ).all()
+    links = ledger.links_of(db, asset)
     return page(
         request,
         "asset.html",
         caller,
         asset=asset,
         kind=KINDS[asset.kind],
-        links=ledger.links_of(db, asset),
+        records=records,
+        origins=ledger.origins(asset) if records else {},
+        links=[link for link in links if link[2].status == "active"],
+        old_links=[link for link in links if link[2].status != "active"],
+        with_parts=WITH_PARTS,
         part_kinds=COMPONENT_KINDS,
         history=history[:_HISTORY_ON_PAGE],
         more_history=len(history) > _HISTORY_ON_PAGE,
@@ -216,6 +227,16 @@ def edit(request: Request, db: Db, caller: Editor, form: CheckedForm, asset_id: 
         )
     db.commit()
     return redirect(f"/assets/{asset_id}")
+
+
+@router.post("/{asset_id}/fields/{key}/drop")
+def drop_own(
+    request: Request, db: Db, caller: Editor, form: CheckedForm, asset_id: RowId, key: str
+) -> Response:
+    """Show a source's value again instead of a person's."""
+    asset = _load_locked(db, asset_id)
+    actor = Actor(caller.name)
+    return _apply(request, db, caller, asset, lambda: ledger.drop_own(db, asset, key, actor))
 
 
 def _apply(
@@ -349,7 +370,7 @@ def _part_filled(part: Component) -> dict[str, str]:
 @router.get("/{asset_id}/parts/new")
 def new_part(request: Request, db: Db, caller: Editor, asset_id: RowId) -> Response:
     asset = _load(db, asset_id)
-    if asset.kind != "device":
+    if asset.kind not in WITH_PARTS:
         raise HTTPException(404)
     return _part_page(request, caller, asset, None, {})
 

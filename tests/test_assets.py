@@ -86,7 +86,7 @@ def test_two_people_editing_do_not_overwrite_each_other(editor, admin, db):
     first = {"revision": "1", "name": "nas-01", "location": "Room A"}
     assert editor.submit(f"/assets/{asset_id}/edit", **first).status_code == 303
     late = admin.submit(f"/assets/{asset_id}/edit", revision="1", name="nas-01", location="Room B")
-    assert late.status_code == 409 and "Someone else changed this" in late.text
+    assert late.status_code == 409 and "This was changed while" in late.text
     assert 'value="Room A"' in late.text
     assert db.get(Asset, asset_id).shown["location"] == "Room A"
 

@@ -18,12 +18,15 @@ VIEWER = {
     ("GET", "/assets/{asset_id}"),
     ("GET", "/assets/{asset_id}/history"),
     ("GET", "/changes"),
+    ("GET", "/sources"),
+    ("GET", "/sources/{source_id}"),
     ("GET", "/account"),
     ("POST", "/account/password"),
     ("POST", "/theme"),
     ("POST", "/logout"),
 }
-ADMIN_ONLY = ("/users", "/logins", "/activity")
+ADMIN_ONLY = ("/users", "/logins", "/activity", "/sources")
+EDITOR = {("POST", "/sources/{source_id}/sync"), ("POST", "/sources/{source_id}/confirm")}
 
 
 def _addresses() -> list[tuple[str, str]]:
@@ -38,9 +41,9 @@ ADDRESSES = _addresses()
 
 
 def _needed(method: str, path: str) -> str:
-    if path.startswith(ADMIN_ONLY):
-        return "admin"
-    return "viewer" if (method, path) in VIEWER else "editor"
+    if (method, path) in VIEWER:
+        return "viewer"
+    return "admin" if path.startswith(ADMIN_ONLY) and (method, path) not in EDITOR else "editor"
 
 
 def _fill(path: str) -> str:
@@ -49,7 +52,7 @@ def _fill(path: str) -> str:
 
 
 def test_the_list_of_addresses_is_not_empty():
-    assert len(ADDRESSES) > 30 and VIEWER <= set(ADDRESSES)
+    assert len(ADDRESSES) > 30 and VIEWER | EDITOR <= set(ADDRESSES)
 
 
 @pytest.mark.parametrize(("method", "path"), ADDRESSES)

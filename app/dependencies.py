@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app import __version__
 from app.config import Settings
 from app.models import Change, User
-from app.security import SESSION_COOKIE, csrf_token, session_user
+from app.security import SESSION_COOKIE, csrf_token, session_user, today
 from app.users import role_allows
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -172,10 +172,6 @@ def safe_next(url: str) -> str:
 
 def redirect(url: str) -> RedirectResponse:
     return RedirectResponse(url, status_code=303)
-
-
-def today(settings: Settings) -> dt.date:
-    return dt.datetime.now(settings.timezone).date()
 
 
 def theme_of(request: Request) -> str:

@@ -14,8 +14,19 @@ from dataclasses import dataclass
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.fields import COMPONENT_KINDS, KINDS, LINK_KINDS, MAX_TEXT, FieldError, clean, parse_date
-from app.models import Asset, AssetValue, Change, Component, LifecyclePeriod, Relationship
+from app.collectors.base import Part
+from app.fields import (
+    COMPONENT_KINDS,
+    KINDS,
+    LINK_KINDS,
+    MAX_LONG,
+    MAX_TEXT,
+    WITH_PARTS,
+    FieldError,
+    clean,
+    parse_date,
+)
+from app.models import Asset, AssetValue, Change, Component, LifecyclePeriod, Relationship, Source
 from app.security import utcnow
 
 
@@ -24,7 +35,7 @@ class AssetError(ValueError):
 
 
 class EditConflict(AssetError):
-    """Someone else changed the asset after this person opened it."""
+    """Someone else, or a sync, changed the asset after this person opened it."""
 
 
 @dataclass(frozen=True)
@@ -68,16 +79,17 @@ def lock(db: Session, asset_id: int) -> Asset | None:
 # ---- values ----
 
 
+def _order(value: AssetValue) -> tuple[int, int, int]:
+    """A person's own value first, then the sources from the best rank down."""
+    if value.source is None:
+        return (0, 0, 0)
+    return (1, value.source.rank, value.source.id)
+
+
 def resolve(values: Iterable[AssetValue]) -> dict[str, str]:
     """The value to show per field: a person's own, else the best-ranked source's."""
-
-    def order(value: AssetValue) -> tuple[int, int, int]:
-        if value.source is None:
-            return (0, 0, 0)
-        return (1, value.source.rank, value.source.id)
-
     shown: dict[str, str] = {}
-    for value in sorted(values, key=order):
+    for value in sorted(values, key=_order):
         shown.setdefault(value.field, value.value)
     return shown
 
@@ -142,7 +154,7 @@ def edit(
     """
     if revision != str(asset.revision):
         raise EditConflict(
-            "Someone else changed this while you had it open. Their version is shown now; "
+            "This was changed while you had it open. The new version is shown now; "
             "make your change again."
         )
     before = dict(asset.shown)
@@ -156,9 +168,14 @@ def edit(
             asset.values.append(AssetValue(field=key, value=value))
         elif key in own:
             asset.values.remove(own[key])
-    after = resolve(asset.values)
-    if "name" not in after:
+    if "name" not in resolve(asset.values):
         raise AssetError("A name is needed.")
+    return _settle(db, asset, before, actor)
+
+
+def _settle(db: Session, asset: Asset, before: Mapping[str, str], actor: Actor) -> bool:
+    """Work out what is shown now, and record how it differs from ``before``."""
+    after = resolve(asset.values)
     if after == before:
         return False
     _refresh(asset)
@@ -168,6 +185,39 @@ def edit(
         if old != new:
             _record(db, asset, actor, "changed", field.label, old, new)
     return True
+
+
+def drop_own(db: Session, asset: Asset, key: str, actor: Actor) -> None:
+    """Remove a person's value where a source has one too, which then shows again."""
+    values = [value for value in asset.values if value.field == key]
+    own = next((value for value in values if value.source_id is None), None)
+    if own is None or len(values) < 2:
+        raise AssetError("There is no other value to show for that.")
+    before = dict(asset.shown)
+    asset.values.remove(own)
+    _settle(db, asset, before, actor)
+
+
+@dataclass(frozen=True)
+class Origin:
+    """Where a shown value came from, and what the best source says if a person's
+    own value hides something else."""
+
+    source: Source | None
+    differs: AssetValue | None
+
+
+def origins(asset: Asset) -> dict[str, Origin]:
+    """Per field, for an asset at least one source describes."""
+    result: dict[str, Origin] = {}
+    for value in sorted(asset.values, key=_order):
+        first = result.get(value.field)
+        if first is None:
+            result[value.field] = Origin(value.source, None)
+        elif first.source is None and first.differs is None:
+            if value.value != asset.shown[value.field]:
+                result[value.field] = Origin(None, value)
+    return result
 
 
 # ---- dates ----
@@ -271,8 +321,8 @@ def _part_values(given: Mapping[str, str]) -> dict[str, str]:
 def add_component(
     db: Session, asset: Asset, given: Mapping[str, str], actor: Actor, *, today: dt.date
 ) -> Component:
-    if asset.kind != "device":
-        raise AssetError("Only a physical device has parts.")
+    if asset.kind not in WITH_PARTS:
+        raise AssetError("Only a physical device or a virtual machine has parts.")
     if given.get("kind") not in COMPONENT_KINDS:
         raise AssetError("Choose the kind of part from the list.")
     raw_date = given.get("added_on", "")
@@ -293,8 +343,12 @@ def add_component(
 def edit_component(
     db: Session, part: Component, given: Mapping[str, str], actor: Actor, *, today: dt.date
 ) -> None:
-    """Correct what is recorded about a part. A swapped part is a removal and an addition."""
-    values = _part_values(given)
+    """Correct what is recorded about a part. A swapped part is a removal and an addition.
+    Of a part a sync found, only the dates: the next sync would undo the rest."""
+    if part.source_id is None:
+        values = _part_values(given)
+    else:
+        values = {key: getattr(part, key) for key in _PART_FIELDS}
     added = _past_date(given.get("added_on", ""), "Added", today)
     removed = None
     if part.removed_on:
@@ -321,6 +375,8 @@ def edit_component(
 def remove_component(
     db: Session, part: Component, actor: Actor, *, removed_on: str, today: dt.date
 ) -> None:
+    if part.source_id is not None:
+        raise AssetError("A sync found this part, so only a sync removes it.")
     if part.removed_on:
         raise AssetError("This part is already marked as removed.")
     removed = _past_date(removed_on, "Removed", today)
@@ -369,3 +425,193 @@ def remove_link(db: Session, link: Relationship, actor: Actor) -> None:
     _record(db, link.from_asset, actor, "link removed", forward, old=link.to_asset.name)
     _record(db, link.to_asset, actor, "link removed", backward, old=link.from_asset.name)
     db.delete(link)
+
+
+# ---- what a sync reports (called by app/sync.py) ----
+
+
+def reported(kind: str, given: Mapping[str, str]) -> dict[str, str]:
+    """A source's values in the form they are stored in. What does not fit a field is
+    left out: nobody is there to correct it, and it must not stop the sync."""
+    result: dict[str, str] = {}
+    for field in KINDS[kind].fields:
+        raw = given.get(field.key, "")
+        if field.type in ("addresses", "macs"):
+            good: list[str] = []
+            for piece in raw.split(","):
+                try:
+                    one = clean(field, piece)
+                except FieldError:
+                    continue
+                if one and one not in good and len(", ".join([*good, one])) <= MAX_TEXT:
+                    good.append(one)
+            value = ", ".join(good)
+        else:
+            try:
+                value = clean(field, raw.strip()[: MAX_LONG if field.type == "long" else MAX_TEXT])
+            except FieldError:
+                continue
+        if value:
+            result[field.key] = value
+    return result
+
+
+def sync_create(
+    db: Session,
+    kind: str,
+    source: Source,
+    values: Mapping[str, str],
+    actor: Actor,
+    *,
+    installed: dt.date | None,
+    today: dt.date,
+) -> Asset:
+    """An asset a sync found. Without a date from the source, the day it was first seen
+    is taken and marked as assumed."""
+    asset = Asset(kind=kind, name=values["name"], shown={}, search_text="")
+    asset.values = [AssetValue(field=k, value=v, source=source) for k, v in values.items()]
+    known = installed is not None and installed <= today
+    asset.periods = [
+        LifecyclePeriod(installed_on=installed if known else today, installed_assumed=not known)
+    ]
+    asset.components = []
+    _refresh(asset)
+    db.add(asset)
+    db.flush()
+    _record(db, asset, actor, "created", new=asset.name)
+    return asset
+
+
+def sync_values(
+    db: Session,
+    asset: Asset,
+    source: Source,
+    values: Mapping[str, str],
+    actor: Actor,
+    *,
+    keep: Iterable[str] = (),
+) -> bool:
+    """Replace what this source says. Fields in ``keep`` it could not tell this time."""
+    before = dict(asset.shown)
+    mine = {value.field: value for value in asset.values if value.source_id == source.id}
+    for key, value in values.items():
+        if key in mine:
+            mine[key].value = value
+        else:
+            asset.values.append(AssetValue(field=key, value=value, source=source))
+    for key, row in mine.items():
+        # The name goes last: an asset is never left without one.
+        if key not in values and key not in keep and key != "name":
+            asset.values.remove(row)
+    return _settle(db, asset, before, actor)
+
+
+def _part_about(part: Component | Part) -> str:
+    return ", ".join(value for value in (part.model, part.serial_number, part.details) if value)
+
+
+def sync_parts(
+    db: Session,
+    asset: Asset,
+    source: Source,
+    parts: Iterable[Part],
+    actor: Actor,
+    *,
+    today: dt.date,
+    keep: Iterable[str] = (),
+    first: bool = False,
+) -> bool:
+    """Bring the parts this source reports up to date. Kinds in ``keep`` it could not list
+    this time. For an asset's ``first`` sync its parts are not each written to the history."""
+    given = {part.key: part for part in parts}
+    here = {
+        row.external_id: row
+        for row in asset.components
+        if row.source_id == source.id and row.removed_on is None
+    }
+    gone = [row for key, row in here.items() if key not in given and row.kind not in keep]
+    changed = False
+    for key, part in given.items():
+        row = here.get(key)
+        if row is None:
+            # The same thing under a new ID, as after a VM is put back to a snapshot.
+            row = next(
+                (
+                    old
+                    for old in gone
+                    if (old.kind, old.name, _part_about(old))
+                    == (part.kind, part.name, _part_about(part))
+                ),
+                None,
+            )
+            if row is not None:
+                gone.remove(row)
+                row.external_id = key
+        if row is None:
+            row = Component(
+                source_id=source.id,
+                external_id=key,
+                kind=part.kind,
+                name=part.name,
+                model=part.model,
+                serial_number=part.serial_number,
+                details=part.details,
+                added_on=today,
+                added_assumed=True,
+            )
+            asset.components.append(row)
+            if not first:
+                _record(db, asset, actor, "part added", component_words(row), new=_part_about(row))
+            changed = True
+            continue
+        words = component_words(row)
+        for field, label in _PART_FIELDS.items():
+            old, new = getattr(row, field), getattr(part, field)
+            if old != new:
+                _record(db, asset, actor, "changed", f"{words}: {label.lower()}", old, new)
+                setattr(row, field, new)
+                changed = True
+    for row in gone:
+        row.removed_on = max(today, row.added_on)
+        day = row.removed_on.isoformat()
+        _record(db, asset, actor, "part removed", component_words(row), new=day)
+        changed = True
+    return changed
+
+
+def sync_link(
+    db: Session, asset: Asset, other: Asset, kind: str, source: Source, actor: Actor, *, first: bool
+) -> None:
+    db.add(Relationship(from_id=asset.id, to_id=other.id, kind=kind, source_id=source.id))
+    if not first:
+        forward, backward = LINK_KINDS[kind]
+        _record(db, asset, actor, "link added", forward, new=other.name)
+        _record(db, other, actor, "link added", backward, new=asset.name)
+
+
+def sync_unlink(db: Session, link: Relationship, asset: Asset, other: Asset, actor: Actor) -> None:
+    forward, backward = LINK_KINDS[link.kind]
+    _record(db, asset, actor, "link removed", forward, old=other.name)
+    _record(db, other, actor, "link removed", backward, old=asset.name)
+    db.delete(link)
+
+
+def sync_retire(
+    db: Session, asset: Asset, actor: Actor, *, removed: dt.date, today: dt.date
+) -> None:
+    """Retire something a source no longer has, on the day that became known. A person
+    confirming it is the actor then."""
+    period = asset.periods[-1]
+    period.removed_on = max(min(removed, today), period.installed_on)
+    asset.status = "retired"
+    asset.revision += 1
+    _record(db, asset, actor, "retired", new=period.removed_on.isoformat())
+
+
+def sync_restore(db: Session, asset: Asset, actor: Actor, *, today: dt.date) -> None:
+    """Something that was gone is back: a new period, from the day it was seen again."""
+    back = max(today, asset.periods[-1].removed_on or today)
+    asset.periods.append(LifecyclePeriod(installed_on=back, installed_assumed=True))
+    asset.status = "active"
+    asset.revision += 1
+    _record(db, asset, actor, "restored", new=back.isoformat())

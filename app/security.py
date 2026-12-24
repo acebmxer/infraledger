@@ -32,6 +32,15 @@ def utcnow() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
 
+def day_of(moment: dt.datetime, settings: Settings) -> dt.date:
+    """The date it was then, in the zone dates are shown in."""
+    return moment.astimezone(settings.timezone).date()
+
+
+def today(settings: Settings) -> dt.date:
+    return day_of(utcnow(), settings)
+
+
 def hash_password(plain: str) -> str:
     return _hasher.hash(plain)
 

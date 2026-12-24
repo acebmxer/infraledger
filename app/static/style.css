@@ -221,6 +221,10 @@ pre { margin: 0 0 14px; padding: 8px 10px; overflow-x: auto; }
 .facts dt { color: var(--text-3); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .keep-lines { white-space: pre-wrap; }
+.facts-wide { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }
+.differs { display: block; color: var(--warn); }
+.flat { margin: 0; }
+.below { margin: 14px 0 0; }
 .period { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line-soft); }
 summary { color: var(--accent); cursor: pointer; }
 .period summary { margin-top: 6px; }
@@ -255,6 +259,7 @@ textarea { height: auto; padding: 6px 8px; resize: vertical; }
 input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .table input, .table select { height: 26px; }
 .table input[type="password"] { width: 9rem; }
+.table .tick { width: 15px; height: 15px; margin: 0; vertical-align: middle; }
 
 .btn {
   display: inline-flex;
@@ -276,6 +281,7 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .btn-primary:hover { filter: brightness(1.08); border-color: var(--accent); }
 .btn-quiet { height: 26px; padding: 0 10px; font-size: 12px; font-weight: 500; background: transparent; color: var(--text-2); }
 .btn-danger { color: var(--crit); }
+.btn:disabled { opacity: 0.6; cursor: default; }
 .button-row { display: flex; gap: 8px; }
 
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -309,6 +315,7 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .table tbody tr:hover td { background: var(--row-hover); }
 .table th:first-child, .table td:first-child { padding-left: 16px; }
 .table .long { overflow-wrap: anywhere; }
+.table .details { min-width: 11.5em; }
 .nowrap { white-space: nowrap; }
 .end { text-align: right; }
 .gone td { color: var(--text-3); }

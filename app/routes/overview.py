@@ -7,9 +7,10 @@ from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import joinedload
 
+from app import sources
 from app.dependencies import Db, Viewer, page
 from app.fields import KINDS
-from app.models import Asset, Change
+from app.models import Asset, Change, Source
 
 router = APIRouter()
 
@@ -28,4 +29,17 @@ def overview(request: Request, db: Db, caller: Viewer) -> Response:
     recent = db.scalars(
         select(Change).options(joinedload(Change.asset)).order_by(Change.id.desc()).limit(_RECENT)
     ).all()
-    return page(request, "overview.html", caller, counts=counts, kinds=KINDS, changes=recent)
+    alerts = [
+        (source, level, words)
+        for source in db.scalars(select(Source).order_by(func.lower(Source.name)))
+        for level, words in sources.problems(db, source)
+    ]
+    return page(
+        request,
+        "overview.html",
+        caller,
+        counts=counts,
+        kinds=KINDS,
+        changes=recent,
+        alerts=alerts,
+    )
