@@ -3,14 +3,14 @@
 {% block title %}{{ asset.name }}{% endblock %}
 {% block above %}<p class="breadcrumb"><a href="/assets?kind={{ asset.kind }}">{{ kind.plural }}</a></p>{% endblock %}
 {% block heading %}{{ asset.name }} {{ status_badge(asset) }}{% endblock %}
-{% block buttons %}{% if caller.may("editor") %}<a class="btn btn-primary" href="/assets/{{ asset.id }}/edit">Edit</a>{% endif %}{% endblock %}
+{% block buttons %}<div class="button-row"><a class="btn" href="/export?what=asset:{{ asset.id }}">Export</a>{% if caller.may("editor") %}<a class="btn btn-primary" href="/assets/{{ asset.id }}/edit">Edit</a>{% endif %}</div>{% endblock %}
 {% block content %}
 {% for pair in maybe %}
 {% set other = pair.second if pair.first_id == asset.id else pair.first %}
 <p class="alert alert-warn">This may be the same thing as <a href="/assets/{{ other.id }}">{{ other.name }}</a>: {{ pair.reason|lower }}. <a href="/duplicates">{{ "Decide" if caller.may("editor") else "See both" }}</a></p>
 {% endfor %}
 {% set editor = caller.may("editor") %}
-{% set made, gone = ("Created", "Deleted") if kind.directory else ("Installed", "Removed") %}
+{% set made, gone = kind.dates %}
 {% macro cell_with_owner(cell) %}{{ cell }}{% if cell in macs %} <a href="/assets/{{ macs[cell][0] }}">{{ macs[cell][1] }}</a>{% endif %}{% endmacro %}
 {% macro link_row(link, words, other) %}
       <tr>
@@ -130,7 +130,7 @@
 
 {% macro listed_table(kind, rows, removed) %}
   <table class="table">
-    <thead><tr>{% for words in {"setting": ("Area", "Setting", "Value"), "record": ("Name", "Type", "Value"), "trust": ("Domain", "Type", "Direction")}[kind] %}<th>{{ words }}</th>{% endfor %}<th>First seen</th>{% if removed %}<th>Gone since</th>{% endif %}</tr></thead>
+    <thead><tr>{% set _, name, model, details = listed_heads[kind] %}{% for words in ((model, name, details) if kind == "setting" else (name, model, details)) %}<th>{{ words }}</th>{% endfor %}<th>First seen</th>{% if removed %}<th>Gone since</th>{% endif %}</tr></thead>
     <tbody>
       {% for part in rows %}
       <tr{% if removed %} class="gone"{% endif %}>
@@ -144,7 +144,7 @@
 {% for kind, rows in listed %}
 {% set now, before = rows|selectattr("removed_on", "none")|list, rows|rejectattr("removed_on", "none")|list %}
 <section class="card card-flush">
-  <h2 class="card-title">{{ {"setting": "Settings", "record": "DNS records", "trust": "Trusts"}[kind] }} ({{ now|length }})</h2>
+  <h2 class="card-title">{{ listed_heads[kind][0] }} ({{ now|length }})</h2>
   {% if now %}{{ listed_table(kind, now, false) }}{% endif %}
   {% if before %}
   <details class="empty">

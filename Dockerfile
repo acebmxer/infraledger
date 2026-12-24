@@ -27,7 +27,13 @@ FROM python:3.15-slim
 
 # Debian's security point-release fixes for the base OS packages, on every
 # build rather than whenever Docker Hub refreshes the slim tag.
-RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+# Then what WeasyPrint lays out the text of a PDF with, and fonts for it: Open Sans
+# for most of it, the other two for the writing systems it lacks.
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
+        libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
+        fonts-open-sans fonts-dejavu-core fonts-droid-fallback \
+    && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

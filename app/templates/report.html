@@ -1,0 +1,107 @@
+{#- The PDF export. WeasyPrint lays it out; it is never sent to a browser. -#}
+{% macro grid(table, heading="h4") %}
+{% if table.title %}<{{ heading }}>{{ table.title }}</{{ heading }}>{% endif %}
+{% set classes = wraps(table.rows) %}
+<table class="grid">
+  <thead><tr>{% for words in table.columns %}<th>{{ words }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for row in table.rows %}<tr>{% set row_classes = classes[loop.index0] %}{% for value in row %}{% set words = row_classes[loop.index0] %}<td{% if words %} class="{{ words }}"{% endif %}>{% if words == "date" %}{% for part in value.split() %}<span>{{ part }}</span> {% endfor %}{% else %}{{ value }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table>
+{% endmacro %}
+{% macro facts(rows) %}
+{% if rows %}
+<table class="facts">
+  <colgroup><col class="label"><col><col class="label"><col></colgroup>
+  {% for row in rows %}<tr>{% for label, value in row %}<th>{{ label }}</th><td{% if row|length == 1 %} colspan="3"{% endif %}>{{ value }}</td>{% endfor %}</tr>{% endfor %}
+</table>
+{% endif %}
+{% endmacro %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} — InfraLedger</title>
+<style>
+@page {
+  size: {{ paper }};
+  margin: 16mm 14mm 18mm;
+  @bottom-left { content: string(report); font: 7.5pt "Open Sans", "DejaVu Sans", sans-serif; color: #66707a; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7.5pt "Open Sans", "DejaVu Sans", sans-serif; color: #66707a; }
+}
+body { margin: 0; font: 8.5pt/1.4 "Open Sans", "DejaVu Sans", "Droid Sans Fallback", sans-serif; color: #15191d; }
+.mark { color: #0b6bcb; font-weight: 700; font-size: 10pt; }
+h1 { margin: 1mm 0 5mm; font-size: 20pt; line-height: 1.2; string-set: report content(); overflow-wrap: anywhere; }
+h2 { margin: 9mm 0 2.5mm; padding-bottom: 1mm; border-bottom: 1pt solid #0b6bcb; font-size: 14pt; break-after: avoid; }
+h3 { margin: 6mm 0 1.5mm; font-size: 11pt; break-after: avoid; overflow-wrap: anywhere; }
+h4 { margin: 3.5mm 0 1mm; font-size: 8.5pt; color: #4d5761; break-after: avoid; overflow-wrap: anywhere; }
+/* A heading that nothing follows stays with what is above it. */
+h4.last { break-before: avoid; break-after: auto; }
+h2 .number { color: #66707a; font-size: 10pt; font-weight: 400; }
+.retired { padding: 0 1.5mm; border: .5pt solid #d3d8dd; font-size: 7.5pt; font-weight: 600; color: #66707a; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 1mm 1.5mm; text-align: left; vertical-align: top; overflow-wrap: anywhere; white-space: pre-line; }
+tr { break-inside: avoid; }
+/* No heading with a single row at the foot of a page. */
+.grid tbody tr:first-child { break-after: avoid; }
+.grid { font-size: 7.5pt; }
+.grid th { background: #eef0f2; border-bottom: .75pt solid #a9b2ba; font-weight: 600; overflow-wrap: normal; }
+.grid td { border-bottom: .5pt solid #dfe3e7; }
+.grid .whole { overflow-wrap: normal; }
+.grid .date span { white-space: nowrap; }
+.facts { table-layout: fixed; }
+.facts .label { width: 17%; }
+.facts th { padding-left: 0; font-weight: 400; color: #66707a; }
+.toc { margin: 0; padding: 0; list-style: none; }
+.toc a { display: block; padding: .7mm 0; color: #15191d; text-decoration: none; }
+.toc a::after { content: leader(".") " " target-counter(attr(href), page); color: #66707a; }
+.note { margin: 1.5mm 0 0; color: #66707a; font-size: 7.5pt; }
+</style>
+</head>
+<body>
+<div class="mark">InfraLedger</div>
+<h1>{{ title }}</h1>
+<table class="facts">
+  <colgroup><col class="label"><col><col class="label"><col></colgroup>
+  {% for label, value in about if label != "Contains" %}<tr><th>{{ label }}</th><td colspan="3">{{ value }}</td></tr>{% endfor %}
+</table>
+{% if not single %}
+<h2>Contents</h2>
+<ul class="toc">
+  {% if sources %}<li><a href="#sources">Sources</a></li>{% endif %}
+  {% for section in sections %}<li><a href="#section-{{ loop.index }}">{{ section.title }} ({{ section.number }})</a></li>{% endfor %}
+  {% for table in others %}<li><a href="#other-{{ loop.index }}">{{ table.title }} ({{ table.rows|length }})</a></li>{% endfor %}
+  {% if changes is not none %}<li><a href="#changes">Changes ({{ changes|length }})</a></li>{% endif %}
+</ul>
+{% endif %}
+{% if sources %}
+<h2 id="sources">Sources</h2>
+{{ grid({"title": "", "columns": ["Name", "Kind", "Last read completely", "Needs attention"], "rows": sources}) }}
+{% endif %}
+{% for section in sections %}
+<h2 id="section-{{ loop.index }}">{% if single %}Details{% else %}{{ section.title }} <span class="number">{{ section.number }}</span>{% endif %}</h2>
+{% if section.list %}{{ grid(section.list) }}{% endif %}
+{% for asset in section.assets if asset %}
+{% if not single %}<h3>{{ asset.name }}{% if asset.retired %} <span class="retired">Retired</span>{% endif %}</h3>{% elif asset.retired %}<p><span class="retired">Retired</span></p>{% endif %}
+{{ facts(asset.facts) }}
+{% for table in asset.tables %}{{ grid(table) }}{% endfor %}
+{% if asset.links %}
+<h4>Links</h4>
+<table class="facts"><colgroup><col class="label"><col><col class="label"><col></colgroup>{% for words, names in asset.links %}<tr><th>{{ words }}</th><td colspan="3">{{ names }}</td></tr>{% endfor %}</table>
+{% endif %}
+{% for report in asset.reports %}
+<h4{% if not (report.facts or report.tables or report.left_out) %} class="last"{% endif %}>{{ report.title }}</h4>
+{{ facts(report.facts) }}
+{% for table in report.tables %}{{ grid(table) }}{% endfor %}
+{% if report.left_out %}<p class="note">Too long for here, and in the Excel export: {{ report.left_out }}.</p>{% endif %}
+{% endfor %}
+{% endfor %}
+{% endfor %}
+{% for table in others %}
+<h2 id="other-{{ loop.index }}">{{ table.title }} <span class="number">{{ table.rows|length }}</span></h2>
+{{ grid({"title": "", "columns": table.columns, "rows": table.rows}) }}
+{% endfor %}
+{% if changes is not none %}
+<h2 id="changes">Changes <span class="number">{{ changes|length }}</span></h2>
+{% if changes %}{{ grid({"title": "", "columns": ["When", "Who", "Asset", "What"], "rows": changes}) }}{% else %}<p>None in this time.</p>{% endif %}
+{% endif %}
+</body>
+</html>

@@ -7,6 +7,12 @@ python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 ```
 
+PDF exports need the Pango libraries. On Debian or Ubuntu:
+
+```bash
+sudo apt-get install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+```
+
 The tests need a PostgreSQL server. They make a database of their own on it and
 drop it afterwards:
 

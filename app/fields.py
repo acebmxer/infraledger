@@ -54,6 +54,11 @@ class Kind:
     def directory(self) -> bool:
         return bool(self.columns)
 
+    @property
+    def dates(self) -> tuple[str, str]:
+        """What the first and the last day of its time in service are called."""
+        return ("Created", "Deleted") if self.directory else ("Installed", "Removed")
+
 
 KINDS: dict[str, Kind] = {
     "device": Kind(
@@ -313,6 +318,12 @@ COMPONENT_KINDS = {
 
 # Parts that only a sync reports. What is in them has other names than for hardware.
 LISTED_PARTS = {"setting": "Setting", "record": "DNS record", "trust": "Trust"}
+# What a list of them is called, and its columns for a part's name, model and details.
+LISTED_HEADS = {
+    "setting": ("Settings", "Setting", "Area", "Value"),
+    "record": ("DNS records", "Name", "Type", "Value"),
+    "trust": ("Trusts", "Domain", "Type", "Direction"),
+}
 
 # The kinds of asset that a person can add parts to.
 WITH_PARTS = ("device", "vm")

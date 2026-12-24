@@ -10,8 +10,9 @@ from __future__ import annotations
 import datetime as dt
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import ColumnElement, delete, or_, select, text, tuple_, update
+from sqlalchemy import ColumnElement, Select, delete, func, or_, select, text, tuple_, update
 from sqlalchemy.orm import Session
 
 from app.collectors.base import Part
@@ -116,6 +117,71 @@ def without_people() -> ColumnElement[bool]:
     """For a query of the history: only what anyone who is signed in may see."""
     private = select(Asset.id).where(Asset.kind.in_(PRIVATE_KINDS))
     return Change.asset_id.not_in(private) & Change.subject.not_in(PRIVATE_SUBJECTS)
+
+
+def accounts_of(db: Session, asset_ids: Iterable[int] | Select) -> dict[int, dict[str, str]]:
+    """What a directory says about the account of each machine among these assets."""
+    rows = db.scalars(
+        select(SourceRecord)
+        .join(Asset, Asset.id == SourceRecord.asset_id)
+        .where(
+            SourceRecord.asset_id.in_(asset_ids),
+            Asset.kind != MACHINE_ACCOUNT,
+            SourceRecord.gone_at.is_(None),
+            SourceRecord.raw["kind"].astext == MACHINE_ACCOUNT,
+        )
+    )
+    return {row.asset_id: dict(row.raw["facts"]) for row in rows}
+
+
+# What a list can show.
+STATUSES = {"active": "In service", "retired": "Retired", "all": "All"}
+
+
+def contains(words: str) -> ColumnElement[bool]:
+    """For a query of assets: those with ``words`` anywhere, its own % and _ taken
+    literally."""
+    for special in ("\\", "%", "_"):
+        words = words.replace(special, "\\" + special)
+    pattern = f"%{words.replace(chr(0), '').strip().lower()}%"
+    return Asset.search_text.like(pattern, escape="\\")
+
+
+def listed(kind: str = "", status: str = "all", q: str = "", *, people: bool) -> Select:
+    """The assets of a list, by name. ``people``: with what only editors and admins see."""
+    query = select(Asset).order_by(func.lower(Asset.name), Asset.id)
+    query = query.where(Asset.status != "joined")
+    if not people:
+        query = query.where(Asset.kind.not_in(PRIVATE_KINDS))
+    if kind:
+        query = query.where(of_kind(kind))
+    if status != "all":
+        query = query.where(Asset.status == status)
+    if q.strip():
+        query = query.where(contains(q))
+    return query
+
+
+def history(
+    since: str = "", until: str = "", who: str = "", *, people: bool, zone: ZoneInfo
+) -> Select:
+    """The history, newest first, or FieldError. Both days count in full."""
+
+    def midnight(day: dt.date) -> dt.datetime:
+        return dt.datetime.combine(day, dt.time(), zone)
+
+    query = select(Change).order_by(Change.id.desc())
+    if not people:
+        query = query.where(without_people())
+    if since.strip():
+        query = query.where(Change.at >= midnight(parse_date(since, "From")))
+    if until.strip():
+        last = parse_date(until, "To")
+        if last < dt.date.max:
+            query = query.where(Change.at < midnight(last + dt.timedelta(days=1)))
+    if who:
+        query = query.where(Change.actor == who)
+    return query
 
 
 def lock(db: Session, asset_id: int) -> Asset | None:
@@ -443,6 +509,13 @@ def links_of(db: Session, asset: Asset) -> list[tuple[Relationship, str, Asset]]
             or_(Relationship.from_id == asset.id, Relationship.to_id == asset.id)
         )
     )
+    return sorted_links(asset, rows)
+
+
+def sorted_links(
+    asset: Asset, rows: Iterable[Relationship]
+) -> list[tuple[Relationship, str, Asset]]:
+    """As links_of, for links of the asset that are loaded already."""
     found = []
     seen = set()
     # Once each, though two switches both report the cable between them. One that a

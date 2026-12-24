@@ -12,6 +12,9 @@ what changes in it.
 
 ### Added
 
+- **Exports to Excel and PDF.** Everything, one kind, what a source reports, a filtered
+  list, one asset or the changes between two dates, for everyone who can sign in. The file
+  says when each source was last read. See [the guide](docs/exports.md).
 - **Active Directory.** The user accounts, groups, computers, organisational
   units, sites, group policies with their settings, DNS records, password rules
   and trusts of a domain are read with an ordinary user, always encrypted. Deleted
@@ -60,7 +63,7 @@ what changes in it.
   password.
 - **Users and roles.** Viewers look, editors add, edit and retire, admins also
   manage users and stored logins. Sign-ins are limited per address, and an
-  activity log lists sign-ins and every change to users and stored logins.
+  activity log lists sign-ins, exports and every change to users and stored logins.
 - **Assets by hand.** Physical devices, virtual machines, networks, storage and
   racks, with search, the parts of a device, and links such as "runs on"
   between them.

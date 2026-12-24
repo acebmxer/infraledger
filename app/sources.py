@@ -6,7 +6,7 @@ import datetime as dt
 import ipaddress
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import ModuleType
 from urllib.parse import urlsplit
@@ -456,3 +456,27 @@ def problems(db: Session, source: Source) -> list[tuple[str, str]]:
         words = f"expired on {day}" if expires <= now else f"expires on {day}"
         found.append(("warn", f"Its token {words}. Make a new one and put it in the stored login."))
     return found
+
+
+def found_devices(db: Session, records: Sequence[SourceRecord]) -> dict[str, list]:
+    """What a network discovery found: ``new``, and ``known`` with the asset or the source
+    that already has the address."""
+    owners: dict[str, tuple[str, str]] = {}
+    for source in db.scalars(select(Source).order_by(Source.id)):
+        if host := source.settings.get("host"):
+            owners[host] = (f"/sources/{source.id}", source.name)
+    rows = db.execute(
+        select(Asset.id, Asset.name, Asset.shown["ip_address"].astext).where(
+            Asset.status == "active", Asset.shown.has_key("ip_address")
+        )
+    )
+    for asset_id, name, addresses in rows:
+        for one in addresses.split(", "):
+            owners[one] = (f"/assets/{asset_id}", name)
+    result: dict[str, list] = {"new": [], "known": []}
+    for record in sorted(records, key=lambda row: ipaddress.ip_address(row.external_id)):
+        facts = dict(record.raw["facts"])
+        name = facts.get("Name", "")
+        owner = owners.get(record.external_id) or owners.get(name.lower())
+        result["known" if owner else "new"].append((record, name, facts.get("Ports", ""), owner))
+    return result

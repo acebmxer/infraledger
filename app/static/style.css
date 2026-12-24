@@ -243,6 +243,10 @@ details .line { margin-top: 8px; }
 .stack > .button-row { margin-top: 16px; }
 .stack label, .field label, .filters label, .line label { font-size: 12px; font-weight: 600; color: var(--text-2); }
 .form-narrow { max-width: 480px; }
+.stack > select.form-narrow, .stack > input.form-narrow { width: 100%; }
+.stack .check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 400; color: var(--text); }
+.tick { width: 15px; height: 15px; margin: 0; flex: none; }
+.beside { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
 .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 20px; margin-bottom: 18px; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field-wide { grid-column: 1 / -1; }
@@ -264,7 +268,7 @@ textarea { height: auto; padding: 6px 8px; resize: vertical; }
 input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .table input, .table select { height: 26px; }
 .table input[type="password"] { width: 9rem; }
-.table .tick { width: 15px; height: 15px; margin: 0; vertical-align: middle; }
+.table .tick { height: 15px; vertical-align: middle; }
 
 .btn {
   display: inline-flex;

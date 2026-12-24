@@ -19,6 +19,8 @@ VIEWER = {
     ("GET", "/assets/{asset_id}/history"),
     ("GET", "/changes"),
     ("GET", "/duplicates"),
+    ("GET", "/export"),
+    ("POST", "/export"),
     ("GET", "/sources"),
     ("GET", "/sources/{source_id}"),
     ("GET", "/account"),

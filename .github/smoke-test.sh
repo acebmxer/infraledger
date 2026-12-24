@@ -34,6 +34,10 @@ password=smoke-test-password
   || fail "the asset could not be added"
 [ "$(post /logins/new "csrf=$(token)" kind=token name=smoke token=smoke-test-secret)" = 303 ] \
   || fail "the login could not be stored"
+for format in excel pdf; do
+  [ "$(post /export "csrf=$(token)" what=all format=$format)" = 200 ] \
+    || fail "the $format export could not be made"
+done
 docker compose exec -T db pg_dump -U infraledger infraledger > /tmp/smoke-dump.sql
 grep -q smoke-test-device /tmp/smoke-dump.sql || fail "the asset is not in the database"
 ! grep -q smoke-test-secret /tmp/smoke-dump.sql || fail "a stored login is readable in the database"

@@ -95,7 +95,8 @@ class LoginAttempt(Base):
 
 
 class AuditEvent(Base):
-    """Sign-ins and changes to users and stored logins. Asset edits are in ``changes``."""
+    """Sign-ins, exports, and changes to users, stored logins and sources. Asset edits are in
+    ``changes``."""
 
     __tablename__ = "audit_events"
 

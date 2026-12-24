@@ -1,7 +1,12 @@
 {% extends "base.html" %}
 {% from "_parts.html" import pager, status_badge, kind_badge %}
 {% block title %}{{ kinds[chosen.kind].plural if chosen.kind else "All assets" }}{% endblock %}
-{% block buttons %}{% if caller.may("editor") and not (chosen.kind and kinds[chosen.kind].directory) %}<a class="btn btn-primary" href="/assets/new{% if chosen.kind %}?kind={{ chosen.kind }}{% endif %}">Add {{ "a " ~ kinds[chosen.kind].label|lower if chosen.kind and chosen.kind != "storage" else ("storage" if chosen.kind else "an asset") }}</a>{% endif %}{% endblock %}
+{% block buttons %}
+<div class="button-row">
+  {% if found.rows %}<a class="btn" href="/export?{{ {"what": "kind:" ~ chosen.kind if chosen.kind else "all", "status": chosen.status, "q": chosen.q}|urlencode }}">Export</a>{% endif %}
+  {% if caller.may("editor") and not (chosen.kind and kinds[chosen.kind].directory) %}<a class="btn btn-primary" href="/assets/new{% if chosen.kind %}?kind={{ chosen.kind }}{% endif %}">Add {{ "a " ~ kinds[chosen.kind].label|lower if chosen.kind and chosen.kind != "storage" else ("storage" if chosen.kind else "an asset") }}</a>{% endif %}
+</div>
+{% endblock %}
 {% block content %}
 <form method="get" action="/assets" class="filters">
   <input type="hidden" name="kind" value="{{ chosen.kind }}">

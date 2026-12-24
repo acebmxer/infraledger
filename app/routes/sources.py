@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import ipaddress
-from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -98,7 +96,7 @@ def _show(
         why_waiting=sync.why_waiting,
         jobs=[row for row in others if row.raw.get("kind") == "backup_job"],
         described=_described(db, source) if KINDS[source.kind].single else [],
-        found=_found(db, others) if source.kind == "discovery" else None,
+        found=sources.found_devices(db, others) if source.kind == "discovery" else None,
         asset_kinds=ASSET_KINDS,
         may_delete=not sources.has_records(db, source),
         status=status,
@@ -116,30 +114,6 @@ def _described(db: Session, source: Source) -> list[Asset]:
             .order_by(SourceRecord.last_seen_at.desc())
         )
     )
-
-
-def _found(db: Session, records: Sequence[SourceRecord]) -> dict[str, list]:
-    """What a network discovery found: ``new``, and ``known`` with the asset or the source
-    that already has the address."""
-    owners: dict[str, tuple[str, str]] = {}
-    for source in db.scalars(select(Source).order_by(Source.id)):
-        if host := source.settings.get("host"):
-            owners[host] = (f"/sources/{source.id}", source.name)
-    rows = db.execute(
-        select(Asset.id, Asset.name, Asset.shown["ip_address"].astext).where(
-            Asset.status == "active", Asset.shown.has_key("ip_address")
-        )
-    )
-    for asset_id, name, addresses in rows:
-        for one in addresses.split(", "):
-            owners[one] = (f"/assets/{asset_id}", name)
-    result: dict[str, list] = {"new": [], "known": []}
-    for record in sorted(records, key=lambda row: ipaddress.ip_address(row.external_id)):
-        facts = dict(record.raw["facts"])
-        name = facts.get("Name", "")
-        owner = owners.get(record.external_id) or owners.get(name.lower())
-        result["known" if owner else "new"].append((record, name, facts.get("Ports", ""), owner))
-    return result
 
 
 # ---- setting up ----

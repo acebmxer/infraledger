@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app import __version__
 from app.config import Settings
+from app.fields import KINDS, PRIVATE_KINDS, Kind
 from app.models import Change, Source, User
 from app.security import SESSION_COOKIE, csrf_token, session_user, today
 from app.users import role_allows
@@ -94,6 +95,16 @@ class Caller:
 
     def may(self, role: str) -> bool:
         return role_allows(self.user.role, role)
+
+    @property
+    def kinds(self) -> dict[str, Kind]:
+        """The kinds of asset that this person can look at."""
+        return {
+            key: kind
+            for key, kind in KINDS.items()
+            if (self.directory or not kind.directory)
+            and (self.may("editor") or key not in PRIVATE_KINDS)
+        }
 
 
 def optional_caller(request: Request, db: Db) -> Caller | None:

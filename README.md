@@ -9,8 +9,8 @@ changes in it, for home labs and small or medium businesses.
 
 **Status:** in development, not released. What works today: installing it,
 users and roles, records kept by hand, reading Xen Orchestra, Active Directory,
-Linux and FreeBSD machines and SNMP devices by itself, and the history of all of
-it.
+Linux and FreeBSD machines and SNMP devices by itself, the history of all of it,
+and exports to Excel and PDF.
 
 ![The overview in the dark theme: how many devices, virtual machines, networks and Active Directory objects are recorded, above the latest changes](docs/images/overview-dark.png)
 
@@ -32,6 +32,7 @@ it.
   hand, with a device's parts and the links between things.
 - See who changed what and when, for one asset or for everything in a range of
   dates.
+- Export everything, or a part of it, to Excel or PDF. See [exports](docs/exports.md).
 - Retire something with a removal date, and put it back later. Nothing recorded
   is deleted, except what is kept about people when an admin sets a time for it.
 - Three roles: viewer, editor and admin.
@@ -50,6 +51,8 @@ real.
 | A group policy with its settings and history | A switch read over SNMP, with its ports |
 | ![A network discovery's page, listing devices that answered and are not recorded](docs/images/discovery-light.png) | ![The Duplicates page, comparing a virtual machine with a computer account](docs/images/duplicates-dark.png) |
 | Devices that network discovery found, ready to be added | Two records that look like the same thing, for someone to decide |
+| ![The Export page, with choices for what goes in and buttons for an Excel file and a PDF](docs/images/export-light.png) | ![Two pages of an exported PDF: its front page with the contents, and a server with its parts](docs/images/export-pdf-light.png) |
+| Choosing what goes in an export | Two pages of the PDF it makes |
 
 ## Try it
 
@@ -97,7 +100,6 @@ database keeps the one it was first started with, so keep that volume too.
   dates and the details the devices report over SNMP, SSH and their APIs.
 - Keep the history of every change. Things that disappear are marked as
   retired with a date, not deleted.
-- Export all of it, or a part, to Excel and PDF.
 - Show a rack view and a map of the network.
 
 ## What it will not do
@@ -114,7 +116,7 @@ database keeps the one it was first started with, so keep that volume too.
 4. Xen Orchestra. *(done)*
 5. SNMP, SSH and network discovery. *(done)*
 6. Active Directory. *(done)*
-7. Excel and PDF exports.
+7. Excel and PDF exports. *(done)*
 8. Rack view and network map.
 9. Vendor APIs.
 10. First public release.

@@ -50,6 +50,10 @@ make one.
   another name is not recognised.
 - User accounts from Active Directory are shown to editors and admins only. A
   policy that names an account shows that name to viewers too.
+- Everyone who can sign in can [export](docs/exports.md) what they can see to a file,
+  and the activity log says who did. Stored logins are never in it. Text from other
+  systems is written so that Excel does not run it as a formula, and making a PDF
+  fetches nothing. A file that was saved is out of InfraLedger's hands.
 
 **Where it belongs.** On a trusted management network, not exposed to the
 internet.

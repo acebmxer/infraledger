@@ -33,6 +33,7 @@ from app.fields import (
     HAND_LINKS,
     KINDS,
     LINK_KINDS,
+    LISTED_HEADS,
     LISTED_PARTS,
     MACHINE_ACCOUNT,
     MACHINE_KINDS,
@@ -54,19 +55,11 @@ from app.paging import PageNumber, take_page
 
 router = APIRouter(prefix="/assets")
 
-STATUSES = {"active": "In service", "retired": "Retired", "all": "All"}
 Short = Annotated[str, Query(max_length=200)]
 _BY_HAND = {key: kind for key, kind in KINDS.items() if not kind.directory}
 _LINK_RESULTS = 25
 _HISTORY_ON_PAGE = 100
 _MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
-
-
-def _contains(text: str) -> str:
-    """A LIKE pattern for ``text`` anywhere, with its own % and _ taken literally."""
-    for special in ("\\", "%", "_"):
-        text = text.replace(special, "\\" + special)
-    return f"%{text.replace(chr(0), '').strip().lower()}%"
 
 
 def _there(db: Session, asset: Asset | None) -> Asset:
@@ -121,19 +114,10 @@ def asset_list(
     number: PageNumber = 1,
 ) -> Response:
     kind = kind if kind in KINDS else ""
-    status = status if status in STATUSES else "active"
+    status = status if status in ledger.STATUSES else "active"
     if kind in PRIVATE_KINDS and not caller.may("editor"):
         raise Forbidden(caller.user, "editor")
-    query = select(Asset).order_by(func.lower(Asset.name), Asset.id)
-    query = query.where(Asset.status != "joined")
-    if not caller.may("editor"):
-        query = query.where(Asset.kind.not_in(PRIVATE_KINDS))
-    if kind:
-        query = query.where(ledger.of_kind(kind))
-    if status != "all":
-        query = query.where(Asset.status == status)
-    if q.strip():
-        query = query.where(Asset.search_text.like(_contains(q), escape="\\"))
+    query = ledger.listed(kind, status, q, people=caller.may("editor"))
     found = take_page(db, query, number)
     columns = KINDS[kind].columns if kind else ()
     return page(
@@ -142,24 +126,13 @@ def asset_list(
         caller,
         found=found,
         columns=[field for field in KINDS[kind].fields if field.key in columns] if kind else [],
-        accounts=_accounts(db, found.rows) if kind == MACHINE_ACCOUNT else {},
+        accounts=ledger.accounts_of(db, [asset.id for asset in found.rows])
+        if kind == MACHINE_ACCOUNT
+        else {},
         kinds=KINDS,
-        statuses=STATUSES,
+        statuses=ledger.STATUSES,
         chosen={"kind": kind, "status": status, "q": q},
     )
-
-
-def _accounts(db: Session, assets: Sequence[Asset]) -> dict[int, dict[str, str]]:
-    """What a directory says about the account of each machine in the list."""
-    machines = [asset.id for asset in assets if asset.kind != MACHINE_ACCOUNT]
-    rows = db.scalars(
-        select(SourceRecord).where(
-            SourceRecord.asset_id.in_(machines),
-            SourceRecord.gone_at.is_(None),
-            SourceRecord.raw["kind"].astext == MACHINE_ACCOUNT,
-        )
-    )
-    return {row.asset_id: dict(row.raw["facts"]) for row in rows}
 
 
 def _show(
@@ -220,6 +193,7 @@ def _show(
             for kind in LISTED_PARTS
             if any(part.kind == kind for part in parts)
         ],
+        listed_heads=LISTED_HEADS,
         may_join=asset.kind == MACHINE_ACCOUNT or not KINDS[asset.kind].directory,
         accounts_only={record.id for record in records if _account_only(asset, record)},
         part_kinds=COMPONENT_KINDS,
@@ -631,7 +605,7 @@ def new_link(
         .limit(_LINK_RESULTS)
     )
     if q.strip():
-        query = query.where(Asset.search_text.like(_contains(q), escape="\\"))
+        query = query.where(ledger.contains(q))
     return page(
         request,
         "link_new.html",
@@ -710,7 +684,7 @@ def choose_same(
         .limit(_LINK_RESULTS)
     )
     if q.strip():
-        query = query.where(Asset.search_text.like(_contains(q), escape="\\"))
+        query = query.where(ledger.contains(q))
     return page(
         request,
         "asset_join.html",

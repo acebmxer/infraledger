@@ -10,7 +10,7 @@ from sqlalchemy.orm import joinedload
 from app import assets as ledger
 from app import matching, sources
 from app.dependencies import Db, Viewer, page
-from app.fields import KINDS, MACHINE_ACCOUNT, PRIVATE_KINDS
+from app.fields import MACHINE_ACCOUNT
 from app.models import Asset, Change, Source
 
 router = APIRouter()
@@ -20,12 +20,7 @@ _RECENT = 15
 
 @router.get("/")
 def overview(request: Request, db: Db, caller: Viewer) -> Response:
-    kinds = {
-        key: kind
-        for key, kind in KINDS.items()
-        if (caller.directory or not kind.directory)
-        and (caller.may("editor") or key not in PRIVATE_KINDS)
-    }
+    kinds = caller.kinds
     counts = {key: {"active": 0, "retired": 0} for key in kinds}
     rows = db.execute(
         select(Asset.kind, Asset.status, func.count()).group_by(Asset.kind, Asset.status)

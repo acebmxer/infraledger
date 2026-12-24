@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime as dt
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
@@ -12,7 +11,7 @@ from sqlalchemy.orm import joinedload
 
 from app import assets as ledger
 from app.dependencies import AppSettings, Db, Viewer, page
-from app.fields import FieldError, parse_date
+from app.fields import FieldError
 from app.models import Change
 from app.paging import PageNumber, take_page
 
@@ -32,25 +31,14 @@ def changes(
     who: Short = "",
     number: PageNumber = 1,
 ) -> Response:
-    query = select(Change).options(joinedload(Change.asset)).order_by(Change.id.desc())
-    if not caller.may("editor"):
-        query = query.where(ledger.without_people())
+    seen = {"people": caller.may("editor"), "zone": settings.timezone}
     error = None
-
-    def midnight(day: dt.date) -> dt.datetime:
-        return dt.datetime.combine(day, dt.time(), settings.timezone)
-
     try:
-        if since.strip():
-            query = query.where(Change.at >= midnight(parse_date(since, "From")))
-        if until.strip():
-            after = parse_date(until, "To") + dt.timedelta(days=1)
-            query = query.where(Change.at < midnight(after))
-    except (FieldError, OverflowError) as exc:
+        query = ledger.history(since, until, who, **seen)
+    except FieldError as exc:
         error = str(exc)
-    if who:
-        query = query.where(Change.actor == who)
-    found = take_page(db, query, number)
+        query = ledger.history(who=who, **seen)
+    found = take_page(db, query.options(joinedload(Change.asset)), number)
     people = db.scalars(select(Change.actor).distinct().order_by(Change.actor)).all()
     chosen = {"since": since, "until": until, "who": who}
     return page(

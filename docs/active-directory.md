@@ -104,8 +104,8 @@ last used. Not read are phone numbers, addresses, pictures, and passwords in any
 
 **Forget people after, in days**, on the source's form, deletes for good what is older
 than that: the history of user accounts, who was a member of which group, and accounts
-that were deleted before then. Left empty, all of it is kept. Backups you made keep what
-is in them.
+that were deleted before then. Left empty, all of it is kept. Backups and
+[exports](exports.md) you made keep what is in them.
 
 ## Computers
 

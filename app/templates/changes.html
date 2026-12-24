@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_parts.html" import changes_table, pager %}
 {% block title %}Changes{% endblock %}
+{% block buttons %}{% if found.rows %}<a class="btn" href="/export?{{ {"what": "changes", "since": chosen.since, "until": chosen.until, "who": chosen.who}|urlencode }}">Export</a>{% endif %}{% endblock %}
 {% block content %}
 <form method="get" action="/changes" class="filters">
   <label>From <input type="date" name="since" value="{{ chosen.since }}"></label>

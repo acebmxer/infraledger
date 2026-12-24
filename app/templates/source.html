@@ -6,6 +6,7 @@
 {% block heading %}{{ source.name }}{% if not source.enabled %} <span class="badge">Turned off</span>{% endif %}{% endblock %}
 {% block buttons %}
 <div class="button-row">
+  <a class="btn" href="/export?what=source:{{ source.id }}">Export</a>
   {% if caller.may("admin") %}<a class="btn" href="/sources/{{ source.id }}/test">Test connection</a><a class="btn" href="/sources/{{ source.id }}/edit">Edit</a>{% endif %}
   {% if caller.may("editor") and source.enabled %}
   <form method="post" action="/sources/{{ source.id }}/sync" class="inline">
