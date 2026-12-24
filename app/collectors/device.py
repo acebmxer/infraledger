@@ -228,8 +228,11 @@ def combine(told: list[Observed]) -> Observed:
             if kind != "mac" or tells_apart(value, found.kind)
         }
         found.installed = found.installed or one.installed
+        # One way may name it by another of its addresses than the other did.
+        better = list(lines.values())
         for line in one.neighbours:
-            lines.setdefault((line.port, line.name), line)
+            if not any(b.port == line.port and b.identifiers & line.identifiers for b in better):
+                lines.setdefault((line.port, line.name), line)
         for label, value in one.facts:
             if value:
                 facts.setdefault(label, value)
@@ -295,7 +298,11 @@ _SIMPLE = _NETWORK | {"Printer", "UPS", "PDU", "Other"}
 
 
 def _computer(one: Observed) -> bool:
-    return one.fields.get("device_type") not in _SIMPLE
+    kind = one.fields.get("device_type")
+    if kind == "Firewall":
+        # Some are software for any computer, the others a closed box.
+        return one.fields.get("os", "").startswith(("OPNsense", "pfSense"))
+    return kind not in _SIMPLE
 
 
 def _physical(one: Observed) -> bool:
@@ -316,7 +323,15 @@ def _healthy(one: Observed) -> bool:
 
 def fits(way: Way, one: Observed | None) -> bool:
     """Whether a device can offer this way at all, as far as it is known what it is."""
-    if not way.system or one is None:
+    if one is None:
+        return True
+    if way.types:
+        kind, maker = (
+            one.fields.get("device_type", ""),
+            maker_key(one.fields.get("manufacturer", "")),
+        )
+        return one.kind == "device" and kind in ("", *way.types) and maker in ("", *way.makers)
+    if not way.system:
         return True
     system = one.fields.get("os", "")
     if system and ("os", system) not in _VAGUE:
@@ -429,6 +444,8 @@ def origins(told: list[tuple[str, Observed, bool]]) -> list[Origin]:
             how = []
             for name, way in WAYS.items():
                 if not whole.fields.get("os", "").startswith(way.system):
+                    continue
+                if way.types and not fits(way, whole):
                     continue
                 if key in way.tells and name not in used:
                     extra = f", {way.tells[key]}" if way.tells[key] else ""

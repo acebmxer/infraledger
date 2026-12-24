@@ -192,6 +192,9 @@ class Client:
             self._answers = asyncio.run(self._fetch())
         return self._answers
 
+    def _host_key_kinds(self) -> list[str]:
+        return _algorithms(self._trusted)
+
     async def _connect(self) -> asyncssh.SSHClientConnection:
         if not self._trusted:
             raise NotTrusted(
@@ -202,7 +205,7 @@ class Client:
         options: dict[str, Any] = {
             "username": self._user,
             "known_hosts": ([known_key(self._trusted)], [], []),
-            "server_host_key_algs": _algorithms(self._trusted),
+            "server_host_key_algs": self._host_key_kinds(),
             "config": None,
             "agent_path": None,
             "client_keys": self._keys or None,
@@ -231,9 +234,15 @@ class Client:
             try:
                 name = (await self._run(line, "uname -s")).out.strip()
                 if name not in ("Linux", "FreeBSD"):
+                    # Anything but a single word is the complaint of a system without uname.
+                    runs = (
+                        f"runs {name}"
+                        if re.fullmatch(r"[\w.-]{1,40}", name)
+                        else "is something else"
+                    )
                     raise CollectorError(
-                        f"{self.where} runs {name[:40] or 'a system that did not say its name'}. "
-                        "Only Linux and FreeBSD can be read over SSH."
+                        f"This way is for computers with Linux or FreeBSD, and {self.where} "
+                        f"{runs}. For a switch, router or firewall, use SSH command line instead."
                     )
                 answers = _Answers(self.where, name)
                 for command in _LINUX if name == "Linux" else _FREEBSD:

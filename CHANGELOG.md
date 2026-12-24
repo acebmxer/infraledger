@@ -16,6 +16,13 @@ what changes in it.
   side whose rows and columns line up, the counts of the Overview are one row, and the
   sections of a device or a source stand in two columns. Forms have their fields beside
   each other at every size (#8).
+- **Switches, routers and firewalls over SSH.** InfraLedger can sign in to network
+  equipment and read it with the commands of its own system: Cisco, Arista, Aruba, HP, H3C,
+  Juniper, Fortinet, Palo Alto, MikroTik, Extreme and Huawei. It can stand alone or be
+  combined with SNMP. Tested with a Cisco Nexus, not yet with the others (#2). See [the guide](docs/cli.md).
+- **More makers over SNMP.** The model, serial number and version are found on devices of
+  many more makers, such as Juniper, Fortinet, MikroTik, Dell and Huawei. A device is asked
+  only for the values of its own maker (#2).
 - **UniFi.** One API key reads everything that a UniFi console manages: gateways,
   switches, access points, networks, Wi-Fi networks and connected clients. The devices
   and networks become assets with their ports and cables, and clients can be recorded
@@ -32,8 +39,8 @@ what changes in it.
   reports storage, such as Xen Orchestra and each NAS. Every storage shows the device it
   is on, and the page of a device lists its storage (#3).
 - **One device, every way it offers.** A device is added once with a login for each way
-  it can be read, SSH, SNMP and the TrueNAS API so far, and what they tell becomes one record. What one
-  way lacks comes from the other, and a way that does not answer takes nothing with it.
+  it can be read, such as SSH, SNMP and the TrueNAS API, and what they tell becomes one
+  record. What one way lacks comes from the other, and a way that does not answer takes nothing with it.
   The source shows where each detail comes from and what would give the missing ones.
   Sources over SSH or SNMP that were set up before keep working, with their history (#2).
   See [the guide](docs/devices.md).

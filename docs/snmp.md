@@ -7,11 +7,16 @@ only reads.
 
 Tested with a Cisco Nexus switch, UniFi switches, access points, gateways and power
 strips, TrueNAS and an HP printer. What others tell depends on the device: the
-standard tables are read from all, and some tables of the maker for Cisco, UniFi,
-TrueNAS and Synology. Synology has not been tried on a real one yet.
+standard tables are read from all. Many makers keep the model, serial number or version
+in a place of their own, and a device is asked only for those of its own maker. Known are
+Cisco, MikroTik, Juniper, Fortinet, Palo Alto, SonicWall, Check Point, Aruba, HP, H3C,
+Huawei, Extreme, Dell, Zyxel, TP-Link, Netgear, Ubiquiti, OPNsense, pfSense, TrueNAS and
+Synology. Those that are not in the list of tested devices were made with published
+recordings of real answers, and not yet tried on a real one.
 
 SNMP is one of the ways to read a [device](devices.md). It can be combined with others,
-such as [SSH](ssh.md) or the [TrueNAS API](truenas.md). A UniFi console tells about all its
+such as [SSH](ssh.md), the [SSH command line](cli.md) of a switch or the
+[TrueNAS API](truenas.md). A UniFi console tells about all its
 devices at once: see [UniFi](unifi.md).
 
 ## 1. Let the device answer

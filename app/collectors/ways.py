@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import ModuleType
 
-from app.collectors import snmp, ssh, truenas
+from app.collectors import cli, snmp, ssh, truenas
 
 SELF = "self"
 
@@ -42,6 +42,10 @@ class Way:
     proof: str = ""
     # Only for devices with this system: how its name starts. It is suggested for no others.
     system: str = ""
+    # Only for these types of device, where the type is known.
+    types: tuple[str, ...] = ()
+    # Only for these makers, as maker_key() writes them, where the maker is known.
+    makers: tuple[str, ...] = ()
 
 
 _ROOT = "with the rights from step 3 of its guide"
@@ -112,5 +116,26 @@ WAYS = {
             "addresses": "",
             "neighbours": "",
         },
+    ),
+    "cli": Way(
+        "SSH command line",
+        cli,
+        ("password", "ssh_key"),
+        22,
+        "cli.md",
+        350,
+        "For switches, routers and firewalls, with the commands of their own system. A user that "
+        "may only look. For computers, servers and NAS units, use SSH instead.",
+        {
+            "model": "",
+            "serial": "",
+            "os": "",
+            "ports": "",
+            "addresses": "",
+            "neighbours": "",
+        },
+        proof="host_key",
+        types=("Switch", "Router", "Firewall", "Access point", "Other"),
+        makers=cli.MAKERS,
     ),
 }

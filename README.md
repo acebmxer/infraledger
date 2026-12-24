@@ -22,7 +22,8 @@ a rack view, a network map, and exports to Excel and PDF.
   [how to set it up](docs/xen-orchestra.md).
 - Read the hardware and system of servers, NAS units, switches, printers, access
   points and other [devices](docs/devices.md) over [SSH](docs/ssh.md),
-  [SNMP](docs/snmp.md) and the [TrueNAS API](docs/truenas.md). One device can be read in
+  [SNMP](docs/snmp.md) and the [TrueNAS API](docs/truenas.md), and switches, routers and
+  firewalls also with [the commands of their own system](docs/cli.md). One device can be read in
   several ways, and what they tell is combined.
 - Read all devices, networks, Wi-Fi networks and clients of a [UniFi](docs/unifi.md)
   console with one API key.
@@ -71,6 +72,8 @@ real.
 | What a UniFi console reports, with clients ready to be recorded | A TrueNAS read with an API key |
 | ![The Storage page, with a section for each source that reports storage](docs/images/storage-light.png) | ![The Networks page, with a section for each switch, NAS and other source](docs/images/networks-dark.png) |
 | Storage, apart for each source, with the device it is on | The networks of each device, apart from those of another |
+| ![The page of a firewall, with its maker, model, serial number, addresses and ports](docs/images/firewall-light.png) | ![The source of that firewall, with the SSH command line as the way each detail comes from](docs/images/firewall-source-dark.png) |
+| A firewall read with the commands of its own system | How it is read, and where each detail comes from |
 
 ## Try it
 

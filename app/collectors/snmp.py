@@ -32,8 +32,6 @@ _SYSTEM: dict[str | tuple[str, str], str] = {
     "memory": "1.3.6.1.2.1.25.2.2.0",
     "bridge": "1.3.6.1.2.1.17.1.1.0",
 }
-# And where some makers keep theirs.
-_SYSTEM |= {(one.name, key): name for one in products.PRODUCTS for key, name in one.snmp.items()}
 # What is walked, per group: {name: column}. The groups are what the connection test lists.
 _TABLES: dict[str, dict[str, str]] = {
     "Network ports": {
@@ -145,6 +143,12 @@ def _meant(value: object) -> str:
     return "" if found.lower() in _NOTHING else found
 
 
+def _maker_number(told: object) -> int:
+    """The maker's number in the ID that a device gives itself, or 0."""
+    own = told.split(".") if isinstance(told, str) else []
+    return int(own[6]) if own[:6] == "1.3.6.1.4.1".split(".") and own[6:] else 0
+
+
 # ---- talking to the device ----
 
 
@@ -170,16 +174,12 @@ class Client:
 
     async def _fetch(self):
         async with Session(*self._how) as session:
-            system: dict[str, Any] = {}
-            names = list(_SYSTEM)
-            # Few at a time: one that a device chokes on must not take the rest along.
-            for start in range(0, len(names), 4):
-                some = names[start : start + 4]
-                try:
-                    values = await session.get(*(_SYSTEM[name] for name in some))
-                except Unanswered:
-                    values = [None] * len(some)
-                system |= dict(zip(some, values, strict=True))
+            system = await self._values(session, _SYSTEM)
+            # And where its maker keeps its own.
+            own = products.asked_of(_maker_number(system["maker_id"]))
+            system |= await self._values(
+                session, {(one.name, key): name for one in own for key, name in one.snmp.items()}
+            )
             if system["maker_id"] is None and not system["about"]:
                 await self._refuse_if_empty(session)
             tables: dict[str, dict[Oid, Any]] = {}
@@ -192,6 +192,20 @@ class Client:
                         tables[name] = {}
                         broken[group] = str(exc)
         return system, tables, broken
+
+    @staticmethod
+    async def _values(session: Session, wanted: Mapping[Any, str]) -> dict[Any, Any]:
+        found: dict[Any, Any] = {}
+        names = list(wanted)
+        # Few at a time: one that a device chokes on must not take the rest along.
+        for start in range(0, len(names), 4):
+            some = names[start : start + 4]
+            try:
+                values = await session.get(*(wanted[name] for name in some))
+            except Unanswered:
+                values = [None] * len(some)
+            found |= dict(zip(some, values, strict=True))
+        return found
 
     async def _refuse_if_empty(self, session: Session) -> None:
         """Before every table is tried in vain."""
@@ -246,9 +260,8 @@ class _Device:
         self.tables = tables
         self.broken = broken
         self.about = _words(system["about"])
-        self.described = products.by_description(self.about)
-        own = (system["maker_id"] or "").split(".")
-        self.maker_number = int(own[6]) if own[:6] == "1.3.6.1.4.1".split(".") and own[6:] else 0
+        self.maker_number = _maker_number(system["maker_id"])
+        self.described = products.by_description(self.about, self.maker_number)
         self.product = products.by_number(self.maker_number)
         self.ports = self._ports()
 
@@ -406,16 +419,19 @@ class _Device:
     def _first(self, name: str) -> str:
         return next((real(_words(v)) for v in self.tables[name].values() if real(_words(v))), "")
 
-    def _type(self, printer: bool) -> str:
+    def _type(self, printer: bool, model: str, product: products.Product | None) -> str:
         if printer:
             return "Printer"
         if self.described:
-            product, found = self.described
-            return product.types.get(found["model"].split("-")[0], "")
+            described, found = self.described
+            if known := products.type_of_model(described.name, found["model"]):
+                return known
         if self.tables["ups_model"] or self.tables["ups_maker"]:
             return "UPS"
-        if self.product and self.product.device_type:
-            return self.product.device_type
+        if product and product.device_type:
+            return product.device_type
+        if product and (known := products.type_of_model(product.name, model)):
+            return known
         if len(self.tables["bridge_port"]) > 4 and any(p["real"] for p in self.ports.values()):
             return "Switch"
         return ""
@@ -428,20 +444,28 @@ class _Device:
         # A plain Linux tells its kernel here, which is not the system's version.
         return (f"{name} {version}".strip() if name and name != "Linux" else name), version
 
-    def _own_values(self) -> tuple[str, dict[str, str]]:
-        """What the maker's own tables and the device's description tell, and the maker."""
-        maker, told = "", {}
+    def _own_values(self) -> tuple[products.Product | None, dict[str, str]]:
+        """What the maker's own tables and the device's description tell, and whose they are."""
+        product, told = None, {}
         for one in products.PRODUCTS:
             values = {key: real(_words(self.system.get((one.name, key)))) for key in one.snmp}
             if any(values.values()):
-                maker, told = one.maker, values
+                product, told = one, values
                 break
         if self.described:
-            product, found = self.described
-            maker = maker or product.maker
+            product, found = product or self.described[0], self.described[1]
             told["model"] = told.get("model") or found["model"]
-            told["firmware"] = told.get("firmware") or found["version"]
-        return (maker if told.get("model") else ""), told
+            told["firmware"] = told.get("firmware") or found["version"] or ""
+        return product, told
+
+    @staticmethod
+    def _own_system(product: products.Product | None, firmware: str) -> str:
+        """The system of a product that has one of its own, with its version."""
+        if product is None:
+            return ""
+        name = product.system or next((name for _, name in product.systems), "")
+        version = re.search(r"\d+\.\d[\w.-]*", firmware)
+        return f"{name} {version[0]}" if name and version else ""
 
     def _virtual(self) -> bool:
         """Every card has an address that software chose: this is no physical device."""
@@ -454,19 +478,20 @@ class _Device:
         chassis = [row for row in entities if row["class"] == 3]
         chassis = chassis or [row for row in entities if row["class"] == 11]
         printer = bool(self.tables["printer_serial"] or self.tables["supply_name"])
-        own_maker, own = self._own_values()
+        own_product, own = self._own_values()
 
         maker = next((row["maker"] for row in chassis if row["maker"]), "")
         maker = maker or self._first("ups_maker") or (self.product.maker if self.product else "")
-        maker = own_maker or maker
+        maker = (own_product.maker if own_product and own.get("model") else "") or maker
         model = own.get("model") or next((row["model"] for row in chassis if row["model"]), "")
         model = model or self._first("ups_model") or self._printer_model()
+        model = products.model_of(own_product or self.product, model)
         serials = [row["serial"] for row in chassis if row["serial"]]
         for more in (own.get("serial_number"), self._first("printer_serial")):
             if more:
                 serials.append(more)
         os, version = ("", "") if self.described else self._system()
-        os = own.get("os") or os
+        os = own.get("os") or self._own_system(own_product, own.get("firmware", "")) or os
         firmware = own.get("firmware", "")
         for row in [*chassis, *(row for row in entities if row["class"] == 9)]:
             firmware = firmware or row["software"] or row["firmware"]
@@ -479,7 +504,7 @@ class _Device:
         base = mac(system["bridge"]) if isinstance(system["bridge"], bytes) else ""
         found.fields = {
             "name": name,
-            "device_type": self._type(printer),
+            "device_type": self._type(printer, model, own_product or self.product),
             "manufacturer": maker,
             "model": model,
             "serial_number": serials[0] if serials else "",

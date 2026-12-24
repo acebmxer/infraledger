@@ -492,3 +492,16 @@ def test_computers_and_devices_of_before_become_devices(make_database):
         ("dir", "ad", plain | {"port": 389}, False, None, None, False),
     ]
     engine.dispose()
+
+
+def test_a_neighbour_with_two_addresses_is_listed_once():
+    first, second, other = (("mac", f"3c:ec:ef:30:00:0{n}") for n in (1, 2, 3))
+    snmp, cli = box(), box()
+    snmp.neighbours = [Neighbour("Eth1/48", first[1], "SFP", frozenset({first, second}))]
+    cli.neighbours = [
+        Neighbour("Eth1/48", second[1], "", frozenset({second})),
+        Neighbour("Eth1/48", other[1], "", frozenset({other})),
+        Neighbour("Eth1/47", second[1], "", frozenset({second})),
+    ]
+    found = [(one.port, one.name) for one in device.combine([snmp, cli]).neighbours]
+    assert found == [("Eth1/48", first[1]), ("Eth1/48", other[1]), ("Eth1/47", second[1])]

@@ -7,6 +7,8 @@ they tell. It only reads.
 The ways so far:
 
 - **[SSH](ssh.md)**, for computers, servers and NAS units.
+- **[SSH command line](cli.md)**, for switches, routers and firewalls, with the commands of
+  their own system.
 - **[TrueNAS API](truenas.md)**, for a TrueNAS, with an API key.
 - **[SNMP](snmp.md)**, for switches, access points, printers, power units and most other
   network devices, and for many servers and NAS units too.
@@ -33,7 +35,7 @@ A way can be added later, or taken away: open the source and choose **Edit**.
 ## How it becomes one record
 
 - Each detail comes from the best way that has it: SSH goes before the TrueNAS API,
-  and that before SNMP. What the first lacks, such as a serial number that only root may
+  that before SNMP, and SNMP before the SSH command line. What the first lacks, such as a serial number that only root may
   read, comes from the next.
 - When a way does not answer, what it told before stays, and the others are still read.
   The source then says what went wrong.

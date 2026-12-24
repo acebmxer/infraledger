@@ -9,7 +9,8 @@ Synology and FreeBSD too, but not yet tried on real ones. Reading ZFS pools over
 not yet tried on a real computer either.
 
 SSH is one of the ways to read a [device](devices.md). It can be combined with others,
-such as [SNMP](snmp.md).
+such as [SNMP](snmp.md). Switches, routers and firewalls have commands of their own: see
+[SSH command line](cli.md).
 
 ## 1. Make a key
 

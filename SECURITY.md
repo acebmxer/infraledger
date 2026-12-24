@@ -28,7 +28,7 @@ systems on it, which makes it a target worth protecting.
 **What it does on other systems.** It only reads. Give it accounts that cannot
 change anything, so that a stolen login cannot either. The guides for
 [Xen Orchestra](docs/xen-orchestra.md), [SSH](docs/ssh.md),
-[SNMP](docs/snmp.md) and [Active Directory](docs/active-directory.md) show how to
+[network equipment](docs/cli.md), [SNMP](docs/snmp.md) and [Active Directory](docs/active-directory.md) show how to
 make one.
 
 - A login is sent only to the address an admin entered, and redirects are not
@@ -36,7 +36,7 @@ make one.
   community of SNMPv2c. Use SNMPv3 with encryption where a device has it.
 - The server's certificate must be one that is publicly trusted or the exact one
   an admin looked at and trusted. Another one stops the sync before the login is
-  sent. The same goes for the host key of a machine read over SSH.
+  sent. The same goes for the host key of a machine or device read over SSH.
 - Active Directory is only read over an encrypted connection. On port 389 and for
   the files of group policies, the sign-in is NTLM: the password itself is not
   sent, but someone who can pose as the server gets an answer to guess it from. Use
