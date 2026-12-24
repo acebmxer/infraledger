@@ -9,22 +9,40 @@
 
 from __future__ import annotations
 
+import json
 import re
-from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections import Counter, defaultdict, deque
+from collections.abc import Hashable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.fields import MACHINE_KINDS
-from app.models import Asset, Identifier, Relationship, Source, SourceRecord
+from app import assets as ledger
+from app.fields import MACHINE_KINDS, RACK
+from app.models import (
+    Asset,
+    Identifier,
+    MapView,
+    RackPlace,
+    Relationship,
+    Source,
+    SourceRecord,
+    User,
+)
 
 HOW = {
     "reported": "Reported",
     "typed": "Linked by hand",
     "suggested": "Suggested",
 }
+# How the drawing can be arranged.
+LAYOUTS = {"cables": "By cables", "tree": "Tree", "rack-tree": "Tree by rack"}
+# What others are connected to. A tree starts from the first of these that there is.
+_TOP = ("Router", "Firewall", "Switch")
+# No place on the drawing is further from its middle.
+_FAR = 1_000_000
 _SEEN = "MAC addresses seen"
 _SLOT_0 = re.compile(r"^0/(?=\d+$)")
 _PORT = re.compile(r"([a-z][a-z _-]*)?(\d[\d/.:]*)")
@@ -120,6 +138,11 @@ def _add_claim(claims: list[_Claim], new: _Claim) -> None:
     claims.append(new)
 
 
+def _keys(neighbour: dict) -> list[str]:
+    """What a neighbour is known by. A record from before "keys" has only the first."""
+    return neighbour.get("keys") or [one for one in [neighbour["key"]] if one]
+
+
 def _with_ports(claims: list[_Claim]) -> list[_Claim]:
     """Without those that name no port, when another one does."""
     return [one for one in claims if one.port] or claims
@@ -181,14 +204,34 @@ class _Builder:
             for asset in self.assets.values()
             if asset.kind == "device" and asset.id not in there
         ]
-        order = {how: place for place, how in enumerate(HOW)}
-        self.lines.sort(
-            key=lambda one: (one.a.name.lower(), order[one.how], _natural(one.a_port), one.b.key)
-        )
+        self._sort_lines()
         return Map(
             sorted(self.nodes.values(), key=lambda node: (node.name.lower(), node.key)),
             self.lines,
             sorted(loose, key=lambda asset: (asset.name.lower(), asset.id)),
+        )
+
+    def _sort_lines(self) -> None:
+        """The ports of a switch or router together, in their order. So that end is first: the
+        router, then the switch, then the one with the most cables."""
+        cables = Counter(node.key for line in self.lines for node in (line.a, line.b))
+
+        def first(node: Node) -> tuple:
+            return _from_top(node), -cables[node.key], node.name.lower(), node.key
+
+        for line in self.lines:
+            if first(line.b) < first(line.a):
+                line.a, line.b = line.b, line.a
+                line.a_port, line.b_port = line.b_port, line.a_port
+        self.lines.sort(
+            key=lambda one: (
+                one.a.name.lower(),
+                one.a.key,
+                not one.a_port,
+                _natural(one.a_port),
+                one.b.name.lower(),
+                one.b.key,
+            )
         )
 
     # -- what devices say themselves --
@@ -198,7 +241,7 @@ class _Builder:
         claims: dict[tuple[int, int], list[_Claim]] = defaultdict(list)
         busy: set[tuple[int, str]] = set()
         strangers: dict[tuple[int, str], list[_Claim]] = defaultdict(list)
-        since = self._recorded_since()
+        same = self._same_neighbours()
         for record, source in self.records:
             me = record.asset_id
             told = set()
@@ -206,14 +249,14 @@ class _Builder:
                 port, name, to = one["port"], one["name"], one["to"]
                 told.add(port)
                 busy.add((me, port))
-                other = one["asset"] or since.get(one["key"])
-                other = self._final(other) if other else None
+                first, other = same.get(next(iter(_keys(one)), ""), ("", None))
+                other = self._final(one["asset"]) if one["asset"] else other
                 if other == me:
                     continue
                 if other in self.assets:
                     _add_claim(claims[me, other], _Claim(port, to, source))
                     continue
-                key = f"n{one['key'] or f'{me}:{port}:{name}'}"
+                key = f"n{first or f'{me}:{port}:{name}'}"
                 self.nodes.setdefault(key, Node(key, name, ""))
                 _add_claim(strangers[me, key], _Claim(port, to, source))
             for port, asset_id in record.raw.get("cables", {}).items():
@@ -246,14 +289,35 @@ class _Builder:
                 )
         return busy
 
+    def _same_neighbours(self) -> dict[str, tuple[str, int | None]]:
+        """Each key of a neighbour: the first of all that the same neighbour has, and the asset
+        that it is. One source may read only the address of its port, and another only that
+        of its card."""
+        lines = [one for record, _ in self.records for one in record.raw.get("neighbours", ())]
+        since = self._recorded_since()
+        groups = _Groups((keys[0], key) for one in lines if (keys := _keys(one)) for key in keys)
+        members: dict[str, set[str]] = defaultdict(set)
+        assets: dict[str, set[int]] = defaultdict(set)
+        for one in lines:
+            for key in _keys(one):
+                members[groups.top(key)].add(key)
+                if found := one["asset"] or since.get(key):
+                    assets[groups.top(key)].add(self._final(found))
+        return {
+            key: (min(keys), next(iter(assets[top])) if len(assets[top]) == 1 else None)
+            for top, keys in members.items()
+            for key in keys
+        }
+
     def _recorded_since(self) -> dict[str, int]:
         """Key of a neighbour: the one asset known by it, for those that were not recorded
         yet when the device that names them was last read."""
         keys = {
-            one["key"]
+            key
             for record, _ in self.records
             for one in record.raw.get("neighbours", ())
-            if one["key"] and not one["asset"]
+            if not one["asset"]
+            for key in _keys(one)
         }
         owners: dict[str, set[int]] = defaultdict(set)
         for kind, value, asset_id in self.db.execute(
@@ -406,18 +470,22 @@ class _Builder:
 class _Groups:
     """What is connected with each other, in however many steps."""
 
-    def __init__(self, pairs: Iterable[tuple[int, int]]) -> None:
-        self.up: dict[int, int] = {}
+    def __init__(self, pairs: Iterable[tuple[Hashable, Hashable]]) -> None:
+        self.up: dict[Hashable, Hashable] = {}
         for one, other in pairs:
-            self.up[self._top(one)] = self._top(other)
+            self.up[self.top(one)] = self.top(other)
 
-    def _top(self, one: int) -> int:
+    def top(self, one: Hashable) -> Hashable:
         while self.up.get(one, one) != one:
             one = self.up[one]
         return one
 
-    def together(self, one: int, other: int) -> bool:
-        return self._top(one) == self._top(other)
+    def together(self, one: Hashable, other: Hashable) -> bool:
+        return self.top(one) == self.top(other)
+
+
+def _from_top(node: Node) -> int:
+    return _TOP.index(node.type) if node.type in _TOP else len(_TOP)
 
 
 def _natural(words: str) -> list[tuple[int, str]]:
@@ -452,3 +520,144 @@ def drawing(found: Map) -> dict[str, list[dict[str, str]]]:
             for line in found.lines
         ],
     }
+
+
+# ---- the trees ----
+
+
+@dataclass(frozen=True)
+class Spot:
+    """Where a node is in a tree."""
+
+    # The node that it hangs from. Empty at the top.
+    under: str
+    # How far down, from 0.
+    row: int
+
+
+def tree(
+    found: Map, racks: Sequence[Sequence[RackPlace]], *, by_rack: bool = False
+) -> dict[str, Spot]:
+    """Every node of the map, each after the one that it hangs from. ``racks`` has what is in
+    each rack, from the top down.
+
+    A router is at the top, and everything hangs from what leads there in the fewest steps.
+    Beside each other, devices stand in the order of the rack.
+
+    ``by_rack``: the devices of a rack are below each other as they are there, and each hangs
+    from one above it that it has a cable to. The others hang from the nearest of these."""
+    keys = {node.key for node in found.nodes}
+    inside = [[key for one in rack if (key := f"a{one.asset_id}") in keys] for rack in racks]
+    place = {key: number for number, key in enumerate(key for rack in inside for key in rack)}
+    last = len(place)
+    cables: dict[str, list[tuple]] = defaultdict(list)
+    for line in found.lines:
+        for me, port, other in ((line.a, line.a_port, line.b), (line.b, line.b_port, line.a)):
+            order = (place.get(other.key, last), _natural(port), other.name.lower(), other.key)
+            cables[me.key].append(order)
+
+    def first(node: Node) -> tuple:
+        return (
+            _from_top(node),
+            place.get(node.key, last),
+            -len(cables[node.key]),
+            node.name.lower(),
+            node.key,
+        )
+
+    spots: dict[str, Spot] = {}
+
+    def spread(keys: Iterable[str]) -> None:
+        """Hangs all that these lead to, the nearest first."""
+        waiting = deque(keys)
+        while waiting:
+            key = waiting.popleft()
+            for *_, other in sorted(cables[key]):
+                if other not in spots:
+                    spots[other] = Spot(key, spots[key].row + 1)
+                    waiting.append(other)
+
+    if by_rack:
+        for rack in inside:
+            row = -1
+            for key in rack:
+                # The highest one that is there already.
+                under = next((one for *_, one in sorted(cables[key]) if one in spots), "")
+                row = max(row, spots[under].row if under else -1) + 1
+                spots[key] = Spot(under, row)
+        spread(list(spots))
+    for node in sorted(found.nodes, key=first):
+        if node.key not in spots:
+            spots[node.key] = Spot("", 0)
+            spread([node.key])
+    return spots
+
+
+# ---- how a person wants to see it ----
+
+
+def places(db: Session, user: User, layout: str, found: Map) -> dict[str, list[int]]:
+    """Where this person put what is on the map now."""
+    view = db.get(MapView, (user.id, layout))
+    if view is None:
+        return {}
+    there = {node.key for node in found.nodes}
+    kept = {key: at for key, at in view.places.items() if key in there}
+    for key, at in view.places.items():
+        # Joined with another since, which takes over its place.
+        if key not in there and key.startswith("a") and (asset := db.get(Asset, int(key[1:]))):
+            now = f"a{ledger.final(db, asset).id}"
+            if now in there:
+                kept.setdefault(now, at)
+    return kept
+
+
+def keep_places(db: Session, user: User, layout: str, given: str) -> bool:
+    """Remember where this person put things: {key: [x, y]} as JSON. False if it is not
+    that. What is not on the map any more is left out."""
+    try:
+        wanted = json.loads(given)
+    except (ValueError, RecursionError):
+        return False
+    if layout not in LAYOUTS or not isinstance(wanted, dict):
+        return False
+    for at in wanted.values():
+        if not isinstance(at, list) or len(at) != 2:
+            return False
+        if any(type(one) is not int or abs(one) > _FAR for one in at):
+            return False
+    there = {node.key for node in build(db).nodes}
+    wanted = {key: at for key, at in wanted.items() if key in there}
+    if wanted:
+        new = insert(MapView).values(user_id=user.id, layout=layout, places=wanted)
+        # Added to what is there in one step, so two windows do not undo each other.
+        db.execute(
+            new.on_conflict_do_update(
+                index_elements=[MapView.user_id, MapView.layout],
+                set_={"places": MapView.places.op("||")(new.excluded.places)},
+            )
+        )
+    return True
+
+
+def forget_places(db: Session, user: User, layout: str) -> None:
+    db.execute(delete(MapView).where(MapView.user_id == user.id, MapView.layout == layout))
+
+
+def view(db: Session, user: User, found: Map) -> dict:
+    """What app/static/map.js draws, the way this person wants to see it."""
+    layout = user.map_layout if user.map_layout in LAYOUTS else "cables"
+    drawn = drawing(found) | {"layout": layout, "places": places(db, user, layout, found)}
+    if layout != "cables":
+        racks = db.scalars(ledger.listed(RACK, "active", people=False)).all()
+        inside = ledger.places_in(db, [rack.id for rack in racks])
+        by_rack = layout == "rack-tree"
+        spots = tree(found, [inside[rack.id] for rack in racks], by_rack=by_rack)
+        drawn["tree"] = [[key, spot.under, spot.row] for key, spot in spots.items()]
+        if by_rack:
+            drawn["racked"] = {
+                f"a{one.asset_id}": f"{rack.name}, {one.units}"
+                for rack in racks
+                for one in inside[rack.id]
+            }
+    return drawn

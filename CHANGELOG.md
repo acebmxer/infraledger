@@ -107,7 +107,11 @@ what changes in it.
 - **Network map.** A drawing and a list of which device is connected to which, and on
   which port, from the neighbours that switches report and the links made by hand. Where
   only a network card was seen on a port, the connection is suggested as a dashed line,
-  to be confirmed with one click. See [the guide](docs/network-map.md).
+  to be confirmed with one click. Devices that someone moves in the drawing stay there for that
+  person, and it can also be arranged as a tree from the router down, or in the order of the
+  racks (#6). A neighbour that two sources name by different addresses is there once (#9), and
+  the list has the ports of each switch together in their order (#10). See
+  [the guide](docs/network-map.md).
 - **Rack view.** Devices are placed in the units of a rack and shown from the front, all
   racks side by side. Moving a device is in its history and in that of the rack, and the
   exports have the positions too. See [the guide](docs/racks.md).

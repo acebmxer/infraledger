@@ -297,6 +297,7 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .btn-primary:hover { filter: brightness(1.08); border-color: var(--accent); }
 .btn-quiet { height: 26px; padding: 0 10px; font-size: 12px; font-weight: 500; background: transparent; color: var(--text-2); }
+.btn-quiet[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .btn-danger { color: var(--crit); }
 .btn:disabled { opacity: 0.6; cursor: default; }
 .button-row { display: flex; gap: 8px; }

@@ -15,13 +15,18 @@
   <h2 class="card-title">
     <span class="legend"><span class="legend-line"></span> Reported or linked by hand <span class="legend-line legend-dashed"></span> Suggested</span>
     <span class="button-row" id="map-buttons" hidden>
+      {% for key, words in layouts.items() %}<button type="submit" form="map-layout" name="layout" value="{{ key }}" class="btn btn-quiet" aria-pressed="{{ "true" if key == drawing.layout else "false" }}">{{ words }}</button>
+      {% endfor %}
+      <button type="submit" form="map-arrange" class="btn btn-quiet" id="map-arrange-button"{% if not drawing.places %} hidden{% endif %}>Arrange again</button>
       <button type="button" class="btn btn-quiet" data-map="in" aria-label="Zoom in">+</button>
       <button type="button" class="btn btn-quiet" data-map="out" aria-label="Zoom out">−</button>
       <button type="button" class="btn btn-quiet" data-map="fit">Show all</button>
     </span>
   </h2>
+  <form method="post" action="/map/layout" id="map-layout"><input type="hidden" name="csrf" value="{{ csrf }}"></form>
+  <form method="post" action="/map/arrange" id="map-arrange"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="layout" value="{{ drawing.layout }}"></form>
   <div class="map" id="map" role="img" aria-label="Drawing of the connections that are listed below" data-map="{{ drawing|tojson|forceescape }}"></div>
-  <p class="empty" id="map-chosen" role="status">Choose a device in the drawing to see its cables. Drag to move, and turn the mouse wheel to zoom.</p>
+  <p class="empty" id="map-chosen" role="status">Choose a device in the drawing to see its cables. Drag to move it, which is remembered for you, and turn the mouse wheel to zoom.</p>
   <noscript><p class="empty">The drawing needs JavaScript. The list below has the same connections.</p></noscript>
 </section>
 <section class="card card-flush">

@@ -434,7 +434,8 @@ def _neighbours(
     db: Session, item: Observed, records: dict[str, SourceRecord]
 ) -> list[dict[str, Any]]:
     """Each neighbour as the network map needs it. ``asset`` is there when exactly one asset
-    is known by what the neighbour says about itself. ``key`` tells one without from others."""
+    is known by what the neighbour says about itself. ``key`` tells one without from others,
+    and ``keys`` is all that it says, since another source may read less of it."""
     found = []
     for line in item.neighbours:
         known = sorted(line.identifiers)
@@ -445,6 +446,7 @@ def _neighbours(
                 "to": _tidy(line.remote_port),
                 "asset": next(filter(None, (_known_by(db, *one) for one in known)), None),
                 "key": _tidy(":".join(known[0])) if known else "",
+                "keys": [_tidy(":".join(one)) for one in known],
                 "address": _tidy(line.address),
             }
         )

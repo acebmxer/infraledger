@@ -72,6 +72,21 @@ class User(Base):
     role: Mapped[str]
     disabled: Mapped[bool] = mapped_column(server_default=text("false"))
     created_at: Mapped[dt.datetime] = _now()
+    # How the network map was arranged when this person last chose (app/netmap.py, LAYOUTS).
+    map_layout: Mapped[str] = mapped_column(server_default="cables")
+
+
+class MapView(Base):
+    """Where one person put things on the network map, in one of its layouts."""
+
+    __tablename__ = "map_views"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    layout: Mapped[str] = mapped_column(primary_key=True)
+    # Key of a node of the map: its [x, y].
+    places: Mapped[dict[str, Any]]
 
 
 class UserSession(Base):
