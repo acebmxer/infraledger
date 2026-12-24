@@ -67,6 +67,7 @@
 /* ---- base ---- */
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0;
   min-height: 100vh;
@@ -337,3 +338,30 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .badge-warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-soft); }
 .badge-crit { color: var(--crit); border-color: var(--crit-line); background: var(--crit-soft); }
 .pager { display: flex; align-items: center; gap: 12px; }
+
+/* ---- racks ---- */
+
+.racks { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+.racks .card { width: 360px; }
+.rack-about { margin: 0 0 10px; }
+.card-title .as-typed { font-size: 13px; letter-spacing: normal; text-transform: none; overflow-wrap: anywhere; }
+.rack { width: 100%; max-width: 420px; table-layout: fixed; border-collapse: collapse; border: 3px solid var(--text-3); background: var(--bg-sunk); }
+.rack-numbers { width: 36px; }
+.rack tr { height: 18px; line-height: 17px; }
+.rack tbody th { padding: 0 6px; border-right: 1px solid var(--line); text-align: right; font-size: 11px; font-weight: 400; color: var(--text-3); }
+.rack td { padding: 0; border: 1px solid var(--line); overflow: hidden; }
+.rack a { display: block; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rack-device { background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); }
+.rack-device:hover { background: var(--row-hover); }
+.rack-device a { color: var(--text); }
+.rack-name { font-weight: 600; }
+.rack-free a { font-size: 12px; opacity: 0; }
+.rack-free a:hover, .rack-free a:focus-visible { opacity: 1; }
+.aside { margin-left: 8px; font-size: 12px; }
+
+/* ---- network map ---- */
+
+.map { position: relative; height: 620px; border-bottom: 1px solid var(--line-soft); }
+.legend { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; letter-spacing: normal; text-transform: none; }
+.legend-line { width: 26px; border-top: 2px solid var(--text-3); }
+.legend-dashed { margin-left: 12px; border-top: 2px dashed var(--warn); }

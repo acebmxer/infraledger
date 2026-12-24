@@ -271,7 +271,11 @@ def _apply(
     if sources.KINDS[source.kind].single:
         for item in listing.objects:
             _notice_another(db, item, records, now)
-    cables = {item.external_id: _cables(db, item, records) for item in listing.objects}
+    neighbours = {item.external_id: _neighbours(db, item, records) for item in listing.objects}
+    cables = {
+        item.external_id: _cables(db, item, records, neighbours[item.external_id])
+        for item in listing.objects
+    }
     ends = select(Relationship.to_id).where(Relationship.source_id == source.id)
     assets = _load_assets(
         db,
@@ -328,6 +332,8 @@ def _apply(
             ):
                 changed.add(asset.id)
             raw = {"sizes": sizes, "cables": cables[item.external_id]}
+            if neighbours[item.external_id]:
+                raw["neighbours"] = neighbours[item.external_id]
         else:
             raw = {}
         raw |= {
@@ -403,9 +409,51 @@ def _notice_another(
     db.flush()
 
 
-def _cables(db: Session, item: Observed, records: dict[str, SourceRecord]) -> dict[str, int]:
-    """Port: the asset at the other end, as far as exactly one asset is known by what the
-    neighbour says about itself."""
+def _neighbours(
+    db: Session, item: Observed, records: dict[str, SourceRecord]
+) -> list[dict[str, Any]]:
+    """Each neighbour as the network map needs it. ``asset`` is there when exactly one asset
+    is known by what the neighbour says about itself. ``key`` tells one without from others."""
+    found = []
+    for line in item.neighbours:
+        known = sorted(line.identifiers)
+        found.append(
+            {
+                "port": _tidy(line.port),
+                "name": _tidy(line.name),
+                "to": _tidy(line.remote_port),
+                "asset": next(filter(None, (_known_by(db, *one) for one in known)), None),
+                "key": _tidy(":".join(known[0])) if known else "",
+            }
+        )
+    if "connected_to" in item.keep_links and item.external_id in records:
+        # Not all could be read this time.
+        told = {line["port"] for line in found}
+        before = records[item.external_id].raw.get("neighbours", [])
+        found += [line for line in before if line["port"] not in told]
+    return found
+
+
+def _known_by(db: Session, kind: str, value: str) -> int | None:
+    ids = db.scalars(
+        select(Asset.id)
+        .join(SourceRecord, SourceRecord.asset_id == Asset.id)
+        .join(Identifier, Identifier.source_record_id == SourceRecord.id)
+        .where(Identifier.kind == kind, Identifier.value == value)
+        .where(Asset.status == "active", SourceRecord.gone_at.is_(None))
+        .distinct()
+        .limit(2)
+    ).all()
+    return ids[0] if len(ids) == 1 else None
+
+
+def _cables(
+    db: Session,
+    item: Observed,
+    records: dict[str, SourceRecord],
+    neighbours: list[dict[str, Any]],
+) -> dict[str, int]:
+    """Port: the asset at the other end, as far as it is known."""
     record = records.get(item.external_id)
     own = record.asset_id if record else None
     found: dict[str, int] = {}
@@ -414,20 +462,7 @@ def _cables(db: Session, item: Observed, records: dict[str, SourceRecord]) -> di
         if port in item.quiet_ports or "connected_to" in item.keep_links:
             asset = db.get(Asset, asset_id)
             found[port] = ledger.final(db, asset).id if asset else asset_id
-    for line in item.neighbours:
-        for kind, value in sorted(line.identifiers):
-            ids = db.scalars(
-                select(Asset.id)
-                .join(SourceRecord, SourceRecord.asset_id == Asset.id)
-                .join(Identifier, Identifier.source_record_id == SourceRecord.id)
-                .where(Identifier.kind == kind, Identifier.value == value)
-                .where(Asset.status == "active", SourceRecord.gone_at.is_(None))
-                .distinct()
-                .limit(2)
-            ).all()
-            if len(ids) == 1:
-                found[_tidy(line.port)] = ids[0]
-                break
+    found |= {line["port"]: line["asset"] for line in neighbours if line["asset"]}
     return {port: asset_id for port, asset_id in found.items() if asset_id != own}
 
 

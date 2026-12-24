@@ -35,7 +35,7 @@
     <label for="q">Only with these words</label>
     <input id="q" name="q" type="search" class="form-narrow" value="{{ choice.q }}" maxlength="200" autocomplete="off" spellcheck="false">
     <p class="hint">Works like the search of a list. Leave it empty for all of them.</p>
-    <label class="check"><input type="checkbox" class="tick" name="details" value="yes"{% if choice.details %} checked{% endif %}> Details of each: its parts, its links and what the sources report</label>
+    <label class="check"><input type="checkbox" class="tick" name="details" value="yes"{% if choice.details %} checked{% endif %}> Details of each: its parts, its links, its place in a rack and what the sources report</label>
     {% endif %}
     {% if choice.what == "changes" %}
     <div class="line">

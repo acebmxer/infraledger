@@ -10,7 +10,7 @@ changes in it, for home labs and small or medium businesses.
 **Status:** in development, not released. What works today: installing it,
 users and roles, records kept by hand, reading Xen Orchestra, Active Directory,
 Linux and FreeBSD machines and SNMP devices by itself, the history of all of it,
-and exports to Excel and PDF.
+a rack view, a network map, and exports to Excel and PDF.
 
 ![The overview in the dark theme: how many devices, virtual machines, networks and Active Directory objects are recorded, above the latest changes](docs/images/overview-dark.png)
 
@@ -30,6 +30,8 @@ and exports to Excel and PDF.
   not certain. See [duplicates](docs/duplicates.md).
 - Record physical devices, virtual machines, networks, storage and racks by
   hand, with a device's parts and the links between things.
+- Draw a [map of the network](docs/network-map.md) from the cables that switches
+  report, and show what is in each [rack](docs/racks.md).
 - See who changed what and when, for one asset or for everything in a range of
   dates.
 - Export everything, or a part of it, to Excel or PDF. See [exports](docs/exports.md).
@@ -53,6 +55,8 @@ real.
 | Devices that network discovery found, ready to be added | Two records that look like the same thing, for someone to decide |
 | ![The Export page, with choices for what goes in and buttons for an Excel file and a PDF](docs/images/export-light.png) | ![Two pages of an exported PDF: its front page with the contents, and a server with its parts](docs/images/export-pdf-light.png) |
 | Choosing what goes in an export | Two pages of the PDF it makes |
+| ![The network map, with two switches in the middle, the devices around them and the port at each end of a cable](docs/images/network-map-light.png) | ![Two racks side by side from the front, with the devices in their units](docs/images/racks-dark.png) |
+| The network map, with a dashed line where a connection is only suggested | What is in each rack, seen from the front |
 
 ## Try it
 
@@ -100,7 +104,6 @@ database keeps the one it was first started with, so keep that volume too.
   dates and the details the devices report over SNMP, SSH and their APIs.
 - Keep the history of every change. Things that disappear are marked as
   retired with a date, not deleted.
-- Show a rack view and a map of the network.
 
 ## What it will not do
 
@@ -117,7 +120,7 @@ database keeps the one it was first started with, so keep that volume too.
 5. SNMP, SSH and network discovery. *(done)*
 6. Active Directory. *(done)*
 7. Excel and PDF exports. *(done)*
-8. Rack view and network map.
+8. Rack view and network map. *(done)*
 9. Vendor APIs.
 10. First public release.
 

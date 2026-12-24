@@ -31,7 +31,7 @@ def _yes(given: bool) -> str:
 def _cell(field: Field, value: str) -> Any:
     if not value:
         return None
-    if field.type in ("number", "vlan"):
+    if field.type in ("number", "units", "vlan"):
         return int(value)
     return _date(value) if field.type == "date" else value
 
@@ -184,6 +184,14 @@ def _detail_sheets(found: Contents) -> list[dict[str, Any]]:
     if links:
         columns = ("Name", "Kind", "Link", "Other", "Kind of other", "Other is", "ID", "Other ID")
         result.append(_sheet("Links", columns, links))
+
+    if found.places:
+        rows = [
+            [one.rack.name, one.unit, one.height, *_whose(one.asset), one.rack_id, one.asset_id]
+            for one in found.places
+        ]
+        columns = ("Rack", "Lowest unit", "Units", "Name", "Kind", "Rack ID", "ID")
+        result.append(_sheet("Racks from the front", columns, rows))
 
     facts: list[Row] = []
     # Per title: every column that one of the sources has in it, and the rows by column.

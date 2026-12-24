@@ -37,8 +37,11 @@ from app.fields import (
     LISTED_PARTS,
     MACHINE_ACCOUNT,
     MACHINE_KINDS,
+    MOST_UNITS,
     PRIVATE_KINDS,
     PRIVATE_SUBJECTS,
+    RACK,
+    RACKED,
     WITH_PARTS,
 )
 from app.models import (
@@ -47,6 +50,7 @@ from app.models import (
     Component,
     Identifier,
     Join,
+    RackPlace,
     Relationship,
     Source,
     SourceRecord,
@@ -194,6 +198,7 @@ def _show(
             if any(part.kind == kind for part in parts)
         ],
         listed_heads=LISTED_HEADS,
+        **_rack_context(db, asset),
         may_join=asset.kind == MACHINE_ACCOUNT or not KINDS[asset.kind].directory,
         accounts_only={record.id for record in records if _account_only(asset, record)},
         part_kinds=COMPONENT_KINDS,
@@ -202,6 +207,15 @@ def _show(
         status=status,
         **extra,
     )
+
+
+def _rack_context(db: Session, asset: Asset) -> dict:
+    """What the page shows of racks: the contents of one, or where a device is."""
+    if asset.kind == RACK:
+        return {"rack": ledger.draw(asset, ledger.places_in(db, [asset.id])[asset.id])}
+    if asset.kind == RACKED:
+        return {"racked": True, "place": ledger.place_of(db, asset)}
+    return {}
 
 
 def _by_words(links: Iterable[tuple]) -> dict[str, list[tuple]]:
@@ -377,7 +391,12 @@ def drop_own(
 
 
 def _apply(
-    request: Request, db: Session, caller: Caller, asset: Asset, act: Callable[[], object]
+    request: Request,
+    db: Session,
+    caller: Caller,
+    asset: Asset,
+    act: Callable[[], object],
+    then: str = "",
 ) -> Response:
     """Make one change from the asset's own page; a refusal is shown on that page."""
     try:
@@ -386,7 +405,7 @@ def _apply(
         db.rollback()
         return _show(request, db, caller, asset, error=str(exc), status=400)
     db.commit()
-    return redirect(f"/assets/{asset.id}")
+    return redirect(then or f"/assets/{asset.id}")
 
 
 @router.post("/{asset_id}/retire")
@@ -620,8 +639,8 @@ def new_link(
     )
 
 
-def _chosen(form: dict[str, str]) -> int:
-    raw = form.get("other", "")
+def _chosen(form: dict[str, str], key: str = "other") -> int:
+    raw = form.get(key, "")
     if not (raw.isascii() and raw.isdigit()) or len(raw) > 18:
         raise HTTPException(404)
     return int(raw)
@@ -639,8 +658,10 @@ def add_link(
 ) -> Response:
     asset, other = _lock_both(db, asset_id, _chosen(form))
     kind, actor = form.get("kind", ""), Actor(caller.name)
+    # The network map offers to make its suggestions links.
+    then = "/map" if form.get("back") == "map" else ""
     return _apply(
-        request, db, caller, asset, lambda: ledger.add_link(db, asset, other, kind, actor)
+        request, db, caller, asset, lambda: ledger.add_link(db, asset, other, kind, actor), then
     )
 
 
@@ -659,6 +680,96 @@ def remove_link(
     asset = _load(db, asset_id)
     return _apply(
         request, db, caller, asset, lambda: ledger.remove_link(db, link, Actor(caller.name))
+    )
+
+
+# ---- racks ----
+
+
+@router.get("/{rack_id}/place")
+def choose_racked(
+    request: Request, db: Db, caller: Editor, rack_id: RowId, unit: Short = "", q: Short = ""
+) -> Response:
+    """Which device to put in this rack."""
+    rack = _load(db, rack_id)
+    if rack.kind != RACK:
+        raise HTTPException(404)
+    query = (
+        select(Asset, RackPlace)
+        .outerjoin(RackPlace, RackPlace.asset_id == Asset.id)
+        .options(joinedload(RackPlace.rack))
+        .where(Asset.kind == RACKED, Asset.status == "active")
+        # Those without a place are most likely what someone looks for.
+        .order_by(RackPlace.asset_id.is_not(None), func.lower(Asset.name), Asset.id)
+        .limit(_LINK_RESULTS)
+    )
+    if q.strip():
+        query = query.where(ledger.contains(q))
+    return page(
+        request,
+        "rack_choose.html",
+        caller,
+        asset=rack,
+        unit=unit,
+        q=q,
+        results=db.execute(query).all(),
+        limit=_LINK_RESULTS,
+    )
+
+
+def _place_page(
+    request: Request, db: Session, caller: Caller, asset: Asset, filled: dict, **more
+) -> Response:
+    racks = db.scalars(ledger.listed(RACK, "active", people=True)).all()
+    place = ledger.place_of(db, asset)
+    return page(
+        request,
+        "rack_place.html",
+        caller,
+        asset=asset,
+        place=place,
+        racks=racks,
+        filled=filled,
+        most=MOST_UNITS,
+        **more,
+    )
+
+
+@router.get("/{asset_id}/rack")
+def place_form(
+    request: Request, db: Db, caller: Editor, asset_id: RowId, rack: Short = "", unit: Short = ""
+) -> Response:
+    asset = _load(db, asset_id)
+    if asset.kind != RACKED:
+        raise HTTPException(404)
+    now = ledger.place_of(db, asset)
+    filled = {
+        "rack": rack or (str(now.rack_id) if now else ""),
+        "unit": unit or (str(now.unit) if now else ""),
+        "height": str(now.height) if now else "1",
+    }
+    return _place_page(request, db, caller, asset, filled)
+
+
+@router.post("/{asset_id}/rack")
+def place(request: Request, db: Db, caller: Editor, form: CheckedForm, asset_id: RowId) -> Response:
+    asset, rack = _lock_both(db, asset_id, _chosen(form, "rack"))
+    try:
+        ledger.place(db, asset, rack, form, Actor(caller.name))
+    except AssetError as exc:
+        db.rollback()
+        return _place_page(request, db, caller, asset, form, error=str(exc), status=400)
+    db.commit()
+    return redirect(f"/assets/{rack.id}")
+
+
+@router.post("/{asset_id}/rack/remove")
+def take_out(
+    request: Request, db: Db, caller: Editor, form: CheckedForm, asset_id: RowId
+) -> Response:
+    asset = _load_locked(db, asset_id)
+    return _apply(
+        request, db, caller, asset, lambda: ledger.take_out(db, asset, Actor(caller.name))
     )
 
 

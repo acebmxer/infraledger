@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Network map{% endblock %}
+{% block head %}
+  {# The library adds a style of its own, which the page's rules forbid, unless this is here. #}
+  <template id="__________cytoscape_stylesheet"></template>
+  <script src="/static/vendor/cytoscape-3.35.1.min.js" defer></script>
+  <script src="/static/map.js" defer></script>
+{% endblock %}
+{% block content %}
+{% macro end(node) %}{% if node.asset_id %}<a href="/assets/{{ node.asset_id }}">{{ node.name }}</a>{% else %}{{ node.name }} <span class="badge">Not recorded</span>{% endif %}{% endmacro %}
+{% set editor = caller.may("editor") %}
+{% if found.lines %}
+<section class="card card-flush">
+  <h2 class="card-title">
+    <span class="legend"><span class="legend-line"></span> Reported or linked by hand <span class="legend-line legend-dashed"></span> Suggested</span>
+    <span class="button-row" id="map-buttons" hidden>
+      <button type="button" class="btn btn-quiet" data-map="in" aria-label="Zoom in">+</button>
+      <button type="button" class="btn btn-quiet" data-map="out" aria-label="Zoom out">−</button>
+      <button type="button" class="btn btn-quiet" data-map="fit">Show all</button>
+    </span>
+  </h2>
+  <div class="map" id="map" role="img" aria-label="Drawing of the connections that are listed below" data-map="{{ drawing|tojson|forceescape }}"></div>
+  <p class="empty" id="map-chosen" role="status">Choose a device in the drawing to see its cables. Drag to move, and turn the mouse wheel to zoom.</p>
+  <noscript><p class="empty">The drawing needs JavaScript. The list below has the same connections.</p></noscript>
+</section>
+<section class="card card-flush">
+  <h2 class="card-title">Connections ({{ found.lines|length }})</h2>
+  <table class="table">
+    <thead><tr><th>Device</th><th>Port</th><th>Connected to</th><th>Port</th><th>Known by</th>{% if editor %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+      {% for line in found.lines %}
+      <tr>
+        <td class="long">{{ end(line.a) }}</td><td class="long">{{ line.a_port }}</td><td class="long">{{ end(line.b) }}</td><td class="long">{{ line.b_port }}</td>
+        <td class="long"><span class="badge{% if line.how == 'suggested' %} badge-warn{% endif %}">{{ how[line.how] }}</span> <span class="dim">{{ line.note }}</span></td>
+        {% if editor %}<td class="end">
+          {% if line.how == "suggested" %}<form method="post" action="/assets/{{ line.a.asset_id }}/links/new" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="kind" value="connected_to">
+            <input type="hidden" name="other" value="{{ line.b.asset_id }}">
+            <input type="hidden" name="back" value="map">
+            <button type="submit" class="btn btn-quiet">Yes, link them</button>
+          </form>{% endif %}
+        </td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if strangers %}<p class="empty">"Not recorded" is a neighbour that a device names and that InfraLedger cannot match to anything it has a record of. It is matched by itself once a source reads it.</p>{% endif %}
+</section>
+{% else %}
+<section class="card card-flush"><p class="empty">No connections are known yet. Switches that are <a href="/sources">read over SNMP</a> tell what is connected to them. For anything else, open a device and add a link "connected to".</p></section>
+{% endif %}
+{% if found.loose %}
+<section class="card card-flush">
+  <h2 class="card-title">Not on the map ({{ found.loose|length }})</h2>
+  <p class="empty">Nothing is known about how these devices are connected.{% if editor %} To add one, link it to the device at the other end of its cable.{% endif %}</p>
+  <table class="table">
+    <tbody>
+      {% for device in found.loose %}
+      <tr><td class="long"><a href="/assets/{{ device.id }}">{{ device.name }}</a></td><td>{{ device.shown.device_type }}</td>{% if editor %}<td class="end"><a class="btn btn-quiet" href="/assets/{{ device.id }}/links/new?kind=connected_to">Add a link</a></td>{% endif %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

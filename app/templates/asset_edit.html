@@ -24,7 +24,7 @@
         {% for option in field.options %}<option{% if option == value %} selected{% endif %}>{{ option }}</option>{% endfor %}
       </select>
       {% else %}
-      <input id="f_{{ field.key }}" name="{{ field.key }}" type="{{ 'date' if field.type == 'date' else 'text' }}" value="{{ value }}" maxlength="500" autocomplete="off" spellcheck="false"{% if field.type in ("number", "vlan") %} inputmode="numeric"{% endif %}{% if field.key == "name" %} required{% if not asset %} autofocus{% endif %}{% endif %}>
+      <input id="f_{{ field.key }}" name="{{ field.key }}" type="{{ 'date' if field.type == 'date' else 'text' }}" value="{{ value }}" maxlength="500" autocomplete="off" spellcheck="false"{% if field.type in ("number", "units", "vlan") %} inputmode="numeric"{% endif %}{% if field.key == "name" %} required{% if not asset %} autofocus{% endif %}{% endif %}>
       {% endif %}
       {% if field.hint %}<p class="hint">{{ field.hint }}</p>{% endif %}
     </div>

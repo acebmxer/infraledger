@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import ColumnElement, Select, delete, func, or_, select, text, tuple_, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.collectors.base import Part
 from app.fields import (
@@ -26,13 +26,18 @@ from app.fields import (
     MACHINE_KINDS,
     MAX_LONG,
     MAX_TEXT,
+    MOST_UNITS,
     PRIVATE_KINDS,
     PRIVATE_SUBJECTS,
+    RACK,
+    RACKED,
     TOLD_ONCE,
+    USUAL_UNITS,
     WITH_PARTS,
     FieldError,
     clean,
     parse_date,
+    parse_units,
 )
 from app.models import (
     Asset,
@@ -42,6 +47,7 @@ from app.models import (
     Component,
     Join,
     LifecyclePeriod,
+    RackPlace,
     Relationship,
     Source,
     SourceRecord,
@@ -283,6 +289,8 @@ def edit(
             asset.values.remove(own[key])
     if "name" not in resolve(asset.values):
         raise AssetError("A name is needed.")
+    if asset.kind == RACK:
+        _still_fits(db, asset)
     return _settle(db, asset, before, actor)
 
 
@@ -356,6 +364,7 @@ def retire(db: Session, asset: Asset, actor: Actor, *, removed_on: str, today: d
         raise AssetError(
             f"Removed cannot be before the installed date, {period.installed_on.isoformat()}."
         )
+    _take_out(db, asset, actor)
     period.removed_on = removed
     asset.status = "retired"
     asset.revision += 1
@@ -497,6 +506,166 @@ def remove_component(
         raise AssetError(f"Removed cannot be before it was added, {part.added_on.isoformat()}.")
     part.removed_on = removed
     _record(db, part.asset, actor, "part removed", component_words(part), new=removed.isoformat())
+
+
+# ---- racks ----
+
+
+def rack_height(rack: Asset) -> int:
+    # An older version allowed any number.
+    return min(int(resolve(rack.values).get("height") or USUAL_UNITS), MOST_UNITS)
+
+
+def place_of(db: Session, asset: Asset) -> RackPlace | None:
+    return db.get(RackPlace, asset.id, populate_existing=True)
+
+
+def places_in(db: Session, rack_ids: Iterable[int]) -> dict[int, list[RackPlace]]:
+    """What is in each of these racks, from the top down."""
+    found: dict[int, list[RackPlace]] = {rack_id: [] for rack_id in rack_ids}
+    query = (
+        select(RackPlace)
+        .where(RackPlace.rack_id.in_(found))
+        .options(joinedload(RackPlace.asset))
+        .order_by(RackPlace.unit.desc())
+    )
+    for place in db.scalars(query.execution_options(populate_existing=True)):
+        found[place.rack_id].append(place)
+    return found
+
+
+@dataclass(frozen=True)
+class Unit:
+    """One unit of a rack as it is drawn. A device is drawn from its highest unit down."""
+
+    number: int
+    place: RackPlace | None
+    # Whether the device that is in it starts here.
+    starts: bool = False
+
+
+def draw(rack: Asset, places: Iterable[RackPlace]) -> list[Unit]:
+    """The front of a rack, from the top down."""
+    taken = {unit: place for place in places for unit in range(place.unit, place.top + 1)}
+    return [
+        Unit(unit, taken.get(unit), unit in taken and taken[unit].top == unit)
+        for unit in range(rack_height(rack), 0, -1)
+    ]
+
+
+def _still_fits(db: Session, rack: Asset) -> None:
+    height = rack_height(rack)
+    for place in places_in(db, [rack.id])[rack.id]:
+        if place.top > height:
+            raise AssetError(
+                f"{place.asset.name} is in {place.units}, so the rack cannot be {height} high."
+            )
+
+
+def _why_not(db: Session, rack: Asset, unit: int, height: int, but: int) -> str:
+    """Why nothing can be in these units, or nothing. ``but`` is the asset to put there."""
+    top, most = unit + height - 1, rack_height(rack)
+    if top > most:
+        return f"{rack.name} has {most} units, and this would need unit {top}."
+    for place in places_in(db, [rack.id])[rack.id]:
+        if place.asset_id != but and place.unit <= top and unit <= place.top:
+            return f"{place.asset.name} is in {place.units} of {rack.name} already."
+    return ""
+
+
+def _put_in(
+    db: Session, asset: Asset, rack: Asset, unit: int, height: int, actor: Actor
+) -> RackPlace:
+    """Write down a place that is known to be free."""
+    before = place_of(db, asset)
+    place = RackPlace(asset_id=asset.id, rack_id=rack.id, unit=unit, height=height)
+    if before is not None:
+        old = f"{before.rack.name}, {before.units}"
+        _record(db, before.rack, actor, "changed", before.units.capitalize(), asset.name)
+        db.delete(before)
+        db.flush()
+    else:
+        old = ""
+    db.add(place)
+    db.flush()
+    _record(db, asset, actor, "changed", "Rack", old, f"{rack.name}, {place.units}")
+    _record(db, rack, actor, "changed", place.units.capitalize(), "", asset.name)
+    return place
+
+
+def _take_out(db: Session, asset: Asset, actor: Actor) -> RackPlace | None:
+    place = place_of(db, asset)
+    if place is None:
+        return None
+    _record(db, asset, actor, "changed", "Rack", f"{place.rack.name}, {place.units}")
+    _record(db, place.rack, actor, "changed", place.units.capitalize(), asset.name)
+    db.delete(place)
+    db.flush()
+    return place
+
+
+def place(db: Session, asset: Asset, rack: Asset, given: Mapping[str, str], actor: Actor) -> None:
+    """Put a device in a rack, or move it. The caller has locked both."""
+    if asset.kind != RACKED or rack.kind != RACK:
+        raise AssetError("Only a physical device has a place in a rack.")
+    if "retired" in (asset.status, rack.status):
+        raise AssetError("One of these is retired. Put it back in service first.")
+    try:
+        unit = parse_units(given.get("unit", ""), "Lowest unit")
+        height = parse_units(given.get("height", ""), "Height in units")
+    except FieldError as exc:
+        raise AssetError(str(exc)) from exc
+    now = place_of(db, asset)
+    if now and (now.rack_id, now.unit, now.height) == (rack.id, unit, height):
+        return
+    why = _why_not(db, rack, unit, height, asset.id)
+    if why:
+        raise AssetError(why)
+    _put_in(db, asset, rack, unit, height, actor)
+
+
+def take_out(db: Session, asset: Asset, actor: Actor) -> None:
+    if _take_out(db, asset, actor) is None:
+        raise AssetError("This is not in a rack.")
+
+
+def _join_places(db: Session, kept: Asset, absorbed: Asset, actor: Actor) -> dict:
+    """Two that are one thing have one place, and the contents of two racks are in one.
+    Returns what ``_separate_places`` needs."""
+    moved: dict = {"place": None, "racked": []}
+    was = _take_out(db, absorbed, actor)
+    if was is not None:
+        # The place is its own again when they are taken apart.
+        moved["place"] = [was.rack_id, was.unit, was.height]
+        if place_of(db, kept) is None:
+            _put_in(db, kept, was.rack, was.unit, was.height, actor)
+    if kept.kind == RACK:
+        for item in places_in(db, [absorbed.id])[absorbed.id]:
+            asset, unit, height = item.asset, item.unit, item.height
+            if _why_not(db, kept, unit, height, asset.id):
+                _take_out(db, asset, actor)
+            else:
+                _put_in(db, asset, kept, unit, height, actor)
+                moved["racked"].append(asset.id)
+    return moved
+
+
+def _separate_places(
+    db: Session, root: Asset, absorbed: Asset, moved: Mapping, actor: Actor
+) -> None:
+    if moved.get("place"):
+        rack_id, unit, height = moved["place"]
+        now = place_of(db, root)
+        if now and [now.rack_id, now.unit, now.height] == moved["place"]:
+            _take_out(db, root, actor)
+        rack = final(db, db.get_one(Asset, rack_id))
+        if rack.status == "active" and not _why_not(db, rack, unit, height, absorbed.id):
+            _put_in(db, absorbed, rack, unit, height, actor)
+    for item in places_in(db, [root.id])[root.id]:
+        asset, unit, height = item.asset, item.unit, item.height
+        if asset.id in moved.get("racked", ()):
+            if not _why_not(db, absorbed, unit, height, asset.id):
+                _put_in(db, asset, absorbed, unit, height, actor)
 
 
 # ---- links ----
@@ -798,6 +967,7 @@ def sync_retire(
 ) -> None:
     """Retire something a source no longer has, on the day that became known. A person
     confirming it is the actor then."""
+    _take_out(db, asset, actor)
     period = asset.periods[-1]
     period.removed_on = max(min(removed, today), period.installed_on)
     asset.status = "retired"
@@ -979,14 +1149,15 @@ def _absorb(
         mine.installed_on, mine.installed_assumed = other.installed_on, other.installed_assumed
     absorbed.status, absorbed.joined_to_id = "joined", kept.id
     absorbed.revision += 1
-    db.add(
-        Join(kept_id=kept.id, absorbed_id=absorbed.id, actor=actor.name, reason=reason, moved=moved)
-    )
+    joined = Join(kept_id=kept.id, absorbed_id=absorbed.id, actor=actor.name, reason=reason)
+    joined.moved = moved
+    db.add(joined)
     db.flush()
     for table, ids in ((SourceRecord, moved["records"]), (AssetValue, values), (Component, parts)):
         db.execute(update(table).where(table.id.in_(ids)).values(asset_id=kept.id))
     _reload(db, kept, absorbed)
     _record(db, kept, actor, "joined", reason, new=absorbed.name)
+    joined.moved = moved | _join_places(db, kept, absorbed, actor)
     _settle(db, kept, before, actor)
     return kept
 
@@ -1076,6 +1247,7 @@ def separate(db: Session, join: Join, actor: Actor) -> Asset:
     absorbed.revision += 1
     _record(db, root, actor, "separated", new=absorbed.name)
     _record(db, absorbed, actor, "separated", new=root.name)
+    _separate_places(db, root, absorbed, moved, actor)
     _settle(db, root, before, actor)
     reject(db, root, absorbed, actor)
     return absorbed

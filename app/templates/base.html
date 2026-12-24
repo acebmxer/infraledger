@@ -21,6 +21,8 @@
     <a class="brand" href="/">{{ brand_mark() }}<span class="brand-name">Infra<span class="brand-accent">Ledger</span></span></a>
     <nav class="nav" aria-label="Main">
       {{ navlink("/", "overview", "Overview", path == "/") }}
+      {{ navlink("/racks", "rack", "Rack view", path == "/racks") }}
+      {{ navlink("/map", "map", "Network map", path == "/map") }}
       {{ navlink("/changes", "changes", "Changes", path == "/changes") }}
       {{ navlink("/sources", "sources", "Sources", path.startswith("/sources")) }}
       {{ navlink("/duplicates", "duplicates", "Duplicates", path.startswith("/duplicates")) }}

@@ -44,7 +44,8 @@ As an admin:
   history.
 - **Links**: a neighbour that a switch reports, and that is known here by its
   network card or serial number, is linked. A name alone is not enough. If the
-  device at the other end is off, the link stays.
+  device at the other end is off, the link stays. The [network map](network-map.md)
+  draws them, with their ports.
 - **Tables** on the device's page: neighbours, port status, VLANs, temperatures,
   and the MAC and IP addresses that it has seen lately. Addresses of something
   known are linked to it. These show the last reading and have no history.

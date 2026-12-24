@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ "Move " ~ asset.name if place else "Put " ~ asset.name ~ " in a rack" }}{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></p>{% endblock %}
+{% block content %}
+{% if racks %}
+<section class="card">
+  {% if place %}<p class="lead">Now in <a href="/assets/{{ place.rack_id }}">{{ place.rack.name }}</a>, {{ place.units }}.</p>{% endif %}
+  <form method="post" action="/assets/{{ asset.id }}/rack" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="rack">Rack</label>
+    <select id="rack" name="rack" required>
+      {% for rack in racks %}<option value="{{ rack.id }}"{% if rack.id|string == filled.rack %} selected{% endif %}>{{ rack.name }}</option>{% endfor %}
+    </select>
+    <label for="unit">Lowest unit</label>
+    <input id="unit" name="unit" type="number" min="1" max="{{ most }}" value="{{ filled.unit }}" required>
+    <p class="hint">Unit 1 is at the bottom.</p>
+    <label for="height">Height in units</label>
+    <input id="height" name="height" type="number" min="1" max="{{ most }}" value="{{ filled.height }}" required>
+    <div class="button-row">
+      <button type="submit" class="btn btn-primary">Save</button>
+      <a class="btn" href="/assets/{{ asset.id }}">Cancel</a>
+    </div>
+  </form>
+  {% if place %}
+  <form method="post" action="/assets/{{ asset.id }}/rack/remove" class="below">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="btn btn-danger">Take it out of the rack</button>
+  </form>
+  {% endif %}
+</section>
+{% else %}
+<section class="card card-flush"><p class="empty">No rack is recorded yet. <a href="/assets/new?kind=rack">Add a rack</a> first.</p></section>
+{% endif %}
+{% endblock %}

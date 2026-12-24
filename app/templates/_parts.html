@@ -45,3 +45,25 @@
 </nav>
 {% endif %}
 {% endmacro %}
+
+{#- A rack from the front: a table, so that it needs no script and reads well aloud. -#}
+{% macro rack_front(asset, units, may_place) %}
+<table class="rack">
+  <caption class="sr-only">{{ asset.name }}, from the highest unit down</caption>
+  <colgroup><col class="rack-numbers"><col></colgroup>
+  <thead class="sr-only"><tr><th>Unit</th><th>Device</th></tr></thead>
+  <tbody>
+    {% for unit in units %}
+    <tr>
+      <th scope="row">{{ unit.number }}</th>
+      {% if unit.starts %}
+      {% set device = unit.place.asset %}
+      <td class="rack-device"{% if unit.place.height > 1 %} rowspan="{{ unit.place.height }}"{% endif %}><a href="/assets/{{ device.id }}"><span class="rack-name">{{ device.name }}</span> <span class="dim">{{ device.shown.model or device.shown.device_type }}</span></a></td>
+      {% elif not unit.place %}
+      <td class="rack-free">{% if may_place %}<a href="/assets/{{ asset.id }}/place?unit={{ unit.number }}" aria-label="Put a device in unit {{ unit.number }}">Put a device here</a>{% endif %}</td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}

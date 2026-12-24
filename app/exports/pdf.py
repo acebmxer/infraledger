@@ -188,12 +188,24 @@ def _asset(found: Contents, asset: Asset) -> dict[str, Any] | None:
         facts.append((made, f"{period.installed_on}{assumed}"))
         if period.removed_on:
             facts.append((gone, str(period.removed_on)))
+    facts += [
+        ("Rack", f"{one.rack.name}, {one.units}")
+        for one in found.places
+        if one.asset_id == asset.id
+    ]
     linked: dict[str, list[str]] = {}
     for _, words, other in found.links[asset.id]:
         name = other.name + (" (retired)" if other.status == "retired" else "")
         linked.setdefault(words, []).append(name)
 
     tables = _parts(found, asset)
+    contents = [
+        [one.units.capitalize(), one.asset.name, one.asset.shown.get("model", "")]
+        for one in found.places
+        if one.rack_id == asset.id
+    ]
+    if contents:
+        tables.insert(0, _table("From the top down", ("Units", "Device", "Model"), contents))
     reports = []
     for record in found.records.get(asset.id, ()):
         left_out = []

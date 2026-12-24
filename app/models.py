@@ -325,6 +325,36 @@ class Relationship(Base):
     to_asset: Mapped[Asset] = relationship(foreign_keys=[to_id])
 
 
+class RackPlace(Base):
+    """Where a device is in a rack. Only a person says so; app/assets.py keeps two devices
+    from having the same unit."""
+
+    __tablename__ = "rack_places"
+    __table_args__ = (
+        CheckConstraint("asset_id <> rack_id", name="not_itself"),
+        CheckConstraint("unit >= 1 AND height >= 1", name="units"),
+    )
+
+    asset_id: Mapped[int] = mapped_column(
+        ForeignKey("assets.id"), primary_key=True, autoincrement=False
+    )
+    rack_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    # The lowest unit it takes, counted from 1 at the bottom, and how many it takes.
+    unit: Mapped[int]
+    height: Mapped[int]
+
+    asset: Mapped[Asset] = relationship(foreign_keys=[asset_id])
+    rack: Mapped[Asset] = relationship(foreign_keys=[rack_id])
+
+    @property
+    def top(self) -> int:
+        return self.unit + self.height - 1
+
+    @property
+    def units(self) -> str:
+        return f"units {self.unit}–{self.top}" if self.height > 1 else f"unit {self.unit}"
+
+
 class SourceRecord(Base):
     """What one source says about one object. Without an asset it is something that is
     only shown on the source's page, such as a pool or a backup job."""

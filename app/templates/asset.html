@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_parts.html" import changes_table, status_badge %}
+{% from "_parts.html" import changes_table, rack_front, status_badge %}
 {% block title %}{{ asset.name }}{% endblock %}
 {% block above %}<p class="breadcrumb"><a href="/assets?kind={{ asset.kind }}">{{ kind.plural }}</a></p>{% endblock %}
 {% block heading %}{{ asset.name }} {{ status_badge(asset) }}{% endblock %}
@@ -40,6 +40,13 @@
           </form>{% endif %}</span>
         {%- endif %}</dd>
       {% endfor %}
+      {% if place or (racked and editor and asset.status == "active") %}
+      <dt>Rack</dt><dd>
+        {%- if place %}<a href="/assets/{{ place.rack_id }}">{{ place.rack.name }}</a>, {{ place.units }}{% if place.rack.status == "retired" %} <span class="badge">Retired</span>{% endif %}
+        {%- if editor %} <a class="aside" href="/assets/{{ asset.id }}/rack">Move or take out</a>{% endif %}
+        {%- else %}<a href="/assets/{{ asset.id }}/rack">Put it in a rack</a>{% endif %}</dd>
+      {% endif %}
+      {% if racked and asset.status == "active" %}<dt>Connections</dt><dd><a href="/map#a{{ asset.id }}">Show on the network map</a></dd>{% endif %}
     </dl>
   </section>
 
@@ -100,6 +107,13 @@
     {% endif %}
   </section>
 </div>
+
+{% if rack %}
+<section class="card">
+  <h2 class="card-title">Front of the rack {% if editor and asset.status == "active" %}<a class="btn btn-quiet" href="/assets/{{ asset.id }}/place">Put a device in it</a>{% endif %}</h2>
+  {{ rack_front(asset, rack, editor and asset.status == "active") }}
+</section>
+{% endif %}
 
 {% for record in records %}
 <section class="card">

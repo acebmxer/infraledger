@@ -19,6 +19,7 @@ from app.models import (
     AssetValue,
     Change,
     Component,
+    RackPlace,
     Relationship,
     Source,
     SourceRecord,
@@ -81,6 +82,8 @@ class Contents:
     records: dict[int, list[SourceRecord]] = field(default_factory=dict)
     # Per asset, as on its page: (the link, its words read from there, the other asset).
     links: dict[int, list[tuple[Relationship, str, Asset]]] = field(default_factory=dict)
+    # Of these devices, and in these racks.
+    places: list[RackPlace] = field(default_factory=list)
     jobs: list[SourceRecord] = field(default_factory=list)
     # (record, name, ports, who has it already), as on the page of a network discovery.
     found: list[tuple] = field(default_factory=list)
@@ -231,6 +234,14 @@ def _assets(
 
     if choice.details:
         _links(db, found, assets, chosen)
+        found.places = list(
+            db.scalars(
+                select(RackPlace)
+                .where(or_(RackPlace.asset_id.in_(chosen), RackPlace.rack_id.in_(chosen)))
+                .options(joinedload(RackPlace.asset), joinedload(RackPlace.rack))
+                .order_by(RackPlace.rack_id, RackPlace.unit.desc())
+            )
+        )
 
 
 def _links(db: Session, found: Contents, assets: Sequence[Asset], chosen: Select) -> None:

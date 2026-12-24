@@ -12,6 +12,13 @@ what changes in it.
 
 ### Added
 
+- **Network map.** A drawing and a list of which device is connected to which, and on
+  which port, from the neighbours that switches report and the links made by hand. Where
+  only a network card was seen on a port, the connection is suggested as a dashed line,
+  to be confirmed with one click. See [the guide](docs/network-map.md).
+- **Rack view.** Devices are placed in the units of a rack and shown from the front, all
+  racks side by side. Moving a device is in its history and in that of the rack, and the
+  exports have the positions too. See [the guide](docs/racks.md).
 - **Exports to Excel and PDF.** Everything, one kind, what a source reports, a filtered
   list, one asset or the changes between two dates, for everyone who can sign in. The file
   says when each source was last read. See [the guide](docs/exports.md).

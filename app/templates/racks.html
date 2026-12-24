@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_parts.html" import rack_front %}
+{% block title %}Rack view{% endblock %}
+{% block buttons %}{% if caller.may("editor") %}<a class="btn btn-primary" href="/assets/new?kind=rack">Add a rack</a>{% endif %}{% endblock %}
+{% block content %}
+{% if racks %}
+<div class="racks">
+  {% for rack, units, free in racks %}
+  <section class="card">
+    <h2 class="card-title"><a class="as-typed" href="/assets/{{ rack.id }}">{{ rack.name }}</a></h2>
+    <p class="hint rack-about">{{ [rack.shown.location]|select|join }}{% if rack.shown.location %} · {% endif %}{{ free }} of {{ units|length }} units free</p>
+    {{ rack_front(rack, units, caller.may("editor")) }}
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<section class="card card-flush"><p class="empty">No rack is recorded yet.{% if caller.may("editor") %} <a href="/assets/new?kind=rack">Add a rack</a>, then put devices in it.{% endif %}</p></section>
+{% endif %}
+{% endblock %}

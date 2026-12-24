@@ -18,6 +18,8 @@ VIEWER = {
     ("GET", "/assets/{asset_id}"),
     ("GET", "/assets/{asset_id}/history"),
     ("GET", "/changes"),
+    ("GET", "/map"),
+    ("GET", "/racks"),
     ("GET", "/duplicates"),
     ("GET", "/export"),
     ("POST", "/export"),
@@ -127,7 +129,7 @@ def test_pages_use_nothing_the_content_policy_blocks(sign_in):
     for method, path in ADDRESSES:
         if method == "GET":
             page = browser.get(_fill(path)).text
-            assert not re.search(r"<style|<script| style=| on\w+=", page), path
+            assert not re.search(r"<style|<script(?! src=\"/static/)| style=| on\w+=", page), path
 
 
 def test_there_is_no_open_api_page(open_browser):

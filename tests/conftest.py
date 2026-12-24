@@ -11,8 +11,10 @@ import os
 import re
 import secrets
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,11 +22,12 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
-from app import credentials, sources
+from app import credentials, sources, sync
+from app.collectors.base import Listing, Observed
 from app.config import Settings, database_url
 from app.db import make_engine, upgrade_schema
 from app.main import create_app
-from app.models import Base, Source, User
+from app.models import Base, Source, SyncRun, User
 from app.security import hash_password
 from tests.fake_xo import TOKEN, FakeXo
 
@@ -172,3 +175,45 @@ def source(db: Session, settings: Settings, xo: FakeXo) -> Source:
     found = sources.create(db, "xo", form)
     db.commit()
     return found
+
+
+@pytest.fixture
+def reads(monkeypatch) -> dict[int, Listing]:
+    """What each source reports, by its ID, in place of a real connection."""
+    said: dict[int, Listing] = {}
+    monkeypatch.setattr(sources, "open_client", lambda db, source, _: nullcontext(source.id))
+    fake = SimpleNamespace(read=lambda source_id: said[source_id])
+    monkeypatch.setattr(sources, "collector", lambda source: fake)
+    return said
+
+
+@pytest.fixture
+def make(db):
+    def add(name: str, kind: str = "ssh", **settings: object) -> Source:
+        settings = {"interval_minutes": 60, "host": name, "port": 22} | settings
+        source = Source(
+            name=name, kind=kind, rank=sources.KINDS[kind].rank, settings=settings, status={}
+        )
+        db.add(source)
+        db.commit()
+        return source
+
+    return add
+
+
+@pytest.fixture
+def say(engine, settings, db, reads):
+    """One sync in which this source reports exactly these."""
+
+    def run(source: Source, *objects: Observed, complete: bool = True) -> SyncRun:
+        reads[source.id] = Listing(list(objects), complete=complete, scopes={""})
+        sync.request(db, source.id, "request", "someone")
+        db.commit()
+        (run_id,) = sync.claim(db)
+        sync.run(engine, settings, run_id)
+        db.expire_all()
+        run = db.get(SyncRun, run_id)
+        assert run.state != "failed", run.error
+        return run
+
+    return run

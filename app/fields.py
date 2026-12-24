@@ -16,7 +16,7 @@ class FieldError(ValueError):
 class Field:
     key: str
     label: str
-    # text, long, date, number, addresses, macs, subnet, vlan or choice
+    # text, long, date, number, units, addresses, macs, subnet, vlan or choice
     type: str = "text"
     options: tuple[str, ...] = ()
     hint: str = ""
@@ -150,7 +150,7 @@ KINDS: dict[str, Kind] = {
         "rack",
         (
             NAME,
-            Field("height", "Height in units", "number"),
+            Field("height", "Height in units", "units", hint="Left empty: 42."),
             Field("manufacturer", "Manufacturer"),
             Field("model", "Model"),
             Field("serial_number", "Serial number"),
@@ -325,6 +325,13 @@ LISTED_HEADS = {
     "trust": ("Trusts", "Domain", "Type", "Direction"),
 }
 
+RACK = "rack"
+# The kind of asset that has a place in a rack.
+RACKED = "device"
+# How high a rack is as long as nobody said, and the highest one there can be.
+USUAL_UNITS = 42
+MOST_UNITS = 100
+
 # The kinds of asset that a person can add parts to.
 WITH_PARTS = ("device", "vm")
 
@@ -361,6 +368,14 @@ def parse_date(raw: str, label: str) -> dt.date:
         raise FieldError(f"{label} is not a date.") from exc
 
 
+def parse_units(raw: str, label: str) -> int:
+    value = raw.strip()
+    known = value.isascii() and value.isdigit() and len(value) < 10
+    if not known or not 1 <= int(value) <= MOST_UNITS:
+        raise FieldError(f"{label} must be a whole number from 1 to {MOST_UNITS}.")
+    return int(value)
+
+
 def _mac(raw: str, label: str) -> str:
     digits = re.sub(r"[:.\-]", "", raw.lower())
     if not _MAC.fullmatch(digits):
@@ -392,6 +407,8 @@ def clean(field: Field, raw: str) -> str:
             if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= 1_000_000:
                 raise FieldError(f"{field.label} must be a whole number of 1 or more.")
             return str(int(value))
+        case "units":
+            return str(parse_units(value, field.label))
         case "vlan":
             if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= 4094:
                 raise FieldError("A VLAN is a number from 1 to 4094.")

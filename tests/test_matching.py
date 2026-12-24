@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 import datetime as dt
-from contextlib import nullcontext
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
 
 from app import assets as ledger
-from app import matching, sources, sync
+from app import matching, sync
 from app.assets import Actor, AssetError
-from app.collectors.base import Listing, Neighbour, Observed, Part, Table
+from app.collectors.base import Neighbour, Observed, Part, Table
 from app.collectors.values import serial_key
 from app.models import (
     Asset,
@@ -23,7 +21,6 @@ from app.models import (
     Relationship,
     Source,
     SourceRecord,
-    SyncRun,
 )
 from app.security import utcnow
 
@@ -36,48 +33,6 @@ SOFT = "02:00:00:00:00:0"
 
 def serial(number: str, maker: str = "Dell Inc.") -> tuple[str, str]:
     return ("serial", serial_key(maker, number))
-
-
-@pytest.fixture
-def reads(monkeypatch) -> dict[int, Listing]:
-    """What each source reports, by its ID, in place of a real connection."""
-    said: dict[int, Listing] = {}
-    monkeypatch.setattr(sources, "open_client", lambda db, source, _: nullcontext(source.id))
-    fake = SimpleNamespace(read=lambda source_id: said[source_id])
-    monkeypatch.setattr(sources, "collector", lambda source: fake)
-    return said
-
-
-@pytest.fixture
-def make(db):
-    def add(name: str, kind: str = "ssh", **settings: object) -> Source:
-        settings = {"interval_minutes": 60, "host": name, "port": 22} | settings
-        source = Source(
-            name=name, kind=kind, rank=sources.KINDS[kind].rank, settings=settings, status={}
-        )
-        db.add(source)
-        db.commit()
-        return source
-
-    return add
-
-
-@pytest.fixture
-def say(engine, settings, db, reads):
-    """One sync in which this source reports exactly these."""
-
-    def run(source: Source, *objects: Observed, complete: bool = True) -> SyncRun:
-        reads[source.id] = Listing(list(objects), complete=complete, scopes={""})
-        sync.request(db, source.id, "request", "someone")
-        db.commit()
-        (run_id,) = sync.claim(db)
-        sync.run(engine, settings, run_id)
-        db.expire_all()
-        run = db.get(SyncRun, run_id)
-        assert run.state != "failed", run.error
-        return run
-
-    return run
 
 
 def thing(name: str, *identifiers: tuple[str, str], key: str = "self", **more) -> Observed:
