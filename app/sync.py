@@ -32,7 +32,7 @@ from app.assets import Actor
 from app.collectors.base import CollectorError, Listing, Observed, Part
 from app.collectors.values import tells_apart
 from app.config import Settings
-from app.fields import KINDS
+from app.fields import KINDS, MACHINE_KINDS
 from app.models import (
     Asset,
     AssetValue,
@@ -154,6 +154,19 @@ def forget_old_runs(db: Session) -> None:
             ~exists().where(Change.sync_run_id == SyncRun.id),
         )
     )
+
+
+def forget_people(db: Session, settings: Settings) -> None:
+    """Drop what is kept about people for longer than the source's settings allow."""
+    for source in db.scalars(select(Source).where(Source.kind == "ad")):
+        days = source.settings.get("forget_people_after_days")
+        if not days:
+            continue
+        ledger.hold_syncs(db)
+        limit = dt.timedelta(days=days)
+        gone = ledger.forget_people(db, source, utcnow() - limit, today(settings) - limit)
+        if gone:
+            log.info("forgot %d removed accounts of %r", gone, source.name)
 
 
 def note_deleted(db: Session, source_id: int, external_id: str) -> None:
@@ -529,6 +542,11 @@ def _missing_now(
         if record.gone_at is not None:
             continue
         record.missing_since = record.missing_since or now
+        if asset.kind in MACHINE_KINDS and not sources.KINDS[source.kind].proof:
+            record.missing_runs += 1
+            if record.missing_runs >= 2:
+                ledger.account_gone(db, record, asset, actor)
+            continue
         if asset.status == "retired":
             record.gone_at = now  # a person was first
             continue
@@ -587,6 +605,8 @@ def why_waiting(record: SourceRecord) -> str:
     if record.raw.get("replaced"):
         return "Another device answers at its address now"
     if record.missing_runs == 0:
+        if record.source.kind == "ad":
+            return "Another domain is read now"
         return "Its pool is not connected"
     if record.asset.kind == "device":
         return "A physical device may only be away"

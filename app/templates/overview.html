@@ -9,8 +9,10 @@
 {% if duplicates %}
 <p class="alert alert-warn"><a href="/duplicates">Possible duplicates</a>: {{ duplicates }} {{ "pair waits" if duplicates == 1 else "pairs wait" }} for someone to say whether they are the same thing.</p>
 {% endif %}
+{% for directory in (false, true) if not directory or caller.directory %}
+{% if directory %}<h2 class="tiles-title">Active Directory</h2>{% endif %}
 <div class="tiles">
-  {% for key, kind in kinds.items() %}
+  {% for key, kind in kinds.items() if kind.directory == directory %}
   <a class="tile" href="/assets?kind={{ key }}">
     <span class="tile-label">{{ kind.plural }}</span>
     <span class="tile-value">{{ counts[key].active }}</span>
@@ -18,6 +20,7 @@
   </a>
   {% endfor %}
 </div>
+{% endfor %}
 <section class="card card-flush">
   <h2 class="card-title">Latest changes</h2>
   {% if changes %}

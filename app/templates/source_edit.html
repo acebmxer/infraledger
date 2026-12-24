@@ -29,6 +29,15 @@
   <label for="f_ranges">Address ranges</label>
   <textarea id="f_ranges" name="ranges" rows="4" maxlength="2000" required autocomplete="off" spellcheck="false" placeholder="192.0.2.0/24">{{ "\n" ~ filled.get('ranges', '') }}</textarea>
   <p class="hint">Commas or new lines between them, 4096 addresses at most. Every address is pinged and tried on a few common ports, so enter only networks that you may do that in.</p>
+  {% elif kind_key == "ad" %}
+  <label for="f_address">Domain controller</label>
+  <input id="f_address" name="address" type="text" value="{{ filled.get('address', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="dc1.example.com">
+  <p class="hint">The name or IP address of one controller of the domain. Each domain is a source of its own.</p>
+  <label for="f_secure">Connect over</label>
+  <select id="f_secure" name="secure">
+    {% for way, words in ways.items() %}<option value="{{ way }}"{% if filled.get("secure") == way %} selected{% endif %}>{{ words }}</option>{% endfor %}
+  </select>
+  <p class="hint">The first needs nothing set up on the server. Choose LDAPS where NTLM is turned off.</p>
   {% else %}
   <label for="f_address">Address</label>
   <input id="f_address" name="address" type="text" value="{{ filled.get('address', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="192.0.2.10">
@@ -40,7 +49,7 @@
     <option value=""></option>
     {% for login in logins %}<option value="{{ login.id }}"{% if filled.get("credential_id") == login.id|string %} selected{% endif %}>{{ login.name }}{% if login_kinds|length > 1 %} ({{ login_kinds[login.kind] }}){% endif %}</option>{% endfor %}
   </select>
-  <p class="hint">{{ {"xo": "The token of a user that may only read.", "ssh": "A user of its own, with an SSH key and no other rights.", "snmp": "A user that may only read. SNMPv2c sends everything unencrypted."}[kind_key] }} <a href="{{ guide }}">How to make one</a></p>
+  <p class="hint">{{ {"xo": "The token of a user that may only read.", "ssh": "A user of its own, with an SSH key and no other rights.", "snmp": "A user that may only read. SNMPv2c sends everything unencrypted.", "ad": "An ordinary user of the domain without any other rights, as name@example.com."}[kind_key] }} <a href="{{ guide }}">How to make one</a></p>
   {% endif %}
   <label for="f_interval">{{ "Look again" if kind_key == "discovery" else "Read everything" }}</label>
   <select id="f_interval" name="interval_minutes">
@@ -51,6 +60,11 @@
   <label for="f_days">Retire missing hosts after, in days</label>
   <input id="f_days" name="retire_devices_after_days" type="text" value="{{ filled.get('retire_devices_after_days', '') }}" inputmode="numeric" maxlength="4" autocomplete="off">
   <p class="hint">Left empty: a host that is no longer listed waits until someone confirms that it is gone.</p>
+  {% endif %}
+  {% if kind_key == "ad" %}
+  <label for="f_forget">Forget people after, in days</label>
+  <input id="f_forget" name="forget_people_after_days" type="text" value="{{ filled.get('forget_people_after_days', '') }}" inputmode="numeric" maxlength="4" autocomplete="off">
+  <p class="hint">Deletes for good what is kept about people for longer than this: the history of user accounts, who was in which group, and accounts that were deleted before then. Left empty: it is all kept.</p>
   {% endif %}
   <div class="button-row">
     <button type="submit" class="btn btn-primary">{{ "Save" if source else "Add" }}</button>

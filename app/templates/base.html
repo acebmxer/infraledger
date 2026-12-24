@@ -31,6 +31,17 @@
       {{ navlink("/assets?kind=network", "network", "Networks", here == "network") }}
       {{ navlink("/assets?kind=storage", "storage", "Storage", here == "storage") }}
       {{ navlink("/assets?kind=rack", "rack", "Racks", here == "rack") }}
+      {% if caller.directory %}
+      <p class="nav-heading">Active Directory</p>
+      {% if caller.may("editor") %}{{ navlink("/assets?kind=ad_user", "users", "User accounts", here == "ad_user") }}{% endif %}
+      {{ navlink("/assets?kind=ad_group", "group", "Groups", here == "ad_group") }}
+      {{ navlink("/assets?kind=ad_computer", "computer", "Computer accounts", here == "ad_computer") }}
+      {{ navlink("/assets?kind=ad_ou", "folder", "Organisational units", here == "ad_ou") }}
+      {{ navlink("/assets?kind=ad_gpo", "policy", "Group policies", here == "ad_gpo") }}
+      {{ navlink("/assets?kind=dns_zone", "dns", "DNS zones", here == "dns_zone") }}
+      {{ navlink("/assets?kind=ad_site", "site", "Sites", here == "ad_site") }}
+      {{ navlink("/assets?kind=ad_domain", "domain", "Domains", here == "ad_domain") }}
+      {% endif %}
       {% if caller.may("admin") %}
       <p class="nav-heading">Admin</p>
       {{ navlink("/logins", "logins", "Stored logins", path.startswith("/logins")) }}

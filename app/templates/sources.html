@@ -21,7 +21,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty">No sources yet.{% if caller.may("admin") %} <a href="/sources/new">Add one</a>: a Xen Orchestra, a computer over SSH, a device over SNMP, or a network to look for devices in.{% endif %}</p>
+  <p class="empty">No sources yet.{% if caller.may("admin") %} <a href="/sources/new">Add one</a>: a Xen Orchestra, an Active Directory domain, a computer over SSH, a device over SNMP, or a network to look for devices in.{% endif %}</p>
   {% endif %}
 </section>
 {% endblock %}

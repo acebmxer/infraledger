@@ -8,8 +8,9 @@ A self-hosted app that documents IT infrastructure by itself and records what
 changes in it, for home labs and small or medium businesses.
 
 **Status:** in development, not released. What works today: installing it,
-users and roles, records kept by hand, reading Xen Orchestra, Linux and FreeBSD
-machines and SNMP devices by itself, and the history of all of it.
+users and roles, records kept by hand, reading Xen Orchestra, Active Directory,
+Linux and FreeBSD machines and SNMP devices by itself, and the history of all of
+it.
 
 ## What works now
 
@@ -19,6 +20,8 @@ machines and SNMP devices by itself, and the history of all of it.
 - Read the hardware and system of Linux and FreeBSD machines over
   [SSH](docs/ssh.md), and of switches, printers, access points and other devices
   over [SNMP](docs/snmp.md).
+- Read the users, groups, computers, organisational units, group policies and DNS
+  of an [Active Directory](docs/active-directory.md) domain.
 - Search address ranges for devices that are not recorded yet. See
   [network discovery](docs/discovery.md).
 - Keep one record for a device that several sources report, and ask when that is
@@ -28,7 +31,7 @@ machines and SNMP devices by itself, and the history of all of it.
 - See who changed what and when, for one asset or for everything in a range of
   dates.
 - Retire something with a removal date, and put it back later. Nothing recorded
-  is deleted.
+  is deleted, except what is kept about people when an admin sets a time for it.
 - Three roles: viewer, editor and admin.
 - Store the logins the syncs use, encrypted.
 
@@ -76,8 +79,6 @@ database keeps the one it was first started with, so keep that volume too.
 
 - Keep track of hardware as it is added and removed, with install and removal
   dates and the details the devices report over SNMP, SSH and their APIs.
-- Document a local Microsoft Active Directory: users, computers, group
-  policies, DNS and related records.
 - Keep the history of every change. Things that disappear are marked as
   retired with a date, not deleted.
 - Export all of it, or a part, to Excel and PDF.
@@ -96,7 +97,7 @@ database keeps the one it was first started with, so keep that volume too.
 3. Core: sign-in and roles, manual records, history. *(done)*
 4. Xen Orchestra. *(done)*
 5. SNMP, SSH and network discovery. *(done)*
-6. Active Directory.
+6. Active Directory. *(done)*
 7. Excel and PDF exports.
 8. Rack view and network map.
 9. Vendor APIs.

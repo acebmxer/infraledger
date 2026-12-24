@@ -20,6 +20,11 @@ dependencies = [
     "pysnmp>=7.1",
     # bcrypt opens SSH keys that have a passphrase.
     "asyncssh[bcrypt]>=2.20",
+    # Active Directory: LDAP messages, the sign-in that encrypts them, and the files of
+    # group policies.
+    "sansldap>=0.1",
+    "pyspnego>=0.11",
+    "smbprotocol>=1.15",
     # The time zone database: the slim image has none of its own.
     "tzdata>=2024.1",
 ]

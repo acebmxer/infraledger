@@ -28,9 +28,10 @@ from app.dependencies import (
     redirect,
 )
 from app.fields import KINDS as ASSET_KINDS
+from app.fields import PRIVATE_KINDS
 from app.models import Asset, Credential, Source, SourceRecord, SyncRun
 from app.security import client_ip
-from app.sources import INTERVALS, KINDS, SourceError
+from app.sources import DIRECTORY_WAYS, INTERVALS, KINDS, SourceError
 
 router = APIRouter(prefix="/sources")
 
@@ -89,7 +90,11 @@ def _show(
         runs=runs,
         busy=any(run.state in ("queued", "running") for run in runs),
         problems=sources.problems(db, source),
-        waiting=sync.waiting(db, source.id),
+        waiting=[
+            row
+            for row in sync.waiting(db, source.id)
+            if caller.may("editor") or row.asset.kind not in PRIVATE_KINDS
+        ],
         why_waiting=sync.why_waiting,
         jobs=[row for row in others if row.raw.get("kind") == "backup_job"],
         described=_described(db, source) if KINDS[source.kind].single else [],
@@ -167,6 +172,7 @@ def _form(
         logins=logins,
         login_kinds={key: credentials.KINDS[key][0] for key in KINDS[kind].logins},
         intervals=INTERVALS,
+        ways=DIRECTORY_WAYS,
         filled=filled,
         error=error,
         status=status,
@@ -207,14 +213,18 @@ def source_page(request: Request, db: Db, caller: Viewer, source_id: RowId) -> R
 @router.get("/{source_id}/edit")
 def edit_form(request: Request, db: Db, caller: Admin, source_id: RowId) -> Response:
     source = _load(db, source_id)
-    days = source.settings.get("retire_devices_after_days")
+    days = {
+        key: str(source.settings.get(key) or "")
+        for key in ("retire_devices_after_days", "forget_people_after_days")
+    }
     filled = {
         "name": source.name,
         # One of these is the field that this kind of source has.
         **dict.fromkeys(("url", "address", "ranges"), sources.address(source)),
         "credential_id": str(source.credential_id),
         "interval_minutes": str(source.settings["interval_minutes"]),
-        "retire_devices_after_days": str(days) if days else "",
+        "secure": source.settings.get("secure", ""),
+        **days,
     }
     return _form(request, db, caller, source.kind, source, filled)
 
@@ -309,7 +319,7 @@ def trust(request: Request, db: Db, caller: Admin, form: CheckedForm, source_id:
     """Trust the certificate or host key whose fingerprint the person was shown, and no
     other."""
     source = _load(db, source_id)
-    if source.kind not in ("xo", "ssh"):
+    if source.kind not in ("xo", "ssh", "ad"):
         raise HTTPException(404)
     what = "host key" if source.kind == "ssh" else "certificate"
     error = f"The server showed another {what} this time. Look at it again."

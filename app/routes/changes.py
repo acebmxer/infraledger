@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
+from app import assets as ledger
 from app.dependencies import AppSettings, Db, Viewer, page
 from app.fields import FieldError, parse_date
 from app.models import Change
@@ -32,6 +33,8 @@ def changes(
     number: PageNumber = 1,
 ) -> Response:
     query = select(Change).options(joinedload(Change.asset)).order_by(Change.id.desc())
+    if not caller.may("editor"):
+        query = query.where(ledger.without_people())
     error = None
 
     def midnight(day: dt.date) -> dt.datetime:

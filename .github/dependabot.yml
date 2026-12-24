@@ -23,9 +23,11 @@ updates:
     labels:
       - "dependencies"
 
-  # The base image in the Dockerfile.
+  # The base images in the Dockerfile and in the one of the tests.
   - package-ecosystem: "docker"
-    directory: "/"
+    directories:
+      - "/"
+      - "/tests/samba"
     target-branch: "dev"
     schedule:
       interval: "weekly"

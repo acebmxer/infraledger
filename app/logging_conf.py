@@ -11,5 +11,5 @@ def configure_logging(level: str) -> None:
     # does each minute. app/db.py logs a real upgrade.
     logging.getLogger("alembic").setLevel(logging.WARNING)
     # One line per request to a source is too much; app/worker.py logs each sync.
-    for library in ("httpx", "asyncssh"):
+    for library in ("httpx", "asyncssh", "smbprotocol", "spnego"):
         logging.getLogger(library).setLevel(logging.WARNING)

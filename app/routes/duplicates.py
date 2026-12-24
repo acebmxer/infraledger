@@ -21,7 +21,7 @@ from app.dependencies import (
     redirect,
     today,
 )
-from app.fields import KINDS
+from app.fields import KINDS, Field, Kind
 from app.models import AssetPair
 
 router = APIRouter(prefix="/duplicates")
@@ -30,17 +30,24 @@ router = APIRouter(prefix="/duplicates")
 _COMPARED = ("manufacturer", "model", "serial_number", "ip_address", "mac_address", "os")
 
 
+def _most(kind: Kind) -> int:
+    return sum(field.key in _COMPARED for field in kind.fields)
+
+
+def _fields(pair: AssetPair) -> list[Field]:
+    # A machine and its account do not have the same fields. The machine has more of them.
+    kind = max((KINDS[one.kind] for one in (pair.first, pair.second)), key=_most)
+    return [
+        field
+        for field in kind.fields
+        if field.key in _COMPARED
+        and (pair.first.shown.get(field.key) or pair.second.shown.get(field.key))
+    ]
+
+
 def _show(request: Request, db: Session, caller: Caller, **extra) -> Response:
     pairs = matching.open_pairs(db)
-    fields = {
-        pair.id: [
-            field
-            for field in KINDS[pair.first.kind].fields
-            if field.key in _COMPARED
-            and (pair.first.shown.get(field.key) or pair.second.shown.get(field.key))
-        ]
-        for pair in pairs
-    }
+    fields = {pair.id: _fields(pair) for pair in pairs}
     reported = matching.reporters(db, [side for p in pairs for side in (p.first_id, p.second_id)])
     return page(
         request,

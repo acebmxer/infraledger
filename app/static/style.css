@@ -209,6 +209,7 @@ pre { margin: 0 0 14px; padding: 8px 10px; overflow-x: auto; }
 .alone-title { margin: 0 0 6px; font-size: 15px; }
 .card-alone .stack > .btn { align-self: stretch; }
 
+.tiles-title { margin: 4px 0 8px; font-size: 14px; color: var(--text-3); }
 .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
 .tile { display: flex; flex-direction: column; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); color: var(--text); }
 .tile:hover { border-color: var(--text-3); text-decoration: none; }

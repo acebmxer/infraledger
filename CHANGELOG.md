@@ -12,6 +12,16 @@ what changes in it.
 
 ### Added
 
+- **Active Directory.** The user accounts, groups, computers, organisational
+  units, sites, group policies with their settings, DNS records, password rules
+  and trusts of a domain are read with an ordinary user, always encrypted. Deleted
+  accounts are retired with a date. See [the guide](docs/active-directory.md).
+- **Computer accounts and their machines are one asset.** An account in Active
+  Directory with the name or address of a recorded device or virtual machine is
+  suggested on the Duplicates page.
+- **User accounts are for editors and admins only.** Viewers do not see them, or
+  who is in a group. An admin can set after how many days the history of people is
+  deleted.
 - **SSH.** Linux and FreeBSD machines are read with a normal account: maker,
   model, serial number, processor, memory modules, disks, network cards, system,
   packages, services and containers. The host key has to be trusted by an admin

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_parts.html" import pager, status_badge, kind_badge %}
 {% block title %}{{ kinds[chosen.kind].plural if chosen.kind else "All assets" }}{% endblock %}
-{% block buttons %}{% if caller.may("editor") %}<a class="btn btn-primary" href="/assets/new{% if chosen.kind %}?kind={{ chosen.kind }}{% endif %}">Add {{ "a " ~ kinds[chosen.kind].label|lower if chosen.kind and chosen.kind != "storage" else ("storage" if chosen.kind else "an asset") }}</a>{% endif %}{% endblock %}
+{% block buttons %}{% if caller.may("editor") and not (chosen.kind and kinds[chosen.kind].directory) %}<a class="btn btn-primary" href="/assets/new{% if chosen.kind %}?kind={{ chosen.kind }}{% endif %}">Add {{ "a " ~ kinds[chosen.kind].label|lower if chosen.kind and chosen.kind != "storage" else ("storage" if chosen.kind else "an asset") }}</a>{% endif %}{% endblock %}
 {% block content %}
 <form method="get" action="/assets" class="filters">
   <input type="hidden" name="kind" value="{{ chosen.kind }}">
@@ -17,7 +17,8 @@
   {% if found.rows %}
   <table class="table">
     <thead><tr><th>Name</th>{% if not chosen.kind %}<th>Kind</th>{% endif %}
-      {% if chosen.kind == "network" %}<th>VLAN</th><th>Subnet</th>
+      {% if columns %}{% for field in columns %}<th>{{ field.label }}</th>{% endfor %}
+      {% elif chosen.kind == "network" %}<th>VLAN</th><th>Subnet</th>
       {% elif chosen.kind == "storage" %}<th>Type</th><th>Capacity</th>
       {% elif chosen.kind == "rack" %}<th>Units</th><th>Location</th>
       {% elif chosen.kind == "vm" %}<th>Operating system</th><th>IP address</th>
@@ -29,7 +30,8 @@
       <tr>
         <td class="long"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></td>
         {% if not chosen.kind %}<td>{{ kind_badge(kinds, asset.kind) }}</td>{% endif %}
-        {% if chosen.kind == "network" %}<td>{{ v.vlan }}</td><td>{{ v.subnet }}</td>
+        {% if columns %}{% for field in columns %}<td class="long">{{ v.get(field.key) or accounts.get(asset.id, {}).get(field.label, "") }}</td>{% endfor %}
+        {% elif chosen.kind == "network" %}<td>{{ v.vlan }}</td><td>{{ v.subnet }}</td>
         {% elif chosen.kind == "storage" %}<td>{{ v.storage_type }}</td><td>{{ v.capacity }}</td>
         {% elif chosen.kind == "rack" %}<td>{{ v.height }}</td><td>{{ v.location }}</td>
         {% elif chosen.kind == "vm" %}<td>{{ v.os }}</td><td>{{ v.ip_address }}</td>

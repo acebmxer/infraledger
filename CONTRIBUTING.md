@@ -16,6 +16,16 @@ docker run -d --name infraledger-test-db -p 127.0.0.1:5432:5432 \
 export INFRALEDGER_TEST_DATABASE_URL=postgresql://infraledger:test@localhost/infraledger
 ```
 
+The tests of Active Directory use a made-up domain in memory. `tests/test_samba.py` reads
+a real one, and is skipped without it. This starts one with Samba, which takes about ten
+seconds, and prints "the domain is ready" in its log:
+
+```bash
+docker build -t infraledger-samba tests/samba
+docker run -d --name infraledger-samba --hostname dc1 infraledger-samba
+export INFRALEDGER_TEST_SAMBA=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' infraledger-samba)
+```
+
 To run the whole stack from your copy, see [Try it](README.md#try-it).
 
 **Database changes.** The tables are in `app/models.py`. Every change to them

@@ -27,6 +27,7 @@ from app import assets as ledger
 from app.assets import Actor, AssetError
 from app.collectors.values import serial_key, tells_apart
 from app.config import Settings
+from app.fields import MACHINE_ACCOUNT, MACHINE_KINDS, PRIVATE_KINDS
 from app.models import Asset, AssetPair, Identifier, Source, SourceRecord
 from app.security import today
 
@@ -34,14 +35,15 @@ log = logging.getLogger("infraledger.matching")
 
 # In the history, for what no person decided.
 ITSELF = Actor("InfraLedger", "source")
-_STRONG = ("uuid", "smbios", "serial")
+_STRONG = ("uuid", "smbios", "serial", "ad")
 _WORDS = {
     "uuid": "Same ID",
     "smbios": "Same hardware ID",
     "serial": "Same maker and serial number",
+    "ad": "Same ID in Active Directory",
 }
 # Devices and virtual machines have identities of their own; the rest only names.
-_BOXES = ("device", "vm")
+_BOXES = MACHINE_KINDS
 # Names that installers give, and so many things share.
 _COMMON_NAMES = {"localhost", "debian", "ubuntu", "fedora", "truenas", "freenas", "raspberrypi"}
 _COMMON_NAMES |= {"linux", "server", "switch", "router", "printer", "nas", "archlinux", "ubnt"}
@@ -83,6 +85,8 @@ def _load(db: Session) -> dict[int, _Known]:
             one.ids["uuid"].add(shown["uuid"].lower())
         one.addresses = set(filter(None, shown.get("ip_address", "").split(", ")))
     records = {}
+    # Records of what is gone. The account a machine once had is no part of it any more.
+    left: set[int] = set()
     for record in db.scalars(select(SourceRecord).where(SourceRecord.asset_id.is_not(None))):
         one = known.get(record.asset_id)
         if one is None:
@@ -91,10 +95,16 @@ def _load(db: Session) -> dict[int, _Known]:
         one.sources.add(record.source_id)
         if ledger.seen(record):
             one.seen_by.add(record.source_id)
+        elif record.gone_at is not None:
+            left.add(record.id)
     for record_id, kind, value in db.execute(
         select(Identifier.source_record_id, Identifier.kind, Identifier.value)
     ):
-        if record_id in records:
+        if record_id not in records:
+            continue
+        if kind == "ip":
+            records[record_id].addresses.add(value)
+        elif kind != "ad" or record_id not in left:
             records[record_id].ids[kind].add(value)
     for one in known.values():
         one.ids["mac"] = {value for value in one.ids["mac"] if tells_apart(value, one.kind)}
@@ -151,6 +161,8 @@ def _plan(db: Session) -> tuple[list[tuple[int, int, str]], dict[tuple[int, int]
         )
 
     def suggest(a: _Known, b: _Known, why: str) -> None:
+        if a.kind in PRIVATE_KINDS:
+            return
         if "retired" not in (a.status, b.status):
             maybe[a.id, b.id].append(why)
 
@@ -160,6 +172,20 @@ def _plan(db: Session) -> tuple[list[tuple[int, int, str]], dict[tuple[int, int]
             for value in pick(one):
                 found[one.kind, value].append(one)
         return [(value, group) for (_, value), group in found.items() if len(group) > 1]
+
+    def machines_and_accounts(pick) -> Iterable[tuple[_Known, _Known]]:
+        """Pairs of a machine and an account that share something few others have."""
+        found: dict[str, list[_Known]] = defaultdict(list)
+        for one in sorted(known.values(), key=lambda one: one.id):
+            if one.kind in (*_BOXES, MACHINE_ACCOUNT):
+                for value in pick(one):
+                    found[value].append(one)
+        for group in found.values():
+            for a, b in combinations(group if len(group) <= 3 else (), 2):
+                accounts = MACHINE_ACCOUNT in (a.kind, b.kind) and a.kind != b.kind
+                rejected_before = (a.id, b.id) in rejected or a.seen_by & b.seen_by
+                if accounts and not rejected_before and not _contradict(a, b):
+                    yield a, b
 
     for kind in _STRONG:
         for _, group in grouped(lambda one, kind=kind: one.ids[kind]):
@@ -193,6 +219,10 @@ def _plan(db: Session) -> tuple[list[tuple[int, int, str]], dict[tuple[int, int]
         common = short in _COMMON_NAMES or re.fullmatch(r"[\d.:]+", whole)
         return () if one.status != "active" or common or len(short) < 2 else (short,)
 
+    def hosts(one: _Known) -> Iterable[str]:
+        # A directory cuts off a long name, and has the whole one beside it.
+        return {*names(one), *one.ids["host"]} - _COMMON_NAMES if one.status == "active" else ()
+
     for why, pick in (
         ("Same name", names),
         ("Same IP address", lambda one: one.addresses if one.status == "active" else ()),
@@ -204,6 +234,16 @@ def _plan(db: Session) -> tuple[list[tuple[int, int, str]], dict[tuple[int, int]
                 by_hand = not (a.sources and b.sources)
                 if (a.kind in _BOXES or by_hand) and possible(a, b) and not _contradict(a, b):
                     suggest(a, b, why)
+    # Two sources that read the same domain: the machine has this very account already.
+    for a, b in machines_and_accounts(lambda one: one.ids["ad"] if one.status == "active" else ()):
+        if not a.sources & b.sources:
+            certain.setdefault((a.id, b.id), _WORDS["ad"])
+    for why, pick in (
+        ("Same name", hosts),
+        ("Same IP address", lambda one: one.addresses if one.status == "active" else ()),
+    ):
+        for a, b in machines_and_accounts(pick):
+            suggest(a, b, why)
     joins = [(low, high, why) for (low, high), why in certain.items()]
     return joins, {pair: whys for pair, whys in maybe.items() if pair not in certain}
 

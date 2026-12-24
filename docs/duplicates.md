@@ -24,11 +24,15 @@ thing** or **Two things**. The answer is remembered.
 If something is recorded twice and not on the list, open one of the two and choose
 **This is the same as…**.
 
+A computer account in Active Directory is always asked about, because its name and its
+address in DNS are all it has in common with the machine.
+
 ## What happens when two become one
 
 - The one that was there first stays, with the parts, links and history of both.
-- What a person typed wins. After that, Xen Orchestra goes before SSH, and SSH before
-  SNMP. With several sources, the page shows where each value comes from.
+- What a person typed wins. After that, Xen Orchestra goes before SSH, SSH before
+  SNMP, and SNMP before Active Directory. With several sources, the page shows where
+  each value comes from.
 - If two sources report the same kind of part, such as network ports, those of the
   first are shown.
 - Every join is in the history, and **Undo** on the asset's page takes the two apart
@@ -36,4 +40,7 @@ If something is recorded twice and not on the list, open one of the two and choo
 
 ## When one source loses sight of it
 
-As long as another source still sees something, it stays in service.
+As long as another source still sees something, it stays in service. A computer account
+does not count for that: it stays behind when a machine is gone. If a new machine takes
+over the name of a retired one, choose **Undo** on the page of the retired one to free its
+account.

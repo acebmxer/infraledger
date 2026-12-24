@@ -47,6 +47,12 @@ class Kind:
     plural: str
     icon: str
     fields: tuple[Field, ...]
+    # Of a directory: only a sync adds one. The list of them shows these fields.
+    columns: tuple[str, ...] = ()
+
+    @property
+    def directory(self) -> bool:
+        return bool(self.columns)
 
 
 KINDS: dict[str, Kind] = {
@@ -150,6 +156,151 @@ KINDS: dict[str, Kind] = {
     ),
 }
 
+_DESCRIPTION = Field("description", "Description")
+_LOGIN = Field("login", "Login name")
+_ACCOUNT = (
+    Field("account", "Account"),
+    Field("account_options", "Account options"),
+    Field("account_expires", "Account expires"),
+)
+_POLICIES = Field("policies", "Linked group policies", "long", hint="In the order they win.")
+
+KINDS |= {
+    "ad_user": Kind(
+        "User account",
+        "User accounts",
+        "users",
+        (
+            NAME,
+            _LOGIN,
+            Field("display_name", "Display name"),
+            Field("principal_name", "User principal name"),
+            Field("mail", "Email"),
+            Field("title", "Job title"),
+            Field("department", "Department"),
+            _DESCRIPTION,
+            *_ACCOUNT,
+            *_PERSON[:2],
+            *_NOTES,
+        ),
+        ("login", "department", "account"),
+    ),
+    "ad_group": Kind(
+        "Group",
+        "Groups",
+        "group",
+        (
+            NAME,
+            _LOGIN,
+            Field("group_type", "Type"),
+            Field("mail", "Email"),
+            _DESCRIPTION,
+            *_PERSON[:2],
+            *_NOTES,
+        ),
+        ("group_type", "description"),
+    ),
+    "ad_computer": Kind(
+        "Computer account",
+        "Computer accounts",
+        "computer",
+        (
+            NAME,
+            Field("dns_name", "Name in DNS"),
+            _OS,
+            Field("role", "Role"),
+            _LOGIN,
+            _DESCRIPTION,
+            *_ACCOUNT,
+            *_PERSON,
+            *_NOTES,
+        ),
+        ("os", "role", "account"),
+    ),
+    "ad_ou": Kind(
+        "Organisational unit",
+        "Organisational units",
+        "folder",
+        (
+            NAME,
+            Field("place_type", "Type"),
+            _DESCRIPTION,
+            _POLICIES,
+            Field("inheritance", "Policies from above"),
+            *_PERSON[:2],
+            *_NOTES,
+        ),
+        ("place_type", "description"),
+    ),
+    "ad_gpo": Kind(
+        "Group policy",
+        "Group policies",
+        "policy",
+        (
+            NAME,
+            Field("policy_status", "Status"),
+            Field("applies_to", "Applies to", "long"),
+            Field("wmi_filter", "WMI filter"),
+            _DESCRIPTION,
+            *_PERSON[:2],
+            *_NOTES,
+        ),
+        ("policy_status", "applies_to"),
+    ),
+    "dns_zone": Kind(
+        "DNS zone",
+        "DNS zones",
+        "dns",
+        (
+            NAME,
+            Field("zone_type", "Type"),
+            Field("updates", "Updates by devices"),
+            Field("old_records", "Old records of devices"),
+            Field("kept_by", "Kept by"),
+            Field("forwards_to", "Asks these servers"),
+            *_PERSON[:2],
+            *_NOTES,
+        ),
+        ("zone_type", "updates"),
+    ),
+    "ad_site": Kind(
+        "Site",
+        "Sites",
+        "site",
+        (
+            NAME,
+            Field("subnets", "Subnets", "long"),
+            _DESCRIPTION,
+            _POLICIES,
+            *_PERSON[2:],
+            *_NOTES,
+        ),
+        ("subnets", "description"),
+    ),
+    "ad_domain": Kind(
+        "Domain",
+        "Domains",
+        "domain",
+        (
+            NAME,
+            Field("short_name", "Short name"),
+            Field("level", "Domain level"),
+            Field("forest", "Forest"),
+            Field("forest_level", "Forest level"),
+            _POLICIES,
+            *_PERSON[:2],
+            *_NOTES,
+        ),
+        ("short_name", "level"),
+    ),
+}
+
+# What describes people. Only editors and admins see it.
+PRIVATE_KINDS = ("ad_user",)
+# An account of a computer, which can be one with the machine itself.
+MACHINE_KINDS = ("device", "vm")
+MACHINE_ACCOUNT = "ad_computer"
+
 COMPONENT_KINDS = {
     "cpu": "CPU",
     "memory": "Memory module",
@@ -160,7 +311,10 @@ COMPONENT_KINDS = {
     "other": "Other part",
 }
 
-# The kinds of asset that have parts.
+# Parts that only a sync reports. What is in them has other names than for hardware.
+LISTED_PARTS = {"setting": "Setting", "record": "DNS record", "trust": "Trust"}
+
+# The kinds of asset that a person can add parts to.
 WITH_PARTS = ("device", "vm")
 
 # kind: (read from the first asset, read from the second)
@@ -171,6 +325,18 @@ LINK_KINDS = {
     "part_of": ("Part of", "Contains"),
     "related_to": ("Related to", "Related to"),
 }
+# A person can make these.
+HAND_LINKS = tuple(LINK_KINDS)
+# These are only read from a directory.
+LINK_KINDS |= {
+    "member_of": ("Member of", "Has member"),
+    "managed_by": ("Managed by", "Manages"),
+    "policy_on": ("Linked to", "Has policy"),
+}
+# The field "Linked group policies" of the other end already tells the history of these.
+TOLD_ONCE = ("policy_on",)
+# In the history of something else, these name a person.
+PRIVATE_SUBJECTS = ("Has member", "Managed by")
 
 MAX_TEXT = 500
 MAX_LONG = 10_000

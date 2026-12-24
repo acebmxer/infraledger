@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Possible duplicates{% endblock %}
 {% block content %}
-<p class="lead">These look like the same thing, recorded twice, but it is not certain. What shares a serial number, a hardware ID or its network cards is joined without asking.</p>
+<p class="lead">These look like the same thing, recorded twice, but it is not certain. What shares a serial number, a hardware ID or its network cards is joined without asking.{% if caller.directory %} A computer account and the machine it is for become one, too: the machine, with what the directory says about it.{% endif %}</p>
 {% for pair in pairs %}
 {% set sides = (pair.first, pair.second) %}
 <section class="card card-flush">
@@ -12,8 +12,9 @@
       <button type="submit" name="answer" value="different" class="btn">Two things</button>
     </form>{% endif %}</h2>
   <table class="table table-pair">
-    <thead><tr><th>{{ kinds[pair.first.kind].label }}</th>{% for asset in sides %}<th class="as-typed"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></th>{% endfor %}</tr></thead>
+    <thead><tr><th>{{ kinds[pair.first.kind].label if pair.first.kind == pair.second.kind else "" }}</th>{% for asset in sides %}<th class="as-typed"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></th>{% endfor %}</tr></thead>
     <tbody>
+      {% if pair.first.kind != pair.second.kind %}<tr><td class="dim">Kind</td>{% for asset in sides %}<td>{{ kinds[asset.kind].label }}</td>{% endfor %}</tr>{% endif %}
       {% for field in fields[pair.id] %}
       <tr><td class="dim">{{ field.label }}</td>{% for asset in sides %}<td class="long">{{ asset.shown.get(field.key, "") }}</td>{% endfor %}</tr>
       {% endfor %}

@@ -11,16 +11,23 @@ import datetime as dt
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from sqlalchemy import or_, select, text, tuple_, update
+from sqlalchemy import ColumnElement, delete, or_, select, text, tuple_, update
 from sqlalchemy.orm import Session
 
 from app.collectors.base import Part
 from app.fields import (
     COMPONENT_KINDS,
+    HAND_LINKS,
     KINDS,
     LINK_KINDS,
+    LISTED_PARTS,
+    MACHINE_ACCOUNT,
+    MACHINE_KINDS,
     MAX_LONG,
     MAX_TEXT,
+    PRIVATE_KINDS,
+    PRIVATE_SUBJECTS,
+    TOLD_ONCE,
     WITH_PARTS,
     FieldError,
     clean,
@@ -92,6 +99,25 @@ def hold_syncs(db: Session) -> None:
     db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _WRITE_LOCK})
 
 
+def of_kind(kind: str) -> ColumnElement[bool]:
+    """For a query of assets. A computer account that is one with its machine counts as
+    both."""
+    if kind != MACHINE_ACCOUNT:
+        return Asset.kind == kind
+    account = select(SourceRecord.id).where(
+        SourceRecord.asset_id == Asset.id,
+        SourceRecord.gone_at.is_(None),
+        SourceRecord.raw["kind"].astext == MACHINE_ACCOUNT,
+    )
+    return or_(Asset.kind == kind, account.exists())
+
+
+def without_people() -> ColumnElement[bool]:
+    """For a query of the history: only what anyone who is signed in may see."""
+    private = select(Asset.id).where(Asset.kind.in_(PRIVATE_KINDS))
+    return Change.asset_id.not_in(private) & Change.subject.not_in(PRIVATE_SUBJECTS)
+
+
 def lock(db: Session, asset_id: int) -> Asset | None:
     """Load an asset for changing; a second change to it waits for the first."""
     return db.get(Asset, asset_id, with_for_update=True, populate_existing=True)
@@ -146,7 +172,7 @@ def create(
     today: dt.date,
 ) -> Asset:
     """A hand-made asset. Without an install date, today is taken and marked as assumed."""
-    if kind not in KINDS:
+    if kind not in KINDS or KINDS[kind].directory:
         raise AssetError("Choose a kind from the list.")
     values = {key: value for key, value in _cleaned(kind, given).items() if value}
     if "name" not in values:
@@ -326,7 +352,7 @@ _PART_FIELDS["details"] = "Details"
 
 
 def component_words(part: Component) -> str:
-    return f"{COMPONENT_KINDS.get(part.kind, part.kind)} {part.name}"
+    return f"{(COMPONENT_KINDS | LISTED_PARTS).get(part.kind, part.kind)} {part.name}"
 
 
 def _part_values(given: Mapping[str, str]) -> dict[str, str]:
@@ -433,7 +459,7 @@ def links_of(db: Session, asset: Asset) -> list[tuple[Relationship, str, Asset]]
 
 
 def add_link(db: Session, asset: Asset, other: Asset, kind: str, actor: Actor) -> None:
-    if kind not in LINK_KINDS:
+    if kind not in HAND_LINKS:
         raise AssetError("Choose the kind of link from the list.")
     if other.id == asset.id:
         raise AssetError("An asset cannot be linked to itself.")
@@ -618,6 +644,7 @@ def sync_parts(
         for field, label in _PART_FIELDS.items():
             old, new = getattr(row, field), getattr(part, field)
             if old != new:
+                label = "value" if field == "details" and row.kind in LISTED_PARTS else label
                 record(row.kind, "changed", f"{words}: {label.lower()}", old, new)
                 setattr(row, field, new)
                 changed = True
@@ -659,12 +686,13 @@ def parts_to_show(asset: Asset) -> tuple[list[Component], dict[str, set[int]]]:
 def sync_link(
     db: Session, asset: Asset, other: Asset, kind: str, source: Source, actor: Actor, *, first: bool
 ) -> None:
-    known = _reported_otherwise(db, asset, other, kind, source.id)
+    known = first or _reported_otherwise(db, asset, other, kind, source.id)
     db.add(Relationship(from_id=asset.id, to_id=other.id, kind=kind, source_id=source.id))
-    if not first and not known:
+    if not known:
         forward, backward = LINK_KINDS[kind]
         _record(db, asset, actor, "link added", forward, new=other.name)
-        _record(db, other, actor, "link added", backward, new=asset.name)
+        if kind not in TOLD_ONCE:
+            _record(db, other, actor, "link added", backward, new=asset.name)
 
 
 def _reported_otherwise(db: Session, asset: Asset, other: Asset, kind: str, source_id: int) -> bool:
@@ -687,7 +715,8 @@ def sync_unlink(db: Session, link: Relationship, asset: Asset, other: Asset, act
         return
     forward, backward = LINK_KINDS[link.kind]
     _record(db, asset, actor, "link removed", forward, old=other.name)
-    _record(db, other, actor, "link removed", backward, old=asset.name)
+    if link.kind not in TOLD_ONCE:
+        _record(db, other, actor, "link removed", backward, old=asset.name)
     db.delete(link)
 
 
@@ -748,7 +777,7 @@ def join(
     if first.id == second.id or "joined" in (first.status, second.status):
         raise AssetError("These are already one.")
     if first.kind != second.kind:
-        raise AssetError("Only two of the same kind can be the same thing.")
+        return _join_account(db, first, second, actor, reason)
     records = {asset.id: _records_of(db, asset) for asset in (first, second)}
     # The one that was retired, or was there first, has the longer story.
     kept, absorbed = sorted((first, second), key=lambda a: (a.status != "retired", a.id))
@@ -773,19 +802,83 @@ def join(
         if absorbed.status == "retired":
             raise AssetError("Both of these are retired. Put one back in service first.")
         sync_restore(db, kept, actor, today=today)
-    db.flush()
-
-    before = dict(kept.shown)
     moving = [r for r in records[absorbed.id] if r.source_id not in both]
     for record in records[absorbed.id]:
         if record.source_id in both:
             record.gone_at = record.gone_at or utcnow()
+    return _absorb(db, kept, absorbed, moving, actor, reason)
+
+
+def machine_and_account(first: Asset, second: Asset) -> tuple[Asset, Asset] | None:
+    """(the machine, its account in a directory), if that is what these are."""
+    for machine, account in ((first, second), (second, first)):
+        if machine.kind in MACHINE_KINDS and account.kind == MACHINE_ACCOUNT:
+            return machine, account
+    return None
+
+
+def _join_account(db: Session, first: Asset, second: Asset, actor: Actor, reason: str) -> Asset:
+    """A machine and its account become one, which stays the machine."""
+    pair = machine_and_account(first, second)
+    if pair is None:
+        raise AssetError("Only two of the same kind can be the same thing.")
+    machine, account = pair
+    if (machine.status, account.status) != ("active", "active"):
+        raise AssetError("One of these is retired. Put it back in service first.")
+    moving = _records_of(db, account)
+    theirs = {record.source_id for record in moving}
+    for record in _records_of(db, machine):
+        if record.source_id not in theirs:
+            continue
+        if seen(record):
+            name = db.get_one(Source, record.source_id).name
+            raise AssetError(f"{name} already lists another account of {machine.name}.")
+        # It had an account before. This is the one it has now.
+        account_gone(db, record, machine, actor)
+    return _absorb(db, machine, account, moving, actor, reason, dates=False)
+
+
+def account_gone(db: Session, record: SourceRecord, machine: Asset, actor: Actor) -> None:
+    """The account of a machine is no longer there, which says nothing of the machine: only
+    what the directory said about it goes."""
+    record.gone_at = record.gone_at or utcnow()
+    before = dict(machine.shown)
+    own = [value for value in machine.values if value.source_id == record.source_id]
+    if any(v.field == "name" and v.source_id != record.source_id for v in machine.values):
+        for value in own:
+            machine.values.remove(value)
+    _settle(db, machine, before, actor)
+    for link in db.scalars(
+        select(Relationship).where(
+            Relationship.from_id == machine.id, Relationship.source_id == record.source_id
+        )
+    ).all():
+        sync_unlink(db, link, machine, link.to_asset, actor)
+    db.flush()
+
+
+def _absorb(
+    db: Session,
+    kept: Asset,
+    absorbed: Asset,
+    moving: list[SourceRecord],
+    actor: Actor,
+    reason: str,
+    *,
+    dates: bool = True,
+) -> Asset:
+    """Move all of one asset to another, and write down how to take them apart. Without
+    ``dates``, the other's say nothing about when this one was installed."""
+    db.flush()
+    before = dict(kept.shown)
     sources = {record.source_id for record in moving}
     own = {value.field for value in kept.values if value.source_id is None}
+    fits = {field.key for field in KINDS[kept.kind].fields}
     values = [
         value.id
         for value in absorbed.values
-        if value.source_id in sources or (value.source_id is None and value.field not in own)
+        if value.field in fits
+        and (value.source_id in sources or (value.source_id is None and value.field not in own))
     ]
     hand_values = [v.id for v in absorbed.values if v.source_id is None and v.id in values]
     parts = [p.id for p in absorbed.components if p.source_id is None or p.source_id in sources]
@@ -800,7 +893,7 @@ def join(
     mine, other = kept.periods[-1], absorbed.periods[-1]
     earlier = other.installed_on < mine.installed_on
     follows = len(kept.periods) == 1 or other.installed_on >= kept.periods[-2].removed_on
-    if follows and (
+    if (dates and follows) and (
         (mine.installed_assumed and not other.installed_assumed)
         or (mine.installed_assumed == other.installed_assumed and earlier)
     ):
@@ -925,3 +1018,52 @@ def reject(db: Session, first: Asset, second: Asset, actor: Actor) -> None:
         pair = AssetPair(first_id=low, second_id=high, reason="")
         db.add(pair)
     pair.state, pair.decided_at, pair.decided_by = "rejected", utcnow(), actor.name
+
+
+# ---- what describes people is not kept for ever, if an admin says so ----
+
+
+def forget_people(db: Session, source: Source, before: dt.datetime, day: dt.date) -> int:
+    """Delete the history of people that is older than ``before``, and everything of the
+    accounts that were removed before ``day``. Returns how many accounts. The caller holds
+    syncs. The database allows it for this alone, and only in this transaction."""
+    theirs = select(SourceRecord.asset_id).where(SourceRecord.source_id == source.id)
+    # An account that two sources list was joined to itself.
+    joined = select(Join.absorbed_id).where(Join.kept_id.in_(theirs), Join.undone_at.is_(None))
+    people = select(Asset.id).where(
+        Asset.kind.in_(PRIVATE_KINDS), or_(Asset.id.in_(theirs), Asset.id.in_(joined))
+    )
+    later = select(LifecyclePeriod.id).where(
+        LifecyclePeriod.asset_id == Asset.id,
+        or_(LifecyclePeriod.removed_on.is_(None), LifecyclePeriod.removed_on >= day),
+    )
+    gone = db.scalars(people.where(Asset.status == "retired", ~later.exists())).all()
+    db.execute(text("SELECT set_config('infraledger.forget', 'on', true)"))
+    db.execute(
+        delete(Change).where(
+            Change.at < before,
+            or_(
+                Change.asset_id.in_(people),
+                Change.subject.in_(PRIVATE_SUBJECTS) & Change.asset_id.in_(theirs),
+            ),
+        )
+    )
+    # What was joined to an account goes before the account.
+    whole = [one for asset_id in gone for one in reversed(family(db, asset_id))]
+    if whole:
+        for table, *ends in (
+            (Join, Join.kept_id, Join.absorbed_id),
+            (AssetPair, AssetPair.first_id, AssetPair.second_id),
+            (Relationship, Relationship.from_id, Relationship.to_id),
+            (AssetValue, AssetValue.asset_id),
+            (LifecyclePeriod, LifecyclePeriod.asset_id),
+            (Component, Component.asset_id),
+            (SourceRecord, SourceRecord.asset_id),
+            (Change, Change.asset_id),
+        ):
+            db.execute(delete(table).where(or_(*(end.in_(whole) for end in ends))))
+        for asset_id in whole:
+            db.execute(delete(Asset).where(Asset.id == asset_id))
+    db.execute(text("SELECT set_config('infraledger.forget', '', true)"))
+    db.expire_all()
+    return len(gone)

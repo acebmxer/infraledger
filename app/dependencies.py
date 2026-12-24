@@ -14,11 +14,12 @@ from fastapi import Depends, HTTPException, Request
 from fastapi import Path as PathParameter
 from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from app import __version__
 from app.config import Settings
-from app.models import Change, User
+from app.models import Change, Source, User
 from app.security import SESSION_COOKIE, csrf_token, session_user, today
 from app.users import role_allows
 
@@ -84,6 +85,8 @@ class Caller:
     user: User
     token: str
     csrf: str
+    # Whether the menu has the part for what is read from a directory.
+    directory: bool = False
 
     @property
     def name(self) -> str:
@@ -99,7 +102,10 @@ def optional_caller(request: Request, db: Db) -> Caller | None:
         return None
     settings = request.app.state.settings
     user = session_user(db, token, settings)
-    return Caller(user, token, csrf_token(token, settings)) if user else None
+    if user is None:
+        return None
+    directory = db.scalar(select(exists().where(Source.kind == "ad")))
+    return Caller(user, token, csrf_token(token, settings), bool(directory))
 
 
 MaybeCaller = Annotated[Caller | None, Depends(optional_caller)]

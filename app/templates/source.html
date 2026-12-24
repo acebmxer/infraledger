@@ -50,6 +50,11 @@
       {% elif found is not none %}
       <dt>Devices that answered</dt><dd>{{ found.new|length + found.known|length }}</dd>
       {% if source.status.pinged == false %}<dt>Ping</dt><dd>Not allowed in this container, so only devices with a common open port are found</dd>{% endif %}
+      {% elif source.kind == "ad" %}
+      <dt>Domain</dt><dd>{{ source.status.domain or "None yet" }}</dd>
+      {% if source.status.domain %}<dt>Forest</dt><dd>{{ source.status.forest }}</dd>
+      <dt>Domain controller</dt><dd>{{ source.status.controller }}</dd>{% endif %}
+      {% for key, words in (("hidden_policies", "Group policies it may not read"), ("hidden_records", "DNS records it may not read"), ("hidden_rules", "Password rules it may not read")) if source.status[key] %}<dt>{{ words }}</dt><dd>{{ source.status[key] }}. <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/active-directory.md#what-an-ordinary-user-may-not-read">What to do about that</a></dd>{% endfor %}
       {% else %}
       <dt>Recorded as</dt><dd>{% for asset in described %}<a href="/assets/{{ asset.id }}">{{ asset.name }}</a>{% if asset.status == "retired" %} (retired){% endif %}{% if not loop.last %}, {% endif %}{% else %}Nothing yet{% endfor %}</dd>
       {% endif %}

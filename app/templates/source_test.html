@@ -15,7 +15,7 @@
 {% else %}
 <section class="card">
   <h2 class="card-title">{{ "The certificate has changed" if replaces else "Unknown certificate" }}</h2>
-  <p class="lead">{% if replaces %}The server shows another certificate than the one that was trusted. That is normal after it was renewed, and a warning sign otherwise.{% else %}{{ address }} uses a certificate that no known authority vouches for under that address. That is usual when a server makes its own.{% endif %} Compare the fingerprint with the server's own before trusting it: whoever holds this certificate gets the token.</p>
+  <p class="lead">{% if replaces %}The server shows another certificate than the one that was trusted. That is normal after it was renewed, and a warning sign otherwise.{% else %}{{ address }} uses a certificate that no known authority vouches for under that address. That is usual when a server makes its own.{% endif %} Compare the fingerprint with the server's own before trusting it: whoever holds this certificate gets the {{ "login" if source.kind == "ad" else "token" }}.</p>
   <dl class="facts">
     {% for label, value in offered.about %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
     <dt>SHA-256 fingerprint</dt><dd class="mono">{{ offered.fingerprint }}</dd>

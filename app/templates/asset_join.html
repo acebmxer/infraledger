@@ -10,12 +10,13 @@
 <section class="card card-flush">
   {% if results %}
   <table class="table">
-    <thead><tr><th>Name</th><th>Model</th><th>Serial number</th><th>IP address</th><th></th></tr></thead>
+    <thead><tr><th>Name</th>{% if mixed %}<th>Kind</th>{% endif %}<th>Model</th><th>Serial number</th><th>IP address</th><th></th></tr></thead>
     <tbody>
       {% for other in results %}
       {% set v = other.shown %}
       <tr>
         <td class="long"><a href="/assets/{{ other.id }}">{{ other.name }}</a>{% if other.status == "retired" %} <span class="badge">Retired</span>{% endif %}</td>
+        {% if mixed %}<td>{{ kinds[other.kind].label }}</td>{% endif %}
         <td>{{ [v.manufacturer, v.model]|select|join(" ") }}</td><td class="mono">{{ v.serial_number }}</td><td>{{ v.ip_address }}</td>
         <td class="end">
           <form method="post" action="/assets/{{ asset.id }}/join" class="inline">
@@ -30,7 +31,7 @@
   </table>
   {% if results|length == limit %}<p class="empty">Only the first {{ limit }} are shown. Search to find others.</p>{% endif %}
   {% else %}
-  <p class="empty">{{ "Nothing matches." if q else "There is no other of this kind." }}</p>
+  <p class="empty">{{ "Nothing matches." if q else "There is nothing else that it could be." }}</p>
   {% endif %}
 </section>
 {% endblock %}

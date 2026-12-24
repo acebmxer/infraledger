@@ -10,6 +10,7 @@
 <p class="alert alert-warn">This may be the same thing as <a href="/assets/{{ other.id }}">{{ other.name }}</a>: {{ pair.reason|lower }}. <a href="/duplicates">{{ "Decide" if caller.may("editor") else "See both" }}</a></p>
 {% endfor %}
 {% set editor = caller.may("editor") %}
+{% set made, gone = ("Created", "Deleted") if kind.directory else ("Installed", "Removed") %}
 {% macro cell_with_owner(cell) %}{{ cell }}{% if cell in macs %} <a href="/assets/{{ macs[cell][0] }}">{{ macs[cell][1] }}</a>{% endif %}{% endmacro %}
 {% macro link_row(link, words, other) %}
       <tr>
@@ -47,16 +48,16 @@
     {% for period in asset.periods|reverse %}
     <div class="period">
       <dl class="facts">
-        <dt>Installed</dt><dd>{{ period.installed_on }}{% if period.installed_assumed %} <span class="badge badge-warn">assumed</span>{% endif %}</dd>
-        {% if period.removed_on %}<dt>Removed</dt><dd>{{ period.removed_on }}</dd>{% endif %}
+        <dt>{{ made }}</dt><dd>{{ period.installed_on }}{% if period.installed_assumed %} <span class="badge badge-warn">assumed</span>{% endif %}</dd>
+        {% if period.removed_on %}<dt>{{ gone }}</dt><dd>{{ period.removed_on }}</dd>{% endif %}
       </dl>
       {% if editor %}
       <details>
         <summary>Correct {{ "these dates" if period.removed_on else "this date" }}</summary>
         <form method="post" action="/assets/{{ asset.id }}/dates/{{ period.id }}" class="line">
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          <label>Installed <input type="date" name="installed_on" value="{{ period.installed_on }}" max="{{ today }}" required></label>
-          {% if period.removed_on %}<label>Removed <input type="date" name="removed_on" value="{{ period.removed_on }}" max="{{ today }}" required></label>{% endif %}
+          <label>{{ made }} <input type="date" name="installed_on" value="{{ period.installed_on }}" max="{{ today }}" required></label>
+          {% if period.removed_on %}<label>{{ gone }} <input type="date" name="removed_on" value="{{ period.removed_on }}" max="{{ today }}" required></label>{% endif %}
           <button type="submit" class="btn">Save</button>
         </form>
       </details>
@@ -94,7 +95,7 @@
           <button type="submit" class="btn btn-quiet">Undo, these are two things</button>
         </form>{% endif %}</p>
       {% endfor %}
-      {% if editor %}<a href="/assets/{{ asset.id }}/join">This is the same as…</a>{% endif %}
+      {% if editor and may_join %}<a href="/assets/{{ asset.id }}/join">This is the same as…</a>{% endif %}
     </div>
     {% endif %}
   </section>
@@ -107,8 +108,9 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button type="submit" class="btn btn-quiet">Sync now</button>
     </form>{% endif %}</h2>
-  {% if record.gone_at %}<p class="alert">No longer there.</p>
+  {% if record.gone_at %}<p class="alert">{{ "The account is no longer there." if record.id in accounts_only else "No longer there." }}</p>
   {% elif record.missing_since %}<p class="alert alert-warn">Missing there since {{ when(record.missing_since) }}. <a href="/sources/{{ record.source_id }}">See the source</a></p>
+  {% elif record.id in still_there and record.id in accounts_only %}<p class="alert alert-warn">This was retired here, but its account is still there.</p>
   {% elif record.id in still_there %}<p class="alert alert-warn">This was retired here, but it is still there.</p>{% endif %}
   <dl class="facts facts-wide">
     <dt>Last seen</dt><dd>{{ when(record.last_seen_at) }}</dd>
@@ -123,6 +125,33 @@
     </table>
   </details>
   {% endfor %}
+</section>
+{% endfor %}
+
+{% macro listed_table(kind, rows, removed) %}
+  <table class="table">
+    <thead><tr>{% for words in {"setting": ("Area", "Setting", "Value"), "record": ("Name", "Type", "Value"), "trust": ("Domain", "Type", "Direction")}[kind] %}<th>{{ words }}</th>{% endfor %}<th>First seen</th>{% if removed %}<th>Gone since</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for part in rows %}
+      <tr{% if removed %} class="gone"{% endif %}>
+        {% if kind == "setting" %}<td>{{ part.model }}</td><td class="long">{{ part.name }}</td>{% else %}<td class="long">{{ part.name }}</td><td>{{ part.model }}</td>{% endif %}
+        <td class="long">{{ part.details }}</td><td class="nowrap">{{ part.added_on }}</td>{% if removed %}<td class="nowrap">{{ part.removed_on }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endmacro %}
+{% for kind, rows in listed %}
+{% set now, before = rows|selectattr("removed_on", "none")|list, rows|rejectattr("removed_on", "none")|list %}
+<section class="card card-flush">
+  <h2 class="card-title">{{ {"setting": "Settings", "record": "DNS records", "trust": "Trusts"}[kind] }} ({{ now|length }})</h2>
+  {% if now %}{{ listed_table(kind, now, false) }}{% endif %}
+  {% if before %}
+  <details class="empty">
+    <summary>{{ before|length }} no longer there</summary>
+    {{ listed_table(kind, before, true) }}
+  </details>
+  {% endif %}
 </section>
 {% endfor %}
 
@@ -154,12 +183,21 @@
   {% if links %}
   <table class="table">
     <tbody>
-      {% for link, words, other in links %}{{ link_row(link, words, other) }}{% endfor %}
+      {% for group in links.values() if group|length <= 50 %}{% for link, words, other in group %}{{ link_row(link, words, other) }}{% endfor %}{% endfor %}
     </tbody>
   </table>
-  {% else %}
+  {% for words, group in links.items() if group|length > 50 %}
+  <details class="empty">
+    <summary>{{ words }}: {{ group|length }}</summary>
+    <table class="table">
+      <tbody>{% for link, words, other in group %}{{ link_row(link, words, other) }}{% endfor %}</tbody>
+    </table>
+  </details>
+  {% endfor %}
+  {% elif not people_hidden %}
   <p class="empty">Not linked to anything{{ " in service" if old_links else "" }}.</p>
   {% endif %}
+  {% if people_hidden %}<p class="empty">It is linked to user accounts too. Only editors and admins see those.</p>{% endif %}
   {% if old_links %}
   <details class="empty">
     <summary>Links to {{ old_links|length }} retired</summary>

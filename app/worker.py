@@ -48,6 +48,8 @@ def one_round(engine: Engine, settings: Settings) -> bool:
         # Also what people added or changed by hand since the last sync.
         matching.run(db, settings)
         db.commit()
+        sync.forget_people(db, settings)
+        db.commit()
     return True
 
 

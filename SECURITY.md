@@ -27,8 +27,9 @@ systems on it, which makes it a target worth protecting.
 
 **What it does on other systems.** It only reads. Give it accounts that cannot
 change anything, so that a stolen login cannot either. The guides for
-[Xen Orchestra](docs/xen-orchestra.md), [SSH](docs/ssh.md) and
-[SNMP](docs/snmp.md) show how to make one.
+[Xen Orchestra](docs/xen-orchestra.md), [SSH](docs/ssh.md),
+[SNMP](docs/snmp.md) and [Active Directory](docs/active-directory.md) show how to
+make one.
 
 - A login is sent only to the address an admin entered, and redirects are not
   followed. With an `http://` address it travels unencrypted, and so does the
@@ -36,11 +37,19 @@ change anything, so that a stolen login cannot either. The guides for
 - The server's certificate must be one that is publicly trusted or the exact one
   an admin looked at and trusted. Another one stops the sync before the login is
   sent. The same goes for the host key of a machine read over SSH.
+- Active Directory is only read over an encrypted connection. On port 389 and for
+  the files of group policies, the sign-in is NTLM: the password itself is not
+  sent, but someone who can pose as the server gets an answer to guess it from. Use
+  a long password, and LDAPS where you can.
 - Network discovery sends no logins. It only looks at the address ranges an admin
   entered. It is a port scan, and security equipment may block the server for it:
   [the guide](docs/discovery.md) says what to do first.
 - What a system reports is treated as untrusted text. Passwords that a storage
-  connection contains are not stored.
+  connection contains are not stored. In group policies, a value whose name sounds
+  like a password and the parameters of scripts are left out, but a password under
+  another name is not recognised.
+- User accounts from Active Directory are shown to editors and admins only. A
+  policy that names an account shows that name to viewers too.
 
 **Where it belongs.** On a trusted management network, not exposed to the
 internet.

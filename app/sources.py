@@ -11,12 +11,12 @@ from dataclasses import dataclass
 from types import ModuleType
 from urllib.parse import urlsplit
 
-from sqlalchemy import ColumnElement, Select, exists, func, select
+from sqlalchemy import ColumnElement, Select, exists, func, or_, select
 from sqlalchemy import delete as sql_delete
 from sqlalchemy.orm import Session, aliased
 
 from app import credentials
-from app.collectors import discovery, snmp, ssh, tls, xo
+from app.collectors import ad, discovery, ldap, snmp, ssh, tls, xo
 from app.collectors.base import CollectorError
 from app.config import Settings
 from app.crypto import DecryptionError
@@ -46,6 +46,9 @@ class Kind:
     live: bool = False
     # One device per source, which may just be switched off.
     single: bool = False
+    # What it lists is really there. An account of a computer says nothing about that: it
+    # stays behind when the computer is gone.
+    proof: bool = True
 
 
 KINDS = {
@@ -80,6 +83,16 @@ KINDS = {
         rank=300,
         single=True,
     ),
+    "ad": Kind(
+        "Active Directory",
+        "Add an Active Directory domain",
+        "Users, groups, computers, organisational units, group policies and DNS of a domain.",
+        ad,
+        ("password",),
+        "active-directory.md",
+        rank=400,
+        proof=False,
+    ),
     "discovery": Kind(
         "Network discovery",
         "Look for devices in a network",
@@ -90,6 +103,12 @@ KINDS = {
         interval=1440,
         rank=900,
     ),
+}
+
+# How a domain controller is reached. Both are encrypted.
+DIRECTORY_WAYS = {
+    "signed": "LDAP, encrypted by the sign-in (port 389)",
+    "ldaps": "LDAPS, with the server's certificate (port 636)",
 }
 
 INTERVALS = {
@@ -130,7 +149,8 @@ def address(source: Source) -> str:
     if source.kind == "discovery":
         return given["ranges"]
     host = f"[{given['host']}]" if ":" in given["host"] else given["host"]
-    return given["host"] if given["port"] == _PORTS[source.kind] else f"{host}:{given['port']}"
+    usual = _usual_port(source.kind, given)
+    return given["host"] if given["port"] == usual else f"{host}:{given['port']}"
 
 
 # ---- settings ----
@@ -158,6 +178,12 @@ def _check_url(raw: str) -> str:
 
 
 _PORTS = {"ssh": 22, "snmp": 161}
+
+
+def _usual_port(kind: str, given: Mapping[str, object]) -> int:
+    return ldap.PORTS[str(given["secure"])] if kind == "ad" else _PORTS[kind]
+
+
 _HOST = re.compile(r"[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?")
 
 
@@ -193,8 +219,13 @@ def _where(source: Source, given: Mapping[str, str]) -> dict[str, object]:
         except ValueError as exc:
             raise SourceError(str(exc)) from exc
         return {"ranges": ", ".join(map(str, found))}
-    host, port = _check_host(given.get("address", ""), _PORTS[source.kind])
-    return {"host": host, "port": port}
+    way = {}
+    if source.kind == "ad":
+        way = {"secure": given.get("secure", "")}
+        if way["secure"] not in DIRECTORY_WAYS:
+            raise SourceError("Choose how to connect from the list.")
+    host, port = _check_host(given.get("address", ""), _usual_port(source.kind, way))
+    return {"host": host, "port": port} | way
 
 
 def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
@@ -218,14 +249,16 @@ def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
     interval = given.get("interval_minutes", "")
     if interval not in map(str, INTERVALS):
         raise SourceError("Choose how often to sync from the list.")
-    days = given.get("retire_devices_after_days", "").strip()
+    # The one of these that this kind of source has.
+    after = {"xo": "retire_devices_after_days", "ad": "forget_people_after_days"}.get(source.kind)
+    days = given.get(after, "").strip() if after else ""
     if days and not (days.isascii() and days.isdigit() and 1 <= int(days) <= _MAX_DAYS):
         raise SourceError(f"The number of days must be from 1 to {_MAX_DAYS}, or empty.")
 
     before = source.settings or {}
     changed = where | {"interval_minutes": int(interval)}
-    if source.kind == "xo":
-        changed["retire_devices_after_days"] = int(days) if days else None
+    if after:
+        changed[after] = int(days) if days else None
     # A trusted certificate or host key belongs to one address.
     if all(before.get(key) == value for key, value in where.items()):
         for key in ("certificate", "host_key"):
@@ -268,7 +301,11 @@ def offer(source: Source) -> Offer:
     if source.kind == "ssh":
         found = ssh.fetch_key(source.settings["host"], source.settings["port"])
         return Offer("host_key", found.line, found.fingerprint, (("Kind of key", found.kind),))
-    cert = tls.fetch(source.settings["url"])
+    if source.kind == "ad":
+        host, port = source.settings["host"], source.settings["port"]
+        cert = tls.fetch(f"ldaps://{f'[{host}]' if ':' in host else host}:{port}")
+    else:
+        cert = tls.fetch(source.settings["url"])
     about = (("For", cert.subject), ("Valid until", cert.expires))
     return Offer("certificate", cert.pem, cert.fingerprint, about)
 
@@ -317,13 +354,17 @@ def delete(db: Session, source: Source) -> None:
 
 
 def seen_elsewhere() -> ColumnElement[bool]:
-    """For a query of records: whether another source has seen the same thing since."""
-    other, by = aliased(SourceRecord), aliased(Source)
+    """For a query of records: whether another source has seen the same thing since. Only
+    an account in a directory proves an account, and it proves nothing else."""
+    other, by, own = aliased(SourceRecord), aliased(Source), aliased(Source)
+    proof = [key for key, kind in KINDS.items() if kind.proof]
     return exists().where(
         other.asset_id == SourceRecord.asset_id,
         other.source_id != SourceRecord.source_id,
         other.source_id == by.id,
         by.enabled,
+        own.id == SourceRecord.source_id,
+        or_(by.kind.in_(proof), by.kind == own.kind),
         other.missing_since.is_(None),
         other.gone_at.is_(None),
         other.last_seen_at > SourceRecord.missing_since,

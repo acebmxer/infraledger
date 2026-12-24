@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app import assets as ledger
@@ -20,6 +20,7 @@ from app.dependencies import (
     CheckedForm,
     Db,
     Editor,
+    Forbidden,
     JoinedElsewhere,
     RowId,
     Viewer,
@@ -27,7 +28,18 @@ from app.dependencies import (
     redirect,
     today,
 )
-from app.fields import COMPONENT_KINDS, KINDS, LINK_KINDS, WITH_PARTS
+from app.fields import (
+    COMPONENT_KINDS,
+    HAND_LINKS,
+    KINDS,
+    LINK_KINDS,
+    LISTED_PARTS,
+    MACHINE_ACCOUNT,
+    MACHINE_KINDS,
+    PRIVATE_KINDS,
+    PRIVATE_SUBJECTS,
+    WITH_PARTS,
+)
 from app.models import (
     Asset,
     Change,
@@ -44,6 +56,7 @@ router = APIRouter(prefix="/assets")
 
 STATUSES = {"active": "In service", "retired": "Retired", "all": "All"}
 Short = Annotated[str, Query(max_length=200)]
+_BY_HAND = {key: kind for key, kind in KINDS.items() if not kind.directory}
 _LINK_RESULTS = 25
 _HISTORY_ON_PAGE = 100
 _MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
@@ -66,6 +79,21 @@ def _there(db: Session, asset: Asset | None) -> Asset:
 
 def _load(db: Session, asset_id: int) -> Asset:
     return _there(db, db.get(Asset, asset_id))
+
+
+def _look(db: Session, caller: Caller, asset_id: int) -> Asset:
+    """For a page that viewers have too."""
+    asset = _load(db, asset_id)
+    if asset.kind in PRIVATE_KINDS and not caller.may("editor"):
+        raise Forbidden(caller.user, "editor")
+    return asset
+
+
+def _history(caller: Caller, family: list[int]) -> Select:
+    query = select(Change).where(Change.asset_id.in_(family)).order_by(Change.id.desc())
+    if not caller.may("editor"):
+        query = query.where(Change.subject.not_in(PRIVATE_SUBJECTS))
+    return query
 
 
 def _load_locked(db: Session, asset_id: int) -> Asset:
@@ -94,42 +122,61 @@ def asset_list(
 ) -> Response:
     kind = kind if kind in KINDS else ""
     status = status if status in STATUSES else "active"
+    if kind in PRIVATE_KINDS and not caller.may("editor"):
+        raise Forbidden(caller.user, "editor")
     query = select(Asset).order_by(func.lower(Asset.name), Asset.id)
     query = query.where(Asset.status != "joined")
+    if not caller.may("editor"):
+        query = query.where(Asset.kind.not_in(PRIVATE_KINDS))
     if kind:
-        query = query.where(Asset.kind == kind)
+        query = query.where(ledger.of_kind(kind))
     if status != "all":
         query = query.where(Asset.status == status)
     if q.strip():
         query = query.where(Asset.search_text.like(_contains(q), escape="\\"))
+    found = take_page(db, query, number)
+    columns = KINDS[kind].columns if kind else ()
     return page(
         request,
         "assets.html",
         caller,
-        found=take_page(db, query, number),
+        found=found,
+        columns=[field for field in KINDS[kind].fields if field.key in columns] if kind else [],
+        accounts=_accounts(db, found.rows) if kind == MACHINE_ACCOUNT else {},
         kinds=KINDS,
         statuses=STATUSES,
         chosen={"kind": kind, "status": status, "q": q},
     )
 
 
+def _accounts(db: Session, assets: Sequence[Asset]) -> dict[int, dict[str, str]]:
+    """What a directory says about the account of each machine in the list."""
+    machines = [asset.id for asset in assets if asset.kind != MACHINE_ACCOUNT]
+    rows = db.scalars(
+        select(SourceRecord).where(
+            SourceRecord.asset_id.in_(machines),
+            SourceRecord.gone_at.is_(None),
+            SourceRecord.raw["kind"].astext == MACHINE_ACCOUNT,
+        )
+    )
+    return {row.asset_id: dict(row.raw["facts"]) for row in rows}
+
+
 def _show(
     request: Request, db: Session, caller: Caller, asset: Asset, *, status: int = 200, **extra
 ) -> Response:
     family = ledger.family(db, asset.id)
-    history = db.scalars(
-        select(Change)
-        .where(Change.asset_id.in_(family))
-        .order_by(Change.id.desc())
-        .limit(_HISTORY_ON_PAGE + 1)
-    ).all()
+    history = db.scalars(_history(caller, family).limit(_HISTORY_ON_PAGE + 1)).all()
     records = db.scalars(
         select(SourceRecord)
         .where(SourceRecord.asset_id == asset.id)
         .options(joinedload(SourceRecord.source))
         .order_by(SourceRecord.id)
     ).all()
-    links = ledger.links_of(db, asset)
+    every_link = ledger.links_of(db, asset)
+    links = [
+        link for link in every_link if caller.may("editor") or link[2].kind not in PRIVATE_KINDS
+    ]
     joins = db.scalars(
         select(Join)
         .where(Join.kept_id.in_(family), Join.undone_at.is_(None))
@@ -164,15 +211,39 @@ def _show(
             (COMPONENT_KINDS.get(kind, kind), ", ".join(sorted(_source_names(db, ids, names))))
             for kind, ids in sorted(left_out.items())
         ],
-        links=[link for link in links if link[2].status == "active"],
+        links=_by_words(link for link in links if link[2].status == "active"),
         old_links=[link for link in links if link[2].status != "active"],
+        people_hidden=len(links) < len(every_link),
         with_parts=WITH_PARTS,
+        listed=[
+            (kind, sorted((p for p in parts if p.kind == kind), key=_by_name))
+            for kind in LISTED_PARTS
+            if any(part.kind == kind for part in parts)
+        ],
+        may_join=asset.kind == MACHINE_ACCOUNT or not KINDS[asset.kind].directory,
+        accounts_only={record.id for record in records if _account_only(asset, record)},
         part_kinds=COMPONENT_KINDS,
         history=history[:_HISTORY_ON_PAGE],
         more_history=len(history) > _HISTORY_ON_PAGE,
         status=status,
         **extra,
     )
+
+
+def _by_words(links: Iterable[tuple]) -> dict[str, list[tuple]]:
+    found: dict[str, list[tuple]] = {}
+    for link in links:
+        found.setdefault(link[1], []).append(link)
+    return found
+
+
+def _by_name(part: Component) -> tuple[str, str, int]:
+    return part.model.lower(), part.name.lower(), part.id
+
+
+def _account_only(asset: Asset, record: SourceRecord) -> bool:
+    """Whether this tells of the account of a machine, and not of the machine."""
+    return asset.kind in MACHINE_KINDS and record.raw.get("kind") == MACHINE_ACCOUNT
 
 
 def _source_names(db: Session, ids: set[int], known: dict[int, str]) -> set[str]:
@@ -220,27 +291,31 @@ def new(
     name: Short = "",
     ip_address: Short = "",
 ) -> Response:
-    if kind not in KINDS:
+    if kind not in _BY_HAND:
         raise HTTPException(404)
     filled = {"name": name, "ip_address": ip_address}
     return page(
-        request, "asset_edit.html", caller, asset=None, kind_key=kind, kinds=KINDS, filled=filled
+        request,
+        "asset_edit.html",
+        caller,
+        asset=None,
+        kind_key=kind,
+        kinds=_BY_HAND,
+        filled=filled,
     )
 
 
 @router.get("/{asset_id}")
 def asset_page(request: Request, db: Db, caller: Viewer, asset_id: RowId) -> Response:
-    return _show(request, db, caller, _load(db, asset_id))
+    return _show(request, db, caller, _look(db, caller, asset_id))
 
 
 @router.get("/{asset_id}/history")
 def asset_history(
     request: Request, db: Db, caller: Viewer, asset_id: RowId, number: PageNumber = 1
 ) -> Response:
-    asset = _load(db, asset_id)
-    family = ledger.family(db, asset.id)
-    query = select(Change).where(Change.asset_id.in_(family)).order_by(Change.id.desc())
-    found = take_page(db, query, number)
+    asset = _look(db, caller, asset_id)
+    found = take_page(db, _history(caller, ledger.family(db, asset.id)), number)
     return page(request, "asset_history.html", caller, asset=asset, found=found, chosen={})
 
 
@@ -252,7 +327,7 @@ def add(
     request: Request, db: Db, settings: AppSettings, caller: Editor, form: CheckedForm
 ) -> Response:
     kind = form.get("kind", "")
-    if kind not in KINDS:
+    if kind not in _BY_HAND:
         raise HTTPException(400)
     try:
         asset = ledger.create(
@@ -271,7 +346,7 @@ def add(
             caller,
             asset=None,
             kind_key=kind,
-            kinds=KINDS,
+            kinds=_BY_HAND,
             filled=form,
             error=str(exc),
             status=400,
@@ -548,7 +623,7 @@ def new_link(
     request: Request, db: Db, caller: Editor, asset_id: RowId, kind: Short = "", q: Short = ""
 ) -> Response:
     asset = _load(db, asset_id)
-    kind = kind if kind in LINK_KINDS else next(iter(LINK_KINDS))
+    kind = kind if kind in HAND_LINKS else HAND_LINKS[0]
     query = (
         select(Asset)
         .where(Asset.id != asset.id, Asset.status == "active")
@@ -562,7 +637,7 @@ def new_link(
         "link_new.html",
         caller,
         asset=asset,
-        link_kinds=LINK_KINDS,
+        link_kinds={key: LINK_KINDS[key] for key in HAND_LINKS},
         kinds=KINDS,
         kind=kind,
         q=q,
@@ -621,9 +696,16 @@ def choose_same(
     request: Request, db: Db, caller: Editor, asset_id: RowId, q: Short = ""
 ) -> Response:
     asset = _load(db, asset_id)
+    same = Asset.kind == asset.kind
+    if asset.kind in MACHINE_KINDS:
+        same = or_(same, Asset.kind == MACHINE_ACCOUNT)
+    elif asset.kind == MACHINE_ACCOUNT:
+        same = Asset.kind.in_((*MACHINE_KINDS, MACHINE_ACCOUNT))
+    elif KINDS[asset.kind].directory:
+        raise HTTPException(404)
     query = (
         select(Asset)
-        .where(Asset.id != asset.id, Asset.kind == asset.kind, Asset.status != "joined")
+        .where(Asset.id != asset.id, same, Asset.status != "joined")
         .order_by(func.lower(Asset.name), Asset.id)
         .limit(_LINK_RESULTS)
     )
@@ -634,6 +716,8 @@ def choose_same(
         "asset_join.html",
         caller,
         asset=asset,
+        kinds=KINDS,
+        mixed=asset.kind == MACHINE_ACCOUNT or asset.kind in MACHINE_KINDS,
         q=q,
         results=db.scalars(query).all(),
         limit=_LINK_RESULTS,
