@@ -48,6 +48,9 @@ enter that of the server that InfraLedger runs on.
   it. In InfraLedger, the key is the username and the secret is the password.
   Neighbours need the plugin `os-lldpd` and the privilege **Services: Lldpd**, which may
   change the settings of that plugin too. Leave it out if you do not need them.
+  The addresses it gave out need one more, for the DHCP server that is in use: **Services:
+  ISC DHCPv4: Leases**, **Services: DHCP: Kea(v4)** or **Services: Dnsmasq DNS/DHCP:
+  Settings**. The last two may change settings too.
 - **Palo Alto PAN-OS**: an administrator with the role **Superuser (read-only)**, or with a
   role of your own that has only **Operational requests** under **XML API**. Store its
   password, or a key made with it.
@@ -79,8 +82,9 @@ What a device tells differs for each system. It can be:
 - **Networks**: its VLANs, and the subnets it has an address in. See
   [devices](devices.md#networks).
 - **Links** to the neighbours that it reports, also on the [network map](network-map.md).
-- **Tables**: neighbours, port status, VLANs, and the MAC and IP addresses that it has seen
-  lately. These show the last reading and have no history.
+- **Tables**: neighbours, port status, VLANs, the MAC and IP addresses that it has seen
+  lately, and from FortiOS, OPNsense, pfSense and RouterOS the addresses that it gave out as a
+  DHCP server. These show the last reading and have no history.
 
 ## Good to know
 

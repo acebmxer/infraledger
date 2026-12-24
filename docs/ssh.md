@@ -106,6 +106,8 @@ As an admin:
   date and the new one a start date, and both show in the history.
 - Updated packages are shown as they are now. They are not written to the history,
   because there would be hundreds of lines a week.
+- A computer that gives out addresses with dnsmasq, Pi-hole, ISC DHCP or Kea shows them
+  on its page, where the user may read the file they are in.
 - When the computer does not answer, nothing about it changes.
 - A login that was refused is not tried over and over. See
   [locks and alarms](devices.md#locks-and-alarms).

@@ -46,7 +46,8 @@ TrueNAS by itself, the history of all of it, a rack view, a network map, and exp
   the device that it is on.
 - Read the users, groups, computers, organisational units, group policies and DNS
   of an [Active Directory](docs/active-directory.md) domain.
-- Search address ranges for devices that are not recorded yet. See
+- Find devices that are not recorded yet, by searching address ranges or only from what
+  the other sources know, and suggest every way each can be read. See
   [network discovery](docs/discovery.md).
 - Keep one record for a device that several sources report, and ask when that is
   not certain. See [duplicates](docs/duplicates.md).
@@ -73,8 +74,8 @@ real.
 | A server that two sources report, with where each value comes from | Its parts, with the replaced disk and the date it was removed |
 | ![A group policy's page, listing its settings with their values](docs/images/group-policy-light.png) | ![A switch's page with the state, speed and description of its ports](docs/images/switch-dark.png) |
 | A group policy with its settings and history | A switch read over SNMP, with its ports |
-| ![A network discovery's page, listing devices that answered and are not recorded](docs/images/discovery-light.png) | ![The Duplicates page, comparing a virtual machine with a computer account](docs/images/duplicates-dark.png) |
-| Devices that network discovery found, ready to be added | Two records that look like the same thing, for someone to decide |
+| ![A network discovery's page, listing devices that are not recorded, with what each can be read by](docs/images/discovery-light.png) | ![The Duplicates page, comparing a virtual machine with a computer account](docs/images/duplicates-dark.png) |
+| What network discovery found, with every way that fits it | Two records that look like the same thing, for someone to decide |
 | ![The Export page, with choices for what goes in and buttons for an Excel file and a PDF](docs/images/export-light.png) | ![Two pages of an exported PDF: its front page with the contents, and a server with its parts](docs/images/export-pdf-light.png) |
 | Choosing what goes in an export | Two pages of the PDF it makes |
 | ![The network map, with two switches in the middle, the devices around them and the port at each end of a cable](docs/images/network-map-light.png) | ![Two racks side by side from the front, with the devices in their units](docs/images/racks-dark.png) |
@@ -97,6 +98,8 @@ real.
 | A Proxmox VE cluster with its backup jobs | What runs on a Kubernetes cluster |
 | ![The page of a printer, with its state, pages printed and what is left in each cartridge](docs/images/printer-light.png) | ![The page of a UPS, with its battery, load and time left on battery](docs/images/ups-dark.png) |
 | A printer read over IPP | A UPS read from Network UPS Tools |
+| ![The form of a network discovery, with its address ranges and three ways to look](docs/images/discovery-form-light.png) | ![The form of a new device, with the ways that fit what was found marked as suggested](docs/images/suggested-ways-dark.png) |
+| A network discovery, which can also look without trying any address | A device that was found, with the ways that fit it first |
 
 ## Try it
 

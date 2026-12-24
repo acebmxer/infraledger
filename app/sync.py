@@ -445,6 +445,7 @@ def _neighbours(
                 "to": _tidy(line.remote_port),
                 "asset": next(filter(None, (_known_by(db, *one) for one in known)), None),
                 "key": _tidy(":".join(known[0])) if known else "",
+                "address": _tidy(line.address),
             }
         )
     if "connected_to" in item.keep_links and item.external_id in records:

@@ -177,9 +177,9 @@ def test_one_server_in_xen_orchestra_and_over_ssh(admin, db, work, source, xo, s
 
 def test_looking_for_devices(admin, editor, viewer, db, work, monkeypatch):
     found = [
-        ("192.0.2.1", [22, 443], "gw.example.com"),
-        ("192.0.2.9", [], ""),
-        ("192.0.2.30", [22], "<b>vault</b>"),
+        discovery.Host("192.0.2.1", [22, 443], "gw.example.com", answered=True, ways={"cli"}),
+        discovery.Host("192.0.2.9", answered=True),
+        discovery.Host("192.0.2.30", [22], "<b>vault</b>", answered=True),
     ]
 
     async def look(self):

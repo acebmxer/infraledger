@@ -200,6 +200,7 @@ def each_once(*groups: list[Neighbour | None]) -> list[Neighbour]:
                 first.name,
                 first.remote_port or one.remote_port,
                 first.identifiers | one.identifiers,
+                first.address or one.address,
             )
             if first
             else one
@@ -215,6 +216,12 @@ def _said(pattern: str, block: str) -> str:
     return "" if _NOT_TOLD.fullmatch(found) else found
 
 
+def _managed(block: str) -> str:
+    """The IPv4 address that a neighbour names for managing it, on that line or soon after."""
+    pattern = r"management[ -]?address(?:[^\n]*\n){0,3}?[^\n]*?\b(\d+\.\d+\.\d+\.\d+)\b"
+    return _find(pattern, block, re.IGNORECASE)
+
+
 def _cisco_lldp(text: str, known: set[str]) -> list[Neighbour | None]:
     found = []
     for block in _blocks(r"Chassis id:", _merge(text)):
@@ -223,9 +230,8 @@ def _cisco_lldp(text: str, known: set[str]) -> list[Neighbour | None]:
         if mac(remote):
             remote = _said(r"^Port Description: *(.+)$", block) or remote
         name = _said(r"^System Name: *(.+)$", block)
-        found.append(
-            neighbour(_long(port, known), name, remote, _find(r"^Chassis id: *(\S+)", block))
-        )
+        chassis = _find(r"^Chassis id: *(\S+)", block)
+        found.append(neighbour(_long(port, known), name, remote, chassis, address=_managed(block)))
     return found
 
 
@@ -256,9 +262,9 @@ def _cisco_cdp(text: str, known: set[str]) -> list[Neighbour | None]:
         )
         if ports:
             serial = serial_key("cisco", told[2]) if told else ""
-            found.append(
-                neighbour(_long(ports[1], known), name, ports[2].strip(), shown, serial=serial)
-            )
+            address = _find(r"^\s*(?:IP|IPv4) address: *([\d.]+)", block, re.I | re.M)
+            port, remote = _long(ports[1], known), ports[2].strip()
+            found.append(neighbour(port, name, remote, shown, serial=serial, address=address))
     return found
 
 
@@ -294,6 +300,12 @@ def _ios(answers: Answers) -> Told:
     told.model = told.model or _find(r"^[Cc]isco (\S+) \(.*(?:processor|memory)", about)
     told.serial = told.serial or _find(r"^Processor board ID (\S+)", about)
     told.base = mac(_find(r"^Base [Ee]thernet MAC [Aa]ddress\s*: *(\S+)", about))
+    for address, who in re.findall(
+        r"^([\d.]+) +([0-9a-f.]+)\s", answers["show ip dhcp binding"], re.MULTILINE
+    ):
+        # An Ethernet card that names itself puts 01 in front.
+        digits = who.replace(".", "")
+        told.lease(address, digits[2:] if len(digits) == 14 and digits[:2] == "01" else digits, "")
     return told
 
 
@@ -375,7 +387,8 @@ def _eos(answers: Answers) -> Told:
         for one in _blocks(r"\s+Neighbor \S+/", block):
             remote = _said(r"^\s+Port ID +: *(.+)$", one)
             name = _said(r"^\s+- System Name: *(.+)$", one)
-            lines.append(neighbour(port, name, remote, _find(r"Chassis ID +: *(\S+)", one)))
+            chassis = _find(r"Chassis ID +: *(\S+)", one)
+            lines.append(neighbour(port, name, remote, chassis, address=_managed(one)))
     told.neighbours = each_once(lines)
     return told
 
@@ -493,6 +506,7 @@ ROUTEROS_LISTS = (
     "ip neighbor",
     "interface bridge host",
     "ip arp",
+    "ip dhcp-server lease",
 )
 
 
@@ -506,6 +520,7 @@ def routeros(
     neighbours: list[dict[str, str]],
     hosts: list[dict[str, str]],
     arp: list[dict[str, str]],
+    leases: list[dict[str, str]],
 ) -> Told:
     """What RouterOS told, in its own words, which are the same in every way it is read."""
     version = about.get("version", "").split(" ")[0]
@@ -536,7 +551,10 @@ def routeros(
             remote = remote.split("/")[-1]  # a port in a bridge has the bridge before it
         # Here it has the bridge behind it.
         port = row.get("interface", "").split(",")[0]
-        lines.append(neighbour(port, row.get("identity", ""), remote, row.get("mac-address", "")))
+        name, card = row.get("identity", ""), row.get("mac-address", "")
+        address = masked(row.get("address4") or row.get("address", "")).partition("/")[0]
+        address = "" if ":" in address else address
+        lines.append(neighbour(port, name, remote, card, address=address))
     told.neighbours = each_once(lines)
     for row in hosts:
         if row.get("local") != "true" and mac(row.get("mac-address", "")):
@@ -547,6 +565,10 @@ def routeros(
             told.arp.append(
                 (row.get("address", ""), mac(row["mac-address"]), row.get("interface", ""))
             )
+    for row in leases:
+        # One that waits belongs to a device that is not there.
+        if row.get("status") == "bound":
+            told.lease(row.get("address", ""), row.get("mac-address", ""), row.get("host-name", ""))
     return told
 
 
@@ -601,6 +623,7 @@ def _aos_s(answers: Answers) -> Told:
                 _find(r"^ +SysName +: *(\S.*)$", block),
                 remote,
                 _find(r"^ +ChassisId +: *(\S.*)$", block),
+                address=_managed(block),
             )
         )
     told.neighbours = each_once(lines)
@@ -658,6 +681,7 @@ def _aos_cx(answers: Answers) -> Told:
                 _find(r"^Neighbor System-Name +: *(\S.*)$", block),
                 remote,
                 _find(r"^Neighbor Chassis-ID +: *(\S+)", block),
+                address=_managed(block),
             )
         )
     told.neighbours = each_once(lines)
@@ -745,6 +769,7 @@ def _panos(answers: Answers) -> Told:
                 _find(r"^System name: *(\S.*)$", block),
                 remote,
                 _find(r"^Chassis ID: *(\S+)", block),
+                address=_managed(block),
             )
         )
     told.neighbours = each_once(lines)
@@ -830,7 +855,8 @@ def _vrp(answers: Answers) -> Told:
             if mac(remote):
                 remote = _find(r"^Port description *: *(\S.*)$", one)
             name = _said(r"^System name *: *(\S.*)$", one)
-            lines.append(neighbour(port, name, remote, _find(r"^Chassis ID *: *(\S+)", one)))
+            chassis = _find(r"^Chassis ID *: *(\S+)", one)
+            lines.append(neighbour(port, name, remote, chassis, address=_managed(one)))
     told.neighbours = each_once(lines)
     told.seen = _dashed_seen(answers["display mac-address"])
     told.arp = _dashed_arp(answers["display arp"])
@@ -861,7 +887,8 @@ def _comware(answers: Answers) -> Told:
             remote = _find(r"^\s*Port description *: *(\S.*)$", block)
         name = _said(r"^\s*System name *: *(\S.*)$", block)
         port = _find(r"of port \d+\s*\[(\S+)\]", block)
-        lines.append(neighbour(port, name, remote, _find(r"^\s*Chassis ID *: *(\S+)", block)))
+        chassis = _find(r"^\s*Chassis ID *: *(\S+)", block)
+        lines.append(neighbour(port, name, remote, chassis, address=_managed(block)))
     told.neighbours = each_once(lines)
     told.seen = _dashed_seen(answers["display mac-address"])
     told.arp = _dashed_arp(answers["display arp"])
@@ -929,7 +956,7 @@ SYSTEMS: tuple[System, ...] = (
     System(
         "IOS", r"Cisco IOS|IOS \(tm\)",
         ("show version", "show inventory", "show interfaces", "show vlan brief", _LLDP, _CDP,
-         "show mac address-table", "show ip arp"),
+         "show mac address-table", "show ip arp", "show ip dhcp binding"),
         _ios,
     ),
     System(
@@ -993,7 +1020,8 @@ SYSTEMS: tuple[System, ...] = (
          "/interface print terse without-paging", "/interface vlan print terse without-paging",
          "/ip address print terse without-paging", "/ip neighbor print terse without-paging",
          "/interface bridge host print terse without-paging",
-         "/ip arp print terse without-paging"),
+         "/ip arp print terse without-paging",
+         "/ip dhcp-server lease print terse without-paging"),
         _routeros,
         server="ROSSSH",
     ),

@@ -52,6 +52,8 @@ class Neighbour:
     remote_port: str = ""
     # As in Observed.identifiers. Only these lead to a link; a name is never enough.
     identifiers: frozenset[tuple[str, str]] = frozenset()
+    # The address that it can be managed at.
+    address: str = ""
 
 
 @dataclass(frozen=True)

@@ -348,6 +348,7 @@ OPENCONFIG: dict[tuple[str, str], object] = {
                                     "chassis-id": "3c:ec:ef:10:00:00",
                                     "port-id": "Gi1/0/2",
                                     "system-name": "sw1",
+                                    "management-address": "192.0.2.2",
                                 },
                             }
                         ]

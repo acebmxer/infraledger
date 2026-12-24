@@ -51,6 +51,8 @@ class _Question:
     nets: bool = False
     # Where older versions let a user without all rights ask it.
     older: str = ""
+    # Many logins may not ask it, and hardly anything is lost without it.
+    extra: bool = False
 
 
 def _ask_each(talk: Talk, questions: Mapping[str, _Question], said: Said) -> None:
@@ -65,7 +67,7 @@ def _ask_each(talk: Talk, questions: Mapping[str, _Question], said: Said) -> Non
         except Unavailable as exc:
             if not number:
                 raise
-            if not isinstance(exc, NotThere):
+            if not isinstance(exc, NotThere) and not one.extra:
                 said.failed[one.what] = str(exc)
                 said.half |= one.nets
 
@@ -139,6 +141,7 @@ _FORTIOS = {
     ),
     "lines": _Question("Neighbours", "/api/v2/monitor/network/lldp/neighbors", _EVERY),
     "arp": _Question("IP addresses seen", "/api/v2/monitor/network/arp", _EVERY),
+    "leases": _Question("DHCP leases", "/api/v2/monitor/system/dhcp", _EVERY, extra=True),
 }
 
 
@@ -202,6 +205,8 @@ def _fortios(said: Said) -> Told:
     for row in _results(said["arp"]):
         if card := mac(_word(row.get("mac"))):
             told.arp.append((_word(row.get("ip")), card, _word(row.get("interface"))))
+    for row in _results(said["leases"]):
+        told.lease(*(_word(row.get(key)) for key in ("ip", "mac", "hostname")))
     return told
 
 
@@ -328,6 +333,10 @@ _OPNSENSE = {
         "/api/diagnostics/interface/get_arp",
         older="/api/diagnostics/interface/getArp",
     ),
+    # It has three DHCP servers to choose from, each with a list of its own.
+    "leases kea": _Question("DHCP leases", "/api/kea/leases4/search", extra=True),
+    "leases dnsmasq": _Question("DHCP leases", "/api/dnsmasq/leases/search", extra=True),
+    "leases isc": _Question("DHCP leases", "/api/dhcpv4/leases/searchLease", extra=True),
 }
 
 
@@ -367,7 +376,17 @@ def _opnsense(said: Said) -> Told:
     for row in _rows(said["arp"]):
         if card := mac(_word(row.get("mac"))):
             told.arp.append((_word(row.get("ip")), card, _word(row.get("intf"))))
+    for server in ("kea", "dnsmasq", "isc"):
+        for row in _rows(_dict(said[f"leases {server}"]).get("rows")):
+            if _word(row.get("state")) not in _IN_USE:
+                continue
+            card = _word(row.get("hwaddr")) or _word(row.get("mac"))
+            told.lease(_word(row.get("address")), card, _word(row.get("hostname")))
     return told
+
+
+# In the words of each DHCP server, or not said at all.
+_IN_USE = ("", "0", "active", "static")
 
 
 def _lldpcli(words: str) -> list:
@@ -384,7 +403,9 @@ def _lldpcli(words: str) -> list:
         chassis, remote = (told.get(key, "").partition(" ")[2] for key in ("ChassisID", "PortID"))
         if mac(remote):
             remote = told.get("PortDescr") or remote
-        found.append(neighbour(port[1], told.get("SysName", ""), remote, chassis))
+        address = re.search(r"^\s+MgmtIP: +([\d.]+)\s*$", block, re.MULTILINE)
+        address = address[1] if address else ""
+        found.append(neighbour(port[1], told.get("SysName", ""), remote, chassis, address=address))
     return found
 
 
@@ -395,6 +416,9 @@ _PFSENSE = {
     "ports": _Question("Network ports", "/api/v2/status/interfaces", {"limit": "0"}, nets=True),
     "vlans": _Question("VLANs", "/api/v2/interface/vlans", {"limit": "0"}, nets=True),
     "arp": _Question("IP addresses seen", "/api/v2/diagnostics/arp_table", {"limit": "0"}),
+    "leases": _Question(
+        "DHCP leases", "/api/v2/status/dhcp_server/leases", {"limit": "0"}, extra=True
+    ),
 }
 
 
@@ -434,6 +458,10 @@ def _pfsense(said: Said) -> Told:
     for row in _rows(data("arp")):
         if card := mac(_word(row.get("mac_address"))):
             told.arp.append((_word(row.get("ip_address")), card, _word(row.get("interface"))))
+    for row in _rows(data("leases")):
+        if _word(row.get("active_status")) == "expired":
+            continue
+        told.lease(*(_word(row.get(key)) for key in ("ip", "mac", "hostname")))
     return told
 
 
@@ -449,6 +477,7 @@ _ROUTEROS = {
     "ip neighbor": _Question("Neighbours", "/rest/ip/neighbor"),
     "interface bridge host": _Question("MAC addresses seen", "/rest/interface/bridge/host"),
     "ip arp": _Question("IP addresses seen", "/rest/ip/arp"),
+    "ip dhcp-server lease": _Question("DHCP leases", "/rest/ip/dhcp-server/lease", extra=True),
 }
 
 

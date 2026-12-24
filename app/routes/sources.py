@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app import audit, credentials, sources, sync
 from app.assets import Actor
-from app.collectors import device
+from app.collectors import device, discovery
 from app.collectors.base import CollectorError, Refused
 from app.collectors.tls import NotTrusted
 from app.collectors.ways import WAYS
@@ -98,6 +99,8 @@ def _show(
         waiting_login=sources.waiting_login,
         origins=sources.origins(source),
         interval=INTERVALS[source.settings["interval_minutes"]],
+        look=sources.how_it_looks(source),
+        looks=discovery.LOOKS,
         address=sources.address(source),
         login=db.get(Credential, source.credential_id) if source.credential_id else None,
         trusted=sources.trusted(source),
@@ -152,6 +155,7 @@ def _form(
     *,
     status: int = 200,
     error: str | None = None,
+    suggested: Mapping[str, str] | None = None,
 ) -> Response:
     wanted = KINDS[kind].logins
     if kind == "device":
@@ -159,6 +163,8 @@ def _form(
     logins = db.scalars(
         select(Credential).where(Credential.kind.in_(wanted)).order_by(func.lower(Credential.name))
     ).all()
+    fitting = sources.fitting_ways(source)
+    hints = [key for key in fitting if key in (suggested or ())]
     return page(
         request,
         "source_edit.html",
@@ -169,11 +175,14 @@ def _form(
         kinds=KINDS,
         logins=logins,
         login_kinds={key: credentials.KINDS[key][0] for key in wanted},
-        way_kinds=sources.fitting_ways(source),
+        # What fits best comes first.
+        way_kinds={key: fitting[key] for key in (*hints, *fitting)},
+        suggested=hints,
         choices=sources.fitting_choices(source),
         unifi=device.is_unifi(sources.told_device(source)),
         intervals=INTERVALS,
         ways=DIRECTORY_WAYS,
+        looks=discovery.LOOKS,
         filled=filled,
         error=error,
         status=status,
@@ -182,14 +191,28 @@ def _form(
 
 @router.get("/new")
 def new(
-    request: Request, db: Db, caller: Admin, kind: str = "xo", name: Short = "", address: Short = ""
+    request: Request,
+    db: Db,
+    caller: Admin,
+    kind: str = "xo",
+    name: Short = "",
+    address: Short = "",
+    ways: Short = "",
 ) -> Response:
     if kind not in KINDS:
         raise HTTPException(404)
     filled = {"interval_minutes": str(KINDS[kind].interval), "name": name, "address": address}
-    if address and KINDS[kind].logins == ("token",):
+    filled["look"] = next(iter(discovery.LOOKS))
+    if address and KINDS[kind].url:
         filled["url"] = f"https://{address}"
-    return _form(request, db, caller, kind, None, filled)
+    suggested = sources.suggested(ways)
+    filled |= _systems(suggested)
+    return _form(request, db, caller, kind, None, filled, suggested=suggested)
+
+
+def _systems(suggested: Mapping[str, str]) -> dict[str, str]:
+    """For the form: the system of each way that has one."""
+    return {f"{key}_system": system for key, system in suggested.items() if system}
 
 
 @router.post("/new")
@@ -220,7 +243,9 @@ def _connection(source: Source) -> tuple:
 
 
 @router.get("/{source_id}/edit")
-def edit_form(request: Request, db: Db, caller: Admin, source_id: RowId) -> Response:
+def edit_form(
+    request: Request, db: Db, caller: Admin, source_id: RowId, ways: Short = ""
+) -> Response:
     source = _load(db, source_id)
     days = {
         key: str(source.settings.get(key) or "")
@@ -233,8 +258,11 @@ def edit_form(request: Request, db: Db, caller: Admin, source_id: RowId) -> Resp
         "credential_id": str(source.credential_id),
         "interval_minutes": str(source.settings["interval_minutes"]),
         "secure": source.settings.get("secure", ""),
+        "look": sources.how_it_looks(source),
         **days,
     }
+    suggested = sources.suggested(ways)
+    filled |= _systems(suggested)
     for way in source.ways:
         if way.used:
             system = way.settings.get("system", "")
@@ -243,7 +271,7 @@ def edit_form(request: Request, db: Db, caller: Admin, source_id: RowId) -> Resp
             filled[f"{way.way}_credential_id"] = str(way.credential_id or sources.NO_LOGIN)
             filled[f"{way.way}_address"] = way.settings.get("host", "")
             filled[f"{way.way}_port"] = "" if usual else str(way.settings["port"])
-    return _form(request, db, caller, source.kind, source, filled)
+    return _form(request, db, caller, source.kind, source, filled, suggested=suggested)
 
 
 @router.post("/{source_id}/edit")

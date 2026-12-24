@@ -159,6 +159,9 @@ FORTIOS = {
     "/api/v2/monitor/network/arp": _domain(
         [{"ip": "203.0.113.1", "mac": "3c:ec:ef:60:00:01", "interface": "wan1"}]
     ),
+    "/api/v2/monitor/system/dhcp": _domain(
+        [{"ip": "198.51.100.7", "mac": "3c:ec:ef:30:00:01", "hostname": "phone"}]
+    ),
 }
 
 # ---- PAN-OS ----
@@ -245,6 +248,8 @@ Interface:    igc1, via: LLDP, RID: 1, Time: 0 day, 00:10:00
   Chassis:
     ChassisID:    mac 3c:ec:ef:10:00:00
     SysName:      sw1
+    MgmtIP:       192.0.2.2
+    MgmtIP:       fe80::2
   Port:
     PortID:       ifname Gi1/0/2
     PortDescr:    GigabitEthernet1/0/2
@@ -253,6 +258,21 @@ Interface:    igc1, via: LLDP, RID: 1, Time: 0 day, 00:10:00
     "/api/diagnostics/interface/get_arp": [
         {"ip": "203.0.113.1", "mac": "3c:ec:ef:60:00:01", "intf": "igc0"}
     ],
+    "/api/kea/leases4/search": {
+        "rows": [
+            {
+                "address": "198.51.100.7",
+                "hwaddr": "3c:ec:ef:30:00:01",
+                "hostname": "phone",
+                "state": "0",
+            },
+            {"address": "198.51.100.9", "hwaddr": "3c:ec:ef:30:00:03", "state": "2"},
+        ]
+    },
+    "/api/dnsmasq/leases/search": {
+        "rows": [{"address": "198.51.100.8", "hwaddr": "3c:ec:ef:30:00:02", "hostname": "*"}]
+    },
+    "/api/dhcpv4/leases/searchLease": {"total": 0, "rows": []},
 }
 
 
@@ -298,6 +318,17 @@ PFSENSE = {
     "/api/v2/diagnostics/arp_table": _data(
         [{"ip_address": "203.0.113.1", "mac_address": "3c:ec:ef:60:00:01", "interface": "WAN"}]
     ),
+    "/api/v2/status/dhcp_server/leases": _data(
+        [
+            {
+                "ip": "198.51.100.7",
+                "mac": "3c:ec:ef:30:00:01",
+                "hostname": "phone",
+                "active_status": "active",
+            },
+            {"ip": "198.51.100.9", "mac": "3c:ec:ef:30:00:03", "active_status": "expired"},
+        ]
+    ),
 }
 
 # ---- RouterOS ----
@@ -328,6 +359,7 @@ ROUTEROS = {
         {
             "interface": "ether2,bridge",
             "mac-address": "3C:EC:EF:10:00:00",
+            "address": "192.0.2.2",
             "identity": "sw1",
             "interface-name": "GigabitEthernet1/0/2",
         }
@@ -337,6 +369,15 @@ ROUTEROS = {
     ],
     "/rest/ip/arp": [
         {"address": "198.51.100.7", "mac-address": "3C:EC:EF:30:00:01", "interface": "guests"}
+    ],
+    "/rest/ip/dhcp-server/lease": [
+        {
+            "address": "198.51.100.7",
+            "mac-address": "3C:EC:EF:30:00:01",
+            "host-name": "phone",
+            "status": "bound",
+        },
+        {"address": "198.51.100.8", "mac-address": "3C:EC:EF:30:00:02", "status": "waiting"},
     ],
 }
 

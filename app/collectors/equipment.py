@@ -55,6 +55,13 @@ class Told:
     seen: list[tuple[str, str, str]] = field(default_factory=list)
     # (IP address, MAC address, port)
     arp: list[tuple[str, str, str]] = field(default_factory=list)
+    # What it gave out as a DHCP server: (IP address, MAC address, name)
+    leases: list[tuple[str, str, str]] = field(default_factory=list)
+
+    def lease(self, address: str, card: str, name: str) -> None:
+        if address and mac(card):
+            self.leases.append((address, mac(card), name.strip().strip('"*')))
+
     # What only software that runs on any computer tells.
     processor: str = ""
     threads: int = 0
@@ -72,6 +79,7 @@ def counts(told: Told) -> list[tuple[str, int | None, str]]:
         ("VLANs", len(told.vlans), ""),
         ("MAC addresses seen", len(told.seen), ""),
         ("IP addresses seen", len(told.arp), ""),
+        ("DHCP leases", len(told.leases), ""),
     ]
 
 
@@ -151,6 +159,7 @@ def observe(where: str, told: Told, complete: bool = True) -> Observed:
         Table("VLANs", ("VLAN", "Name"), [(str(n), told.vlans[n]) for n in sorted(told.vlans)]),
         Table("MAC addresses seen", ("VLAN", "MAC address", "Port"), told.seen[:_MOST_ROWS]),
         Table("IP addresses seen", ("IP address", "MAC address", "Port"), told.arp[:_MOST_ROWS]),
+        Table("DHCP leases", ("IP address", "MAC address", "Name"), told.leases[:_MOST_ROWS]),
     ]
     found.tables = [table for table in tables if table.rows]
     return found
@@ -176,7 +185,9 @@ def _speed(card: Card) -> str:
     return f"{card.speed / 1000:g} Gb/s" if card.speed >= 1000 else f"{card.speed} Mb/s"
 
 
-def neighbour(port: str, name: str, remote: str, *ids: str, serial: str = "") -> Neighbour | None:
+def neighbour(
+    port: str, name: str, remote: str, *ids: str, serial: str = "", address: str = ""
+) -> Neighbour | None:
     """``ids``: what it goes by, of which only MAC addresses say which device it is."""
     found = {("mac", mac(one)) for one in ids if mac(one)}
     if serial:
@@ -184,4 +195,4 @@ def neighbour(port: str, name: str, remote: str, *ids: str, serial: str = "") ->
     shown = name or next((value for _, value in sorted(found)), "")
     # A network card without a name for its port gives its address in that place.
     remote = "" if mac(remote) else remote
-    return Neighbour(port, shown, remote, frozenset(found)) if port and shown else None
+    return Neighbour(port, shown, remote, frozenset(found), address) if port and shown else None

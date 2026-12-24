@@ -69,6 +69,18 @@ def test_a_switch_with_its_modules_and_neighbours(start):
     assert {what for what, _ in fake.asked} == {"get", "next"}
 
 
+def test_where_a_neighbour_can_be_managed(start):
+    fake = start("switch-cisco")
+    row = "1.0.8802.1.1.2.1.4.2.1.3.0.436231168.1"
+    # An address of IPv4, one of IPv6, and one that makes no sense.
+    fake.rows[oid(f"{row}.1.4.192.0.2.3")] = 2
+    fake.rows[oid(f"{row}.2.16.{'.'.join(['32'] * 16)}")] = 2
+    fake.rows[oid(f"{row.replace('436231168', '436224000')}.1.4.192.0.2.300")] = 2
+    lines = {line.port: line.address for line in read(fake).neighbours}
+    assert lines["Ethernet1/47"] == "192.0.2.3"
+    assert sum(map(bool, lines.values())) == 1
+
+
 def test_two_switches_name_each_other_by_something_both_have(start):
     cisco, unifi = read(start("switch-cisco")), read(start("switch-unifi"))
     assert (unifi.fields["manufacturer"], unifi.fields["firmware"]) == ("Ubiquiti", "8.0.8.17876")

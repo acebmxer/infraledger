@@ -67,8 +67,11 @@ _TABLES: dict[str, dict[str, str]] = {
         "lldp_port": "1.0.8802.1.1.2.1.4.1.1.7",
         "lldp_port_descr": "1.0.8802.1.1.2.1.4.1.1.8",
         "lldp_name": "1.0.8802.1.1.2.1.4.1.1.9",
+        # The address itself is in the number of the row.
+        "lldp_address": "1.0.8802.1.1.2.1.4.2.1.3",
         "cdp_id": "1.3.6.1.4.1.9.9.23.1.2.1.1.6",
         "cdp_port": "1.3.6.1.4.1.9.9.23.1.2.1.1.7",
+        "cdp_address": "1.3.6.1.4.1.9.9.23.1.2.1.1.4",
     },
     "VLANs": {
         "vlan_name": "1.3.6.1.2.1.17.7.1.4.3.1.1",
@@ -557,7 +560,7 @@ class _Device:
         own = found.identifiers | {("mac", port["mac"]) for port in self.ports.values()}
         lines: dict[tuple[str, str], Neighbour] = {}
 
-        def add(port: str, name: str, remote: str, ids: set[tuple[str, str]]) -> None:
+        def add(port: str, name: str, remote: str, ids: set[tuple[str, str]], address: str) -> None:
             ids = {(kind, value) for kind, value in ids if value}
             if ids & own or not (name or ids):
                 return
@@ -565,9 +568,16 @@ class _Device:
             before = lines.get((port, shown))
             ids |= before.identifiers if before else set()
             remote = remote or (before.remote_port if before else "")
-            lines[port, shown] = Neighbour(port, shown, remote, frozenset(ids))
+            address = address or (before.address if before else "")
+            lines[port, shown] = Neighbour(port, shown, remote, frozenset(ids), address)
 
         local = {key[-1]: value for key, value in self.tables["lldp_local"].items()}
+        # Behind the row of the neighbour: the kind of address, its length and its bytes.
+        managed = {
+            key[:3]: ".".join(map(str, key[5:]))
+            for key in reversed(self.tables["lldp_address"])
+            if len(key) == 9 and key[3:5] == (1, 4) and max(key[5:]) < 256
+        }
         for key, raw in self.tables["lldp_id"].items():
             if len(key) != 3:
                 continue
@@ -585,13 +595,16 @@ class _Device:
             name = _meant(self.tables["lldp_name"].get(key))
             if not name and self.tables["lldp_id_type"].get(key) == 7 and not self._lldp_mac(raw):
                 name = _meant(raw)
-            add(port, name, remote, ids)
+            add(port, name, remote, ids, managed.get(key, ""))
         for key, raw in self.tables["cdp_id"].items():
             words = _meant(raw)
             told = re.fullmatch(r"(.+?)\((\w+)\)", words)
             ids = {("serial", serial_key("cisco", told[2]))} if told else set()
             remote = _meant(self.tables["cdp_port"].get(key))
-            add(self._port_name(key[0]), told[1] if told else words, remote, ids)
+            where = self.tables["cdp_address"].get(key)
+            whole = isinstance(where, bytes) and len(where) == 4
+            address = ".".join(map(str, where)) if whole else ""
+            add(self._port_name(key[0]), told[1] if told else words, remote, ids, address)
         found.neighbours = sorted(lines.values(), key=lambda line: (line.port, line.name))
 
     @staticmethod

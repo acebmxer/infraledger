@@ -92,6 +92,7 @@ def test_the_models_of_openconfig(start, how):
     assert ("psu", "PSU0000X001") in {(part.kind, part.serial_number) for part in one.parts}
     assert tables["Port status"][0][:4] == ("Ethernet1", "Up", "10 Gb/s", "to the server")
     assert tables["Neighbours"] == [("Ethernet1", "sw1", "Gi1/0/2")]
+    assert one.neighbours[0].address == "192.0.2.2"
     assert tables["VLANs"] == [("30", "guests")]
     assert tables["MAC addresses seen"] == [("30", "3c:ec:ef:30:00:01", "Ethernet1")]
     assert tables["IP addresses seen"] == [("198.51.100.7", "3c:ec:ef:30:00:01", "Ethernet1.30")]

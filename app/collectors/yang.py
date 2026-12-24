@@ -245,7 +245,9 @@ def _oc_lldp(told: Told, node: Any) -> None:
             remote, words = word(state, "port-id"), word(state, "port-description")
             remote = words or remote if mac(remote) else remote
             who, chassis = word(state, "system-name"), word(state, "chassis-id")
-            found.append(neighbour(word(port, "name"), who, remote, chassis))
+            address = word(state, "management-address")
+            address = "" if ":" in address else address
+            found.append(neighbour(word(port, "name"), who, remote, chassis, address=address))
     told.neighbours = each_once(found)
 
 

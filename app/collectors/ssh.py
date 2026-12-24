@@ -19,7 +19,7 @@ from typing import Any
 
 import asyncssh
 
-from app.collectors import products, zfs
+from app.collectors import leases, products, zfs
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused, Table
 from app.collectors.networks import Port, networks
 from app.collectors.tls import NotTrusted
@@ -86,6 +86,14 @@ _POOLS = (
     "[ -e /dev/zfs ] && command -v zpool >/dev/null || exit 0; "
     "zpool list -Hp -o name,guid,size,free,health && echo == && zpool status -LP"
 )
+# What the DHCP servers dnsmasq (also in Pi-hole), ISC and Kea keep, where these are. Only a
+# file that everyone may read.
+_LEASES = (
+    "for f in /var/lib/misc/dnsmasq.leases /var/lib/dnsmasq/dnsmasq.leases /var/db/dnsmasq.leases "
+    "/etc/pihole/dhcp.leases /var/lib/dhcp/dhcpd.leases /var/lib/dhcpd/dhcpd.leases "
+    "/var/db/dhcpd/dhcpd.leases /var/lib/kea/kea-leases4.csv /var/db/kea/kea-leases4.csv; "
+    'do [ -r "$f" ] && echo "== $f" && cat "$f"; done; true'
+)
 _LINUX = (
     _Command("release", "Operating system", "cat /etc/os-release"),
     _Command("kernel", "Kernel", "uname -r"),
@@ -131,6 +139,7 @@ _LINUX = (
     _Command("links", "VLANs", "ip -o -d link show 2>/dev/null || true"),
     _Command("disks", "Disks", _DISKS),
     _Command("pools", "Storage pools", _POOLS),
+    _Command("leases", "DHCP leases", _LEASES),
     _Command("packages", "Packages", _PACKAGES),
 )
 _FREEBSD = (
@@ -144,6 +153,7 @@ _FREEBSD = (
     _Command("nics", "Network ports and addresses", "ifconfig -a"),
     _Command("disks", "Disks", "geom disk list"),
     _Command("pools", "Storage pools", _POOLS),
+    _Command("leases", "DHCP leases", _LEASES),
     _Command("packages", "Packages", _PACKAGES),
 )
 # Must stay word for word what docs/ssh.md allows for sudo.
@@ -402,7 +412,7 @@ def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
             if pools or answers["pools"].status:
                 found.append((command.what, len(pools) or None, "" if pools else "no answer"))
             continue
-        if command.key in ("board", "synology", "xen", "inside", "links"):
+        if command.key in ("board", "synology", "xen", "inside", "links", "leases"):
             continue  # only there on some, and used when it is
         answer = answers[command.key]
         count = len(answer.lines) if command.key == "packages" else int(bool(answer.lines))
@@ -934,6 +944,11 @@ class _Computer:
         tables = [
             Table("Port status", ("Port", "State", "Speed", "MAC address"), ports),
             Table("Disks now", ("Device", "Model", "Serial number", "Size", "Health"), disks),
+            Table(
+                "DHCP leases",
+                ("IP address", "MAC address", "Name"),
+                leases.read(answers["leases"].out),
+            ),
             Table(
                 "Packages",
                 ("Name", "Version"),

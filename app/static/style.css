@@ -248,6 +248,7 @@ details .line { margin-top: 8px; }
 .stack label, .field label, .filters label, .line label { font-size: 12px; font-weight: 600; color: var(--text-2); }
 .form-part { margin: 4px 0 0; font-size: 15px; font-weight: 650; }
 .form-lead { margin-bottom: 12px; }
+legend .badge { margin-left: 8px; vertical-align: 1px; }
 fieldset { min-width: 0; margin: 0; padding: 4px 14px 14px; border: 1px solid var(--line); border-radius: 2px; }
 legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 400; color: var(--text); }
@@ -429,7 +430,7 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .cols-sources { --n: 6; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 4fr) 12.5em 11em minmax(0, 3fr); }
 .cols-logins { --n: 5; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr) minmax(0, 4fr) 5.5em; }
 .cols-users { --n: 5; --cols: minmax(0, 2fr) 15em 14em 30em minmax(0, 1fr); }
-.cols-answered { --n: 5; --cols: 9em minmax(0, 2fr) minmax(0, 4fr) 12.5em 16em; }
+.cols-answered { --n: 6; --cols: 11em minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr) 12.5em minmax(16em, 2fr); }
 .cols-clients { --n: 7; --cols: 9em minmax(0, 2fr) 12.5em minmax(0, 2fr) minmax(0, 3fr) 12.5em 16em; }
 .cols-runs { --n: 9; --cols: 12.5em minmax(0, 3fr) 12.5em 6em 6em 6em 6em 6em minmax(0, 2fr); }
 .cols-runs-short { --n: 4; --cols: 12.5em minmax(0, 3fr) 12.5em minmax(0, 4fr); }

@@ -45,8 +45,8 @@ UniFi console**. Or, as an admin:
   own for each source, so they are apart from those that Xen Orchestra reports.
 - **Wi-Fi networks**, on the source's page: security, bands and the network they lead to.
   Their passwords are not read from the answers or stored.
-- **Connected clients**, on the source's page: name, address, network card, and the port or
-  access point. They do not become assets by themselves, because phones and guests come
+- **Connected clients**, on the source's page and in a [network discovery](discovery.md):
+  name, address, network card, and the port or access point. They do not become assets by themselves, because phones and guests come
   and go. Each has buttons to record it. One that is recorded already, by its network
   card, is listed apart. A client that has left stays in the list for a while, greyed out.
 

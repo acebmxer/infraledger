@@ -76,6 +76,7 @@ def test_fortios(start):
     assert [row[0] for row in tables["Port status"]] == ["wan1", "internal1"]
     assert lines(one) == [("internal1", "sw1", "GigabitEthernet1/0/2", SW1)]
     assert tables["IP addresses seen"] == [("203.0.113.1", "3c:ec:ef:60:00:01", "wan1")]
+    assert tables["DHCP leases"] == [("198.51.100.7", "3c:ec:ef:30:00:01", "phone")]
     assert "198.51.100.0/24" in {net.fields.get("subnet") for net in others}
     # The settings of its ports can hold passwords, so only named columns are asked for.
     (asked,) = [given for _, path, given, _ in fake.questions if "/cmdb/" in path]
@@ -110,6 +111,12 @@ def test_opnsense(start):
     ports = [row[:4] for row in tables["Port status"]]
     assert ports == [("igc0", "Up", "2.5 Gb/s", "WAN"), ("igc1", "Down", "", "")]
     assert lines(one) == [("igc1", "sw1", "Gi1/0/2", SW1)]
+    assert one.neighbours[0].address == "192.0.2.2"
+    # From two of its DHCP servers, and without the lease that was given back.
+    assert tables["DHCP leases"] == [
+        ("198.51.100.7", "3c:ec:ef:30:00:01", "phone"),
+        ("198.51.100.8", "3c:ec:ef:30:00:02", ""),
+    ]
     assert {"203.0.113.0/24", "198.51.100.0/24"} == {net.fields["subnet"] for net in others}
 
 
@@ -141,6 +148,7 @@ def test_pfsense(start):
     assert (one.fields["manufacturer"], one.fields["model"]) == ("Netgate", "4200")
     assert one.fields["serial_number"] == "NG0000X001"
     assert [row[0] for row in tables["Port status"]] == ["igc0"]
+    assert tables["DHCP leases"] == [("198.51.100.7", "3c:ec:ef:30:00:01", "phone")]
     assert {"203.0.113.0/24", "198.51.100.0/24"} == {net.fields["subnet"] for net in others}
 
 
@@ -152,6 +160,8 @@ def test_routeros(start):
     assert [row[:2] for row in tables["Port status"]] == [("ether1", "Up"), ("ether2", "Down")]
     assert lines(one)[0][:3] == ("ether2", "sw1", "GigabitEthernet1/0/2")
     assert tables["IP addresses seen"] == [("198.51.100.7", "3c:ec:ef:30:00:01", "guests")]
+    assert one.neighbours[0].address == "192.0.2.2"
+    assert tables["DHCP leases"] == [("198.51.100.7", "3c:ec:ef:30:00:01", "phone")]
 
 
 def test_nxos(start):
@@ -292,6 +302,14 @@ def test_a_login_with_too_few_rights(start):
     rows, _ = api.check(api.connect(fake.settings | {"system": "fortios"}, {"token": TOKEN}))
     assert rows[0] == ("Fortinet FortiOS", 1, "")
     assert ("Network ports", None, "the login may not read it") in rows
+
+
+def test_leases_that_the_login_may_not_read_are_no_problem(start):
+    no = Reply("", 403)
+    leases = [path for path in fake_api.OPNSENSE if "leases" in path]
+    assert len(leases) == 3
+    _, tables, _ = read(start(fake_api.OPNSENSE | dict.fromkeys(leases, no)), "opnsense")
+    assert "DHCP leases" not in tables or not tables["DHCP leases"]
 
 
 def test_what_a_model_does_not_have_is_no_problem(start):

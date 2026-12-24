@@ -13,7 +13,7 @@
 <p class="alert alert-warn">First store what InfraLedger signs in with: {% for key, words in login_kinds.items() %}{% if not loop.first %} or {% endif %}<a href="/logins/new?kind={{ key }}">{{ words }}</a>{% endfor %}. Then come back here.</p>
 {% endif %}
 {% if kind_key == "discovery" %}
-<p class="alert alert-warn">This looks like an attack to a network that watches for one. A firewall that uses decoy addresses, such as UniFi with Device Guard, can cut this server off from the network as soon as the first search starts. Exclude this server there first. <a href="{{ guide }}">More about this</a></p>
+<p class="alert alert-warn">Trying every address looks like an attack to a network that watches for one. A firewall that uses decoy addresses, such as UniFi with Device Guard, can cut this server off from the network as soon as the first search starts. Exclude this server there first, or choose the way of looking that tries no address. <a href="{{ guide }}">More about this</a></p>
 {% endif %}
 <form method="post" action="/sources/{{ source.id ~ '/edit' if source else 'new' }}" class="card">
   <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -34,7 +34,14 @@
   <div class="field">
     <label for="f_ranges">Address ranges</label>
     <textarea id="f_ranges" name="ranges" rows="4" maxlength="2000" required autocomplete="off" spellcheck="false" placeholder="192.0.2.0/24">{{ "\n" ~ filled.get('ranges', '') }}</textarea>
-    <p class="hint">Commas or new lines between them, 4096 addresses at most. Every address is pinged and tried on a few common ports, so enter only networks that you may do that in.</p>
+    <p class="hint">Commas or new lines between them, 4096 addresses at most when each is tried. Enter only networks that you may do that in.</p>
+  </div>
+  <div class="field">
+    <label for="f_look">How to look</label>
+    <select id="f_look" name="look">
+      {% for key, words in looks.items() %}<option value="{{ key }}"{% if filled.get("look") == key %} selected{% endif %}>{{ words }}</option>{% endfor %}
+    </select>
+    <p class="hint">The first pings every address, tries common ports, asks what is there, and opens its web page, all without a login. The second only pings and tries fewer ports. All three use what the other sources know.</p>
   </div>
   {% elif kind_key == "ad" %}
   <div class="field">
@@ -90,6 +97,7 @@
   </div>
   {% if kind_key == "device" %}
   <h2 class="form-part">Ways to read it</h2>
+  {% if suggested %}<p class="hint form-lead">What was found out about this device fits the ways marked as suggested. Others may work too.</p>{% endif %}
   <p class="hint form-lead">Choose a stored login for every way that this device offers. What they tell is combined, so more ways give more details. A way that is not used is never tried, and each is tried only once per reading, to not set off a lock.</p>
   {% if not unifi and not source %}<p class="hint form-lead">For the API key of a UniFi console, <a href="/sources/new?kind=unifi">add UniFi</a> instead.</p>{% endif %}
   <div class="form-grid">
@@ -102,7 +110,7 @@
   {% endif %}
   {% for key, way in way_kinds.items() %}
   <fieldset class="stack">
-    <legend>{{ way.label }}</legend>
+    <legend>{{ way.label }}{% if key in suggested %}<span class="badge badge-ok">Suggested</span>{% endif %}</legend>
     <p class="hint">{{ way.hint }} <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/{{ way.guide }}">How to set it up</a></p>
     {% if key in choices %}
     <label for="f_{{ key }}_system">System</label>

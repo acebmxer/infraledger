@@ -73,8 +73,9 @@ What a device tells differs for each system. It can be:
 - **Networks**: its VLANs, and the subnets it has an address in. See
   [devices](devices.md#networks).
 - **Links** to the neighbours that it reports, also on the [network map](network-map.md).
-- **Tables**: neighbours, port status, VLANs, and the MAC and IP addresses that it has seen
-  lately. These show the last reading and have no history.
+- **Tables**: neighbours, port status, VLANs, the MAC and IP addresses that it has seen
+  lately, and from Cisco IOS and RouterOS the addresses that it gave out as a DHCP server. These
+  show the last reading and have no history.
 
 ## Good to know
 

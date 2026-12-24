@@ -167,6 +167,9 @@ System Name: core1.example.com
 System Description:
 Cisco Nexus Operating System (NX-OS) Software
 
+Management Addresses:
+    IP: 192.0.2.3
+
 ------------------------------------------------
 Local Intf: Gi1/0/1
 Chassis id: 3cec.ef30.0001
@@ -185,6 +188,14 @@ Interface: TenGigabitEthernet1/1/1,  Port ID (outgoing port): Ethernet1/48""",
   10    3cec.ef30.0001    DYNAMIC     Gi1/0/1""",
     "show ip arp": """Protocol  Address          Age (min)  Hardware Addr   Type   Interface
 Internet  192.0.2.77              3   3cec.ef30.0001  ARPA   Vlan10""",
+    "show ip dhcp binding": """Bindings from all pools not associated with VRF:
+IP address       Client-ID/              Lease expiration        Type
+                 Hardware address/
+                 User name
+192.0.2.77       013c.ecef.3000.01       Mar 01 2030 12:00 AM    Automatic
+192.0.2.78       3cec.ef30.0002          Infinite                Manual
+192.0.2.79       0063.6973.636f.2d33.    Mar 01 2030 12:00 AM    Automatic
+                 6365.632d.5669.31""",
 }
 ROUTEROS = {
     "/system resource print": "    version: 7.15.3 (stable)\r\n  board-name: RB5009UG+S+\r\n",
@@ -203,8 +214,14 @@ ROUTEROS = {
         " 1 X address=203.0.113.9/24 network=203.0.113.0 interface=ether1\r\n"
     ),
     "/ip neighbor print terse without-paging": (
-        " 0 interface=ether2,bridge mac-address=3C:EC:EF:10:00:00 identity=sw1 platform=cisco "
+        " 0 interface=ether2,bridge address=192.0.2.2 address4=192.0.2.2 "
+        "mac-address=3C:EC:EF:10:00:00 identity=sw1 platform=cisco "
         "interface-name=GigabitEthernet1/0/2\r\n"
+    ),
+    "/ip dhcp-server lease print terse without-paging": (
+        " 0 D address=198.51.100.7 mac-address=3C:EC:EF:30:00:01 server=guests status=bound "
+        "host-name=phone\r\n"
+        " 1   address=198.51.100.8 mac-address=3C:EC:EF:30:00:02 server=guests status=waiting\r\n"
     ),
 }
 FORTIOS = {

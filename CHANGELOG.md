@@ -12,6 +12,15 @@ what changes in it.
 
 ### Added
 
+- **Wider network discovery.** A search now also tells how each device it finds can be read, and
+  offers to add it that way: the form starts with the ways that fit. It asks devices over mDNS,
+  UPnP, ONVIF, SNMP and IPMI what they are, looks at their first web page, and adds what the
+  other sources know, such as the clients of a UniFi console. It can also look without trying
+  any address. A discovery that was set up before keeps sending only what it did (#2). See
+  [the guide](docs/discovery.md).
+- **Addresses given out by DHCP.** They are listed for FortiGate, OPNsense, pfSense, RouterOS,
+  Cisco IOS, and computers with dnsmasq, Pi-hole, ISC DHCP or Kea. Not yet tried on real
+  devices (#2).
 - **Windows and Hyper-V.** Windows computers and servers can be read over WinRM: model, serial
   number, processors, memory modules, disks, ports, networks and roles, and with administrator
   rights also installed programs and updates. The virtual machines of Hyper-V are recorded with

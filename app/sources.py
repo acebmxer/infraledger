@@ -6,7 +6,7 @@ import datetime as dt
 import ipaddress
 import re
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from types import ModuleType
@@ -37,6 +37,7 @@ from app.collectors.base import CollectorError, Observed, WayRead
 from app.collectors.ways import WAYS, Way
 from app.config import Settings
 from app.crypto import DecryptionError
+from app.known import seen_by_others
 from app.models import Asset, Credential, Identifier, Source, SourceRecord, SourceWay, SyncRun
 from app.security import utcnow
 
@@ -196,7 +197,8 @@ KINDS = {
     "discovery": Kind(
         "Network discovery",
         "Look for devices in a network",
-        "Lists what answers in the address ranges you enter, to set up or add from there.",
+        "Lists what is in the address ranges you enter and how each device can be read, to set it "
+        "up from there.",
         discovery,
         (),
         "discovery.md",
@@ -234,6 +236,8 @@ def open_client(db: Session, source: Source, settings: Settings):
     """A connection for the collector, signed in with the stored login."""
     if source.kind == "device":
         return device.Client([_line(source, way, settings) for way in source.ways])
+    if source.kind == "discovery":
+        return discovery.connect(source.settings | {"seen": seen_by_others(db)}, {})
     given: dict[str, str] = {}
     if source.credential_id is not None:
         given = _login(db.get_one(Credential, source.credential_id), settings)
@@ -451,11 +455,14 @@ def _where(source: Source, given: Mapping[str, str]) -> dict[str, object]:
         schemes = ("http", "https") if kind.plain else ("https",)
         return {"url": _check_url(given.get("url", ""), kind.url, schemes)}
     if source.kind == "discovery":
+        look = given.get("look", "search")
+        if look not in discovery.LOOKS:
+            raise SourceError("Choose how to look from the list.")
         try:
-            found = discovery.parse_ranges(given.get("ranges", ""))
+            found = discovery.parse_ranges(given.get("ranges", ""), look)
         except ValueError as exc:
             raise SourceError(str(exc)) from exc
-        return {"ranges": ", ".join(map(str, found))}
+        return {"ranges": ", ".join(map(str, found)), "look": look}
     if source.kind == "device":
         host, port = _check_host(given.get("address", ""), 0)
         if port:
@@ -837,6 +844,34 @@ def problems(db: Session, source: Source) -> list[tuple[str, str]]:
     return found
 
 
+def how_it_looks(source: Source) -> str:
+    """For a network discovery."""
+    return source.settings.get("look", "search")
+
+
+# ---- what was found, and how it can be read ----
+
+
+def suggested(raw: str) -> dict[str, str]:
+    """The ways in a list like ``ssh,api:opnsense``, each with its system or nothing. What
+    is not known is left out: the list can come from a web address."""
+    found = {}
+    for one in raw.split(","):
+        key, _, system = one.partition(":")
+        if key in WAYS and (not system or system in WAYS[key].choices):
+            found[key] = system
+    return found
+
+
+class Suggestion(NamedTuple):
+    """A kind of source that fits something that was found."""
+
+    kind: str
+    label: str
+    # With the port, when it is not the usual one of the web.
+    address: str
+
+
 class Found(NamedTuple):
     """Something that answered, or that a controller sees."""
 
@@ -848,12 +883,81 @@ class Found(NamedTuple):
     owner: tuple[str, str] | None
     card: str = ""
     maker: str = ""
+    model: str = ""
+    # In words, all that fit.
+    fitting: str = ""
+    # Those of them that nothing uses yet: ways of a device, as suggested() reads them, and
+    # sources of their own.
+    ways: str = ""
+    kinds: tuple[Suggestion, ...] = ()
+    # The source of the kind "device" that reads it already.
+    reader: int | None = None
+
+
+class _Used:
+    """What is read already, by address, by name and by asset."""
+
+    def __init__(self, db: Session) -> None:
+        self._used: dict[object, set[str]] = {}
+        self._readers: dict[object, int] = {}
+        sources = {source.id: source for source in db.scalars(select(Source).order_by(Source.id))}
+        for source in sources.values():
+            given = source.settings
+            host = urlsplit(given.get("url", "")).hostname or given.get("host", "")
+            self._add(host, source)
+            for way in source.ways:
+                self._add(way_host(source, way), source)
+        # Something with several addresses is read at one of them.
+        rows = db.execute(
+            select(SourceRecord.asset_id, SourceRecord.source_id, SourceRecord.external_id)
+            .join(Asset, Asset.id == SourceRecord.asset_id)
+            .where(Asset.kind == "device", SourceRecord.gone_at.is_(None))
+        )
+        for asset_id, source_id, external_id in rows:
+            source = sources[source_id]
+            if source.kind != "device" or external_id == device.SELF:
+                self._add(asset_id, source)
+
+    def _add(self, key: object, source: Source) -> None:
+        if not key:
+            return
+        ways = {way.way for way in source.ways if way.used}
+        self._used.setdefault(key, set()).update(ways or {f"kind:{source.kind}"})
+        if source.kind == "device":
+            self._readers.setdefault(key, source.id)
+
+    def there(self, *keys: object) -> tuple[set[str], int | None]:
+        """The ways and kinds in use, and the source that reads it as a device."""
+        used = set().union(*(self._used.get(key, ()) for key in keys))
+        return used, next((self._readers[key] for key in keys if key in self._readers), None)
+
+
+def _suggest(
+    fitting: str, address: str, used: Collection[str]
+) -> tuple[str, str, tuple[Suggestion, ...]]:
+    """(all in words, the ways that nothing uses yet, the kinds that nothing uses yet)"""
+    words, ways, kinds = [], [], []
+    for one in filter(None, fitting.split(",")):
+        key, _, more = one.partition(":")
+        if key == "kind":
+            kind, _, port = more.partition(":")
+            if kind not in KINDS:
+                continue
+            words.append(KINDS[kind].label)
+            if address and f"kind:{kind}" not in used:
+                where = f"{address}:{port}" if port else address
+                kinds.append(Suggestion(kind, KINDS[kind].label, where))
+        elif key in suggested(one):
+            chosen = WAYS[key].choices.get(more)
+            words.append(f"{WAYS[key].label} for {chosen.label}" if chosen else WAYS[key].label)
+            if key not in used:
+                ways.append(one)
+    return ", ".join(sorted(words, key=str.lower)), ",".join(ways), tuple(kinds)
 
 
 def found_devices(db: Session, records: Sequence[SourceRecord]) -> dict[str, list]:
     """What a network discovery or a controller found: ``new``, and ``known`` with the asset
-    or the source that already has the address. A network card says more than an IP address,
-    which goes from one device to the next."""
+    or the source that already has the address or the network card."""
     owners: dict[str, tuple[str, str]] = {}
     for source in db.scalars(select(Source).order_by(Source.id)):
         if host := source.settings.get("host"):
@@ -873,6 +977,7 @@ def found_devices(db: Session, records: Sequence[SourceRecord]) -> dict[str, lis
     for asset_id, name, *addresses in rows:
         for one in ", ".join(filter(None, addresses)).split(", "):
             owners[one] = (f"/assets/{asset_id}", name)
+    used = _Used(db)
     cards = db.execute(
         select(Identifier.value, Asset.id, Asset.name)
         .join(SourceRecord, SourceRecord.id == Identifier.source_record_id)
@@ -886,13 +991,29 @@ def found_devices(db: Session, records: Sequence[SourceRecord]) -> dict[str, lis
     for record in records:
         facts = dict(record.raw["facts"])
         card = facts.get("MAC address", "")
-        # A discovery knows a device by its address, and by nothing else.
-        address = facts.get("Address", "") if card else record.external_id
+        address = facts.get("Address") or ("" if card else record.external_id)
         name = facts.get("Name", "")
-        owner = owners.get(card) if card else owners.get(address) or owners.get(name.lower())
+        if card and "Ways" not in facts:
+            owner = owners.get(card)  # a controller always knows it
+        else:
+            owner = owners.get(address) or owners.get(card) or owners.get(name.lower())
+        asset = owner[0].removeprefix("/assets/") if owner else ""
+        there, reader = used.there(address, name.lower(), int(asset) if asset.isdigit() else None)
+        fitting, ways, kinds = _suggest(facts.get("Ways", ""), address, there)
         result["known" if owner else "new"].append(
             Found(
-                record, address, name, facts.get("Ports", ""), owner, card, facts.get("Maker", "")
+                record,
+                address,
+                name,
+                facts.get("Ports", ""),
+                owner,
+                card,
+                facts.get("Maker", ""),
+                facts.get("Model", ""),
+                fitting,
+                ways,
+                kinds,
+                reader,
             )
         )
     for rows in result.values():

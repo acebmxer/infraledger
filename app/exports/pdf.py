@@ -282,12 +282,22 @@ def _others(found: Contents) -> list[dict[str, Any]]:
             [
                 one.address or one.card,
                 one.name,
+                " ".join(filter(None, (one.maker, one.model))),
                 one.ports or "Only ping",
+                one.fitting,
                 found.when(one.record.last_seen_at),
                 one.owner[1] if one.owner else "Not recorded yet",
             ]
             for one in found.found
         ]
-        columns = ("Address", "Name", "What answers, or how connected", "Last seen", "Recorded as")
+        columns = (
+            "Address",
+            "Name",
+            "Maker and model",
+            "What answers, or how connected",
+            "Can be read by",
+            "Last seen",
+            "Recorded as",
+        )
         result.append(_table("Found in networks", columns, rows))
     return result

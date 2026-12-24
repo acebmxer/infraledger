@@ -85,6 +85,15 @@ def test_a_server_with_all_its_hardware(start):
     assert not any(name.startswith("UNKNOWN") for name in fake.asked)
 
 
+def test_a_computer_that_gives_out_addresses(start):
+    words = """== /etc/pihole/dhcp.leases
+4102444800 3c:ec:ef:30:00:01 192.0.2.77 phone 01:3c:ec:ef:30:00:01
+"""
+    fake = start(SERVER | {"leases": words})
+    tables = {table.title: table.rows for table in read(fake).tables}
+    assert tables["DHCP leases"] == [("192.0.2.77", "3c:ec:ef:30:00:01", "phone")]
+
+
 def test_a_self_built_computer_goes_by_its_mainboard(start):
     dmi = (
         "sys_vendor=ASUS\nproduct_name=System Product Name\nboard_vendor=ASUSTeK COMPUTER INC.\n"

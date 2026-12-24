@@ -62,9 +62,11 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   the files of group policies, the sign-in is NTLM: the password itself is not
   sent, but someone who can pose as the server gets an answer to guess it from. Use
   a long password, and LDAPS where you can.
-- Network discovery sends no logins. It only looks at the address ranges an admin
-  entered. It is a port scan, and security equipment may block the server for it:
-  [the guide](docs/discovery.md) says what to do first.
+- Network discovery sends no logins. It tries only addresses in the ranges an admin
+  entered, and can ask the server's own networks who wants to be found. Web pages are opened
+  without checking the certificate, because nothing secret is sent. Trying addresses is a port
+  scan, and security equipment may block the server for it: [the guide](docs/discovery.md)
+  says what to do first, and what exactly is sent.
 - What a system reports is treated as untrusted text. Passwords that a storage
   connection contains are not stored. In group policies, a value whose name sounds
   like a password and the parameters of scripts are left out, but a password under

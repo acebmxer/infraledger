@@ -74,10 +74,15 @@ def test_a_switch(start, page):
     core = lines["TenGigabitEthernet1/1/1"]
     assert (core.name, core.remote_port) == ("core1.example.com", "Eth1/48")
     assert core.identifiers == {("mac", "3c:ec:ef:20:00:00"), ("serial", "cisco:FDO0000X009")}
+    assert core.address == "192.0.2.3" and not lines["GigabitEthernet1/0/1"].address
     assert table(one, "VLANs") == [("1", "default"), ("10", "Office LAN")]
     seen = [("10", "3c:ec:ef:30:00:01", "GigabitEthernet1/0/1")]
     assert table(one, "MAC addresses seen") == seen
     assert table(one, "IP addresses seen") == [("192.0.2.77", "3c:ec:ef:30:00:01", "Vlan10")]
+    assert table(one, "DHCP leases") == [
+        ("192.0.2.77", "3c:ec:ef:30:00:01", ""),
+        ("192.0.2.78", "3c:ec:ef:30:00:02", ""),
+    ]
     office_net = next(net for net in nets if net.fields["vlan"] == "10")
     assert (office_net.name, office_net.fields["subnet"]) == ("Office LAN", "192.0.2.0/24")
     # One sign-in, and nothing asked that is not on the list.
@@ -97,9 +102,10 @@ def test_a_router_that_takes_commands_without_a_command_line(start):
         ("ether1", "3c:ec:ef:40:00:01, to the provider"),
         ("ether2", "3c:ec:ef:40:00:02"),
     ]
-    assert [(n.port, n.name, n.remote_port) for n in one.neighbours] == [
-        ("ether2", "sw1", "GigabitEthernet1/0/2")
+    assert [(n.port, n.name, n.remote_port, n.address) for n in one.neighbours] == [
+        ("ether2", "sw1", "GigabitEthernet1/0/2", "192.0.2.2")
     ]
+    assert table(one, "DHCP leases") == [("198.51.100.7", "3c:ec:ef:30:00:01", "phone")]
     assert [(n.name, n.fields["vlan"], n.fields["subnet"]) for n in nets] == [
         ("guests", "30", "198.51.100.0/24")
     ]
