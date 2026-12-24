@@ -15,6 +15,7 @@ from pyasn1.type import univ
 from pysnmp.hlapi.v3arch import asyncio as hlapi
 from pysnmp.proto import errind, rfc1905
 
+from app.collectors import recorder
 from app.collectors.base import CollectorError, Refused
 
 Oid = tuple[int, ...]
@@ -188,11 +189,19 @@ class Session:
         """Single values, None for each the device does not have."""
         rows = await self._ask(hlapi.get_cmd, names=[oid(name) for name in names])
         found = {name: _plain(value) for name, value in rows}
+        recorder.note("get", {".".join(map(str, name)): value for name, value in found.items()})
         return [found.get(oid(name)) for name in names]
 
     async def walk(self, base: str) -> dict[Oid, int | bytes | str]:
         """One column of a table: what follows ``base`` in the name, and the value. Empty
         when the device does not have it."""
+        found = await self._walk(base)
+        if found:
+            rows = {".".join(map(str, name)): value for name, value in found.items()}
+            recorder.note(f"walk {base}", rows)
+        return found
+
+    async def _walk(self, base: str) -> dict[Oid, int | bytes | str]:
         start = oid(base)
         last, found = start, {}
         size = _ROWS_AT_ONCE

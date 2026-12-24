@@ -47,10 +47,10 @@ No login or password is ever sent, and nothing on a device is changed.
 - **To every address**, in both ways that try them: two pings and one try at each of
   the ports 22, 53, 80, 135, 139, 443, 445, 3389, 5000, 8006, 8080, 8443 and 9100.
 - **To see how each can be read**, also:
-  - one try at the ports 389, 631, 830, 2375, 3493, 5985, 5986 and 6443;
+  - one try at the ports 389, 631, 830, 2375, 3493, 5001, 5985, 5986 and 6443;
   - to each address that answered, one question each over mDNS, UPnP, ONVIF, SNMP and
     IPMI: what it is, and whether it knows that protocol;
-  - the first web page on the ports 80, 443, 6443, 8006 and 8443 that are open, and on
+  - the first web page on the ports 80, 443, 5000, 5001, 6443, 8006 and 8443 that are open, and on
     443 also the pages where Redfish and RESTCONF start.
 - **To the server's own networks as a whole**, in the first and the third way: one
   question each over mDNS, UPnP and ONVIF. Routers do not pass these on. The page that a

@@ -13,7 +13,7 @@ import re
 
 import asyncssh
 
-from app.collectors import equipment, ssh
+from app.collectors import equipment, recorder, ssh
 from app.collectors.base import CollectorError, Listing
 
 # Those whose systems are in cli_systems.py, as maker_key() writes them.
@@ -123,7 +123,9 @@ class _Shell:
                     text = text[: text.rfind(turn[0].strip()[:6])] + "\r"
                     self._process.stdin.write(" ")
         lines = clean(text).split("\n")
-        return "\n".join(lines[1:-1] if command in lines[0] else lines[:-1])
+        found = "\n".join(lines[1:-1] if command in lines[0] else lines[:-1])
+        recorder.note(command, found)
+        return found
 
 
 class Answers(dict[str, str]):
@@ -204,7 +206,9 @@ class Client(ssh.Client):
         """One command without a command line, for a system that offers that."""
         async with asyncio.timeout(_ANSWER):
             done = await line.run(command, encoding="utf-8", errors="replace")
-        return clean(str(done.stdout or ""))[:_LARGEST]
+        found = clean(str(done.stdout or ""))[:_LARGEST]
+        recorder.note(command, found)
+        return found
 
 
 def connect(settings: dict, login: dict[str, str]) -> Client:

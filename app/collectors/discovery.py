@@ -43,6 +43,7 @@ MORE_PORTS = PORTS | {
     830: "NETCONF",
     2375: "Docker",
     3493: "UPS (NUT)",
+    5001: "HTTPS",
     5985: "Windows (WinRM)",
     5986: "Windows (WinRM)",
     6443: "Kubernetes",

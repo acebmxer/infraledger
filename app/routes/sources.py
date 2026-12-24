@@ -403,6 +403,30 @@ def _test_device(
     )
 
 
+@router.post("/{source_id}/sample")
+def save_sample(
+    request: Request,
+    db: Db,
+    settings: AppSettings,
+    caller: Admin,
+    form: CheckedForm,
+    source_id: RowId,
+) -> Response:
+    """What a device answers, as a file to give to whoever works on reading that kind."""
+    source = _load(db, source_id)
+    if source.kind != "device":
+        raise HTTPException(404)
+    try:
+        words = sources.take_sample(db, source, settings)
+    except CollectorError as exc:
+        db.commit()  # a refused login was counted
+        return _show(request, db, caller, source, error=str(exc), status=400)
+    _note(db, request, caller, "sample of a device saved", source)
+    db.commit()
+    headers = {"Content-Disposition": 'attachment; filename="infraledger-sample.txt"'}
+    return Response(words, media_type="text/plain; charset=utf-8", headers=headers)
+
+
 @router.post("/{source_id}/trust")
 def trust(request: Request, db: Db, caller: Admin, form: CheckedForm, source_id: RowId) -> Response:
     """Trust the certificate or host key whose fingerprint the person was shown, and no

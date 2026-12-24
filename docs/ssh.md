@@ -8,6 +8,8 @@ Tested with Debian 13, Fedora 45, Alpine 3.25 and TrueNAS 27.0.1. Made for XCP-n
 Synology and FreeBSD too, but not yet tried on real ones. Reading ZFS pools over SSH is
 not yet tried on a real computer either.
 
+The volumes of a Synology are read over [its API](synology.md), not over SSH.
+
 SSH is one of the ways to read a [device](devices.md). It can be combined with others,
 such as [SNMP](snmp.md). Switches, routers and firewalls have commands of their own: see
 [SSH command line](cli.md).

@@ -51,4 +51,12 @@
   <button type="submit" class="btn btn-primary">Sync now</button>
 </form>
 {% endif %}
+<section class="card">
+  <h2 class="card-title">Is something missing or wrong?</h2>
+  <p class="lead">Save a sample of what this device answers, and add it to a report. The device is read once more for it. Names, addresses, serial numbers and logins are replaced, but not every one may be recognised: read the file through before you give it to anyone. InfraLedger sends it nowhere. <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/devices.md#send-a-sample">More about samples</a></p>
+  <form method="post" action="/sources/{{ source.id }}/sample" class="below">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="btn">Save a sample</button>
+  </form>
+</section>
 {% endblock %}

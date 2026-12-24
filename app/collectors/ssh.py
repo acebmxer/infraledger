@@ -19,7 +19,7 @@ from typing import Any
 
 import asyncssh
 
-from app.collectors import leases, products, zfs
+from app.collectors import leases, products, recorder, zfs
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused, Table
 from app.collectors.networks import Port, networks
 from app.collectors.tls import NotTrusted
@@ -256,10 +256,14 @@ class Client:
                     )
                 answers = _Answers(self.where, name)
                 for command in _LINUX if name == "Linux" else _FREEBSD:
-                    answers.given[command.key] = await self._run(line, command.line)
+                    answers.given[command.key] = found = await self._run(line, command.line)
+                    # What a DHCP server gave out is about other devices, and not needed.
+                    recorder.note(command.line, found.out if command.key != "leases" else "")
                 answers.given["dmidecode"] = await self._as_root(line, _DMIDECODE.line)
+                recorder.note(_DMIDECODE.line, answers["dmidecode"].out)
                 for disk in answers.disk_names():
                     answers.smart[disk] = await self._as_root(line, _SMART.format(disk))
+                    recorder.note(_SMART.format(disk), answers.smart[disk].out)
                 return answers
             except (OSError, asyncssh.Error) as exc:
                 raise CollectorError(f"The connection to {self.where} was lost.") from exc

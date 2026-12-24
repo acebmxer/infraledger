@@ -29,7 +29,7 @@ systems on it, which makes it a target worth protecting.
 change anything, so that a stolen login cannot either. The guides for
 [Xen Orchestra](docs/xen-orchestra.md), [Proxmox VE](docs/proxmox.md),
 [VMware](docs/vmware.md), [Kubernetes](docs/kubernetes.md), [SSH](docs/ssh.md),
-[Windows](docs/windows.md), [cameras](docs/cameras.md),
+[Windows](docs/windows.md), [Synology](docs/synology.md), [cameras](docs/cameras.md),
 network equipment over its [command line](docs/cli.md), [web API](docs/api.md) or
 [NETCONF and RESTCONF](docs/netconf.md), the
 [management boards](docs/management-boards.md) of servers, [SNMP](docs/snmp.md) and
@@ -50,6 +50,8 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   without HTTPS. The password itself is not sent, but someone who can pose as the computer gets an
   answer to guess it from. Use a long password, or HTTPS on port 5986. Hyper-V has no right to
   only read its virtual machines, so that login can do more than InfraLedger does.
+- A Synology tells most only to a user in its group administrators, which can also change
+  things. [The guide](docs/synology.md) says what works without.
 - Cameras on a port without HTTPS get a value made from the password, from which someone who
   listens can try to guess it.
 - The API of Docker gives full control of a computer and knows no users that may only read.
@@ -77,6 +79,9 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   and the activity log says who did. Stored logins are never in it. Text from other
   systems is written so that Excel does not run it as a formula, and making a PDF
   fetches nothing. A file that was saved is out of InfraLedger's hands.
+- An admin can save a [sample](docs/devices.md#send-a-sample) of what a device answers, to give
+  to others. Logins are never in it, and names, addresses and serial numbers are replaced, but
+  not every one may be recognised. Read it before you give it away. InfraLedger sends it nowhere.
 
 **Where it belongs.** On a trusted management network, not exposed to the
 internet.

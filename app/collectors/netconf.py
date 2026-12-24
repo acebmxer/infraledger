@@ -17,7 +17,7 @@ from xml.sax.saxutils import escape
 
 import asyncssh
 
-from app.collectors import cli, cli_systems, restconf, yang
+from app.collectors import cli, cli_systems, recorder, restconf, yang
 from app.collectors.base import CollectorError
 from app.collectors.web import Unavailable
 
@@ -107,7 +107,9 @@ class _Session:
         else:
             self._process.stdin.write(question + _END)
         async with asyncio.timeout(_ANSWER):
-            return _parsed(await self._message())
+            answer = await self._message()
+        recorder.note(words, answer.decode("utf-8", "replace"))
+        return _parsed(answer)
 
 
 def _parsed(raw: bytes) -> Element:

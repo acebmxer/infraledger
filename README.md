@@ -11,8 +11,9 @@ changes in it, for home labs and small or medium businesses.
 try. There is no full release yet. What works today: installing it,
 users and roles, records kept by hand, reading Xen Orchestra, Proxmox VE, VMware, Hyper-V,
 Kubernetes, containers, Active Directory, Linux, FreeBSD and Windows machines, the management
-boards of servers, SNMP devices, network equipment, printers, UPS units, cameras, UniFi and
-TrueNAS by itself, the history of all of it, a rack view, a network map, and exports to Excel and PDF.
+boards of servers, SNMP devices, network equipment, printers, UPS units, cameras, UniFi,
+TrueNAS and Synology by itself, the history of all of it, a rack view, a network map, and exports
+to Excel and PDF.
 
 ![The overview in the dark theme: how many devices, virtual machines, networks and Active Directory objects are recorded, above the latest changes](docs/images/overview-dark.png)
 
@@ -27,7 +28,8 @@ TrueNAS by itself, the history of all of it, a rack view, a network map, and exp
   [containers](docs/docker.md) of a computer with Docker or Podman.
 - Read the hardware and system of servers, NAS units, switches, printers, access
   points and other [devices](docs/devices.md) over [SSH](docs/ssh.md),
-  [SNMP](docs/snmp.md) and the [TrueNAS API](docs/truenas.md), and switches, routers and
+  [SNMP](docs/snmp.md) and the APIs of [TrueNAS](docs/truenas.md) and
+  [Synology](docs/synology.md), and switches, routers and
   firewalls also with [the commands of their own system](docs/cli.md), their
   [web API](docs/api.md), or [NETCONF and RESTCONF](docs/netconf.md). One device can be read
   in several ways, and what they tell is combined.
@@ -42,13 +44,15 @@ TrueNAS by itself, the history of all of it, a rack view, a network map, and exp
   console with one API key.
 - List the VLANs and subnets of every device that has them, such as switches, gateways
   and NAS units, apart for each device.
-- List the storage of hypervisors and the ZFS pools of NAS units and servers, each with
-  the device that it is on.
+- List the storage of hypervisors, and the ZFS pools and volumes of NAS units and servers,
+  each with the device that it is on.
 - Read the users, groups, computers, organisational units, group policies and DNS
   of an [Active Directory](docs/active-directory.md) domain.
 - Find devices that are not recorded yet, by searching address ranges or only from what
   the other sources know, and suggest every way each can be read. See
   [network discovery](docs/discovery.md).
+- Save a [sample](docs/devices.md#send-a-sample) of what a device answers, with names, addresses
+  and serial numbers replaced, to report what is missing or wrong.
 - Keep one record for a device that several sources report, and ask when that is
   not certain. See [duplicates](docs/duplicates.md).
 - Record physical devices, virtual machines, networks, storage and racks by
@@ -100,6 +104,8 @@ real.
 | A printer read over IPP | A UPS read from Network UPS Tools |
 | ![The form of a network discovery, with its address ranges and three ways to look](docs/images/discovery-form-light.png) | ![The form of a new device, with the ways that fit what was found marked as suggested](docs/images/suggested-ways-dark.png) |
 | A network discovery, which can also look without trying any address | A device that was found, with the ways that fit it first |
+| ![The page of a Synology NAS, with its model, serial number, DSM version, and how its disks are now](docs/images/synology-light.png) | ![The end of a connection test, with the button that saves a sample of what the device answers](docs/images/sample-dark.png) |
+| A Synology NAS read over its own API | Saving a sample of what a device answers, to report what is missing |
 
 ## Try it
 

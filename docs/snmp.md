@@ -12,11 +12,12 @@ in a place of their own, and a device is asked only for those of its own maker. 
 Cisco, MikroTik, Juniper, Fortinet, Palo Alto, SonicWall, Check Point, Aruba, HP, H3C,
 Huawei, Extreme, Dell, Zyxel, TP-Link, Netgear, Ubiquiti, OPNsense, pfSense, TrueNAS and
 Synology. Those that are not in the list of tested devices were made with published
-recordings of real answers, and not yet tried on a real one.
+recordings of real answers, and not yet tried on a real one. If yours lacks something,
+[send a sample](devices.md#send-a-sample).
 
 SNMP is one of the ways to read a [device](devices.md). It can be combined with others,
 such as [SSH](ssh.md), the [SSH command line](cli.md) or [web API](api.md) of a switch, or the
-[TrueNAS API](truenas.md). A UniFi console tells about all its
+[API of a TrueNAS](truenas.md) or [Synology](synology.md). A UniFi console tells about all its
 devices at once: see [UniFi](unifi.md).
 
 ## 1. Let the device answer
@@ -60,7 +61,8 @@ As an admin:
   known are linked to it. These show the last reading and have no history.
 
 The disks of a NAS are not read over SNMP. Give the device a login for
-[SSH](ssh.md) or, for a TrueNAS, its [API](truenas.md) as well to have them.
+[SSH](ssh.md) as well to have them, or for the API of a [TrueNAS](truenas.md) or
+[Synology](synology.md).
 
 ## Good to know
 

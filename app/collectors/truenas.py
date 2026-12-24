@@ -14,7 +14,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from app.collectors import tls, zfs
+from app.collectors import recorder, tls, zfs
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused, Table
 from app.collectors.networks import Port, networks
 from app.collectors.values import (
@@ -134,6 +134,7 @@ class Client:
                 answers[method] = None
             except _NotAnswered as exc:
                 failed[method] = str(exc)
+            recorder.note(method, failed.get(method) or answers.get(method))
         return answers, failed
 
     @staticmethod

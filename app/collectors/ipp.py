@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from app.collectors import tls
+from app.collectors import recorder, tls
 from app.collectors.base import CollectorError, Listing, Observed
 from app.collectors.values import real, serial_key
 from app.collectors.web import Unavailable, Web
@@ -159,6 +159,7 @@ class Client:
                         path,
                         content=question(uri, version),
                         headers={"Content-Type": "application/ipp"},
+                        note="",  # it is no text; what it says is noted below
                     )
                     if scheme == "http" and (got.status_code == 426 or got.is_redirect):
                         return None
@@ -170,6 +171,7 @@ class Client:
                     if got.status_code != 200:
                         break
                     status, found = answer(got.content)
+                    recorder.note(f"Get-Printer-Attributes {path}", found)
                     if status == _OLD_VERSION:
                         continue
                     if status < 0x0100 and found.get("printer-make-and-model"):

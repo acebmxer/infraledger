@@ -211,7 +211,7 @@ class Client:
                 try:
                     if session:
                         # Boards allow only a few at a time.
-                        web.ask("DELETE", session)
+                        web.ask("DELETE", session, note="")
                 except (CollectorError, Unavailable):
                     pass  # it ends by itself after a while
                 web.close()
@@ -222,7 +222,7 @@ class Client:
         place = _at(root, "Links", "Sessions", "@odata.id")
         place = place if isinstance(place, str) and _PLACE.fullmatch(place) else _SESSIONS
         given = {"UserName": self._login["username"], "Password": self._login["password"]}
-        answer = web.ask("POST", place, json=given)
+        answer = web.ask("POST", place, json=given, note="")
         code = answer.status_code
         token = answer.headers.get("x-auth-token", "")
         if code in (404, 405, 501):

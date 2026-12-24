@@ -18,7 +18,8 @@ It knows the commands of:
 - Huawei VRP
 
 Tested with a Cisco Nexus switch (NX-OS 9.3). **The others have not been tried on a real
-device yet.** They were made with recordings of real answers that others published.
+device yet.** They were made with recordings of real answers that others published. If
+something is missing or wrong on yours, [send a sample](devices.md#send-a-sample).
 
 This is one of the ways to read a [device](devices.md). It can be combined with
 [SNMP](snmp.md), which reaches many more makers, with the [web API](api.md) that some of

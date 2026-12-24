@@ -242,7 +242,9 @@ def _ask_panos(talk: Talk, login: Mapping[str, str], said: Said) -> None:
 
 def _panos_answer(talk: Talk, given: dict[str, str]) -> Element:
     try:
-        answer = ElementTree.fromstring(talk.ask("/api/", method="POST", data=given).content)
+        answer = ElementTree.fromstring(
+            talk.ask("/api/", method="POST", data=given, note=given.get("cmd", "")).content
+        )
     except ElementTree.ParseError as exc:
         raise Unavailable("the answer is not what this API gives") from exc
     except Unavailable as exc:
@@ -636,7 +638,7 @@ def _ask_aos_cx(talk: Talk, login: Mapping[str, str], said: Said) -> None:
     given = {"username": login["username"], "password": login["password"]}
     for version in _CX_VERSIONS:
         try:
-            talk.ask(f"/rest/{version}/login", method="POST", data=given)
+            talk.ask(f"/rest/{version}/login", method="POST", data=given, note="")
             break
         except NotThere:
             if version == _CX_VERSIONS[-1]:
@@ -651,7 +653,7 @@ def _ask_aos_cx(talk: Talk, login: Mapping[str, str], said: Said) -> None:
     finally:
         # It allows only a few sessions at once, and keeps each for a while.
         try:
-            talk.ask(f"/rest/{version}/logout", method="POST")
+            talk.ask(f"/rest/{version}/logout", method="POST", note="")
         except Unavailable:
             pass
 

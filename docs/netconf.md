@@ -15,6 +15,7 @@ they take the commands of their command line too, so InfraLedger gives them the 
 over [SSH](cli.md).
 
 **Neither has been tried on a real device yet.** They were made from the published models.
+If something is missing or wrong on yours, [send a sample](devices.md#send-a-sample).
 
 These are two of the ways to read a [device](devices.md), and one of them is enough. A
 [web API](api.md), [SNMP](snmp.md) or the [SSH command line](cli.md) often needs less to be

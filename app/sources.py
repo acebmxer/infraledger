@@ -17,7 +17,7 @@ from sqlalchemy import ColumnElement, Select, exists, func, or_, select
 from sqlalchemy import delete as sql_delete
 from sqlalchemy.orm import Session, aliased
 
-from app import credentials
+from app import credentials, sample
 from app.collectors import (
     ad,
     device,
@@ -26,6 +26,7 @@ from app.collectors import (
     ldap,
     nut,
     proxmox,
+    recorder,
     ssh,
     tls,
     unifi,
@@ -242,6 +243,40 @@ def open_client(db: Session, source: Source, settings: Settings):
     if source.credential_id is not None:
         given = _login(db.get_one(Credential, source.credential_id), settings)
     return collector(source).connect(source.settings, given)
+
+
+def take_sample(db: Session, source: Source, settings: Settings) -> str:
+    """Reads a device once more, and gives what it answered as a text, without names,
+    addresses, serial numbers and logins. Nothing of it is kept."""
+    try_again(source)
+    logins = []
+    for way in source.ways:
+        if way.used and way.credential:
+            try:
+                logins.append(_login(way.credential, settings))
+            except CollectorError:
+                pass  # then it is not read either
+    objects: list[Observed] = []
+    error = ""
+    with recorder.recording() as kept, open_client(db, source, settings) as client:
+        try:
+            listing = device.read(client)
+            objects, error = listing.objects, " ".join(listing.problems)
+            ways = listing.ways
+        except CollectorError as exc:
+            error, ways = str(exc), exc.ways or {}
+    # What was told before helps to know what to take out.
+    for outcome in ways.values():
+        objects += outcome.said or []
+    for way in source.ways:
+        objects += device.unpack(way.said)
+    # A refused login counts here too, so that the next sync does not try it at once.
+    remember(source, {key: one for key, one in ways.items() if one.refused})
+    if not kept:
+        raise CollectorError(error or "The device answered nothing.")
+    names = [source.name, *(way_host(source, way) for way in source.ways)]
+    about = next((one for one in objects if one.external_id == device.SELF), None)
+    return sample.make(kind_words(source), kept, objects, about, logins, names, error)
 
 
 def _login(login: Credential, settings: Settings) -> dict[str, str]:

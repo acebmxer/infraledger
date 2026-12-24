@@ -357,6 +357,8 @@ def fits(way: Way, one: Observed | None) -> bool:
         return kind in ("", *way.types) and maker_key(maker) in ("", *way.makers)
     if not way.system:
         return True
+    if way.makers and maker_key(one.fields.get("manufacturer", "")) not in ("", *way.makers):
+        return False
     system = one.fields.get("os", "")
     if system and ("os", system) not in _VAGUE:
         # TrueNAS is made from Debian, and some versions say only that.

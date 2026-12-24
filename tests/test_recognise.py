@@ -49,6 +49,9 @@ def test_by_what_answers(ports, greeting, maker, ways):
         ("<title>Xen Orchestra</title>", 443, {"kind:xo"}),
         ('document.write("<title>" + ID_EESX_Welcome + "</title>");', 443, {"kind:vmware"}),
         ("<html><ix-root></ix-root></html>", 443, {"truenas"}),
+        # It has ports of its own, and can be told to use others.
+        ("<title>attic&nbsp;-&nbsp;Synology&nbsp;NAS</title>", 5001, {"synology"}),
+        ("<title>Synology DiskStation - attic</title>", 5000, {"synology"}),
         ("<title>Login | OPNsense</title>", 443, {"api:opnsense"}),
         ("<title>gw - Login</title><p>pfSense is a trademark", 443, {"api:pfsense"}),
         ("<title>RouterOS router configuration page</title>", 443, {"api:routeros"}),
@@ -139,3 +142,16 @@ def test_what_is_behind_a_web_port(monkeypatch):
     # What it is on port 443 is known, so the other page tells nothing new.
     assert found == {"redfish", "restconf", "kind:kubernetes:6443"}
     assert look(lambda looker: looker.ways("192.0.2.1", [80])) == {"kind:xo"}
+
+
+def test_a_synology_on_its_own_ports(monkeypatch):
+    asked = []
+
+    async def page(self, url):
+        asked.append(url)
+        return "\n\n<title>attic - Synology NAS</title>"
+
+    monkeypatch.setattr(recognise.Looker, "page", page)
+    assert look(lambda looker: looker.ways("192.0.2.1", [22, 5000, 5001])) == {"synology"}
+    assert asked == ["https://192.0.2.1:5001/"]
+    assert look(lambda looker: looker.ways("192.0.2.1", [5000])) == {"synology"}

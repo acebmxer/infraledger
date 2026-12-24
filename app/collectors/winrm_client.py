@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives import hashes
 from spnego.channel_bindings import GssChannelBindings
 from spnego.exceptions import SpnegoError
 
-from app.collectors import tls
+from app.collectors import recorder, tls
 from app.collectors.base import CollectorError, Refused
 from app.collectors.web import Unavailable, not_trusted
 
@@ -239,6 +239,7 @@ class Session:
                 elif name == "EndOfSequence":
                     done = True
             if done or not context:
+                recorder.note(words, rows)
                 return rows
             if len(rows) > _MOST_ROWS:
                 raise Unavailable("there are too many")

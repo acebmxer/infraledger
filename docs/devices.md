@@ -16,6 +16,7 @@ The ways so far:
 - **[NETCONF and RESTCONF](netconf.md)**, for switches and routers with these standard ways
   to ask for data.
 - **[TrueNAS API](truenas.md)**, for a TrueNAS, with an API key.
+- **[Synology API](synology.md)**, for a Synology NAS.
 - **[Redfish and IPMI](management-boards.md)**, for the management board of a server, such as
   an iDRAC or iLO, which answers also while the server is off.
 - **[SNMP](snmp.md)**, for switches, access points, printers, power units and most other
@@ -50,7 +51,7 @@ A way can be added later, or taken away: open the source and choose **Edit**.
 ## How it becomes one record
 
 - Each detail comes from the best way that has it, in this order: SSH, WinRM, the TrueNAS API,
-  Redfish, IPMI, SNMP, IPP, ONVIF, the web API, NETCONF, RESTCONF, the SSH command line, the
+  the Synology API, Redfish, IPMI, SNMP, IPP, ONVIF, the web API, NETCONF, RESTCONF, the SSH command line, the
   Docker API. What the first lacks, such as a serial number that only root may read, comes from
   the next.
 - Disks that only a management board sees, such as those behind a RAID controller, are added
@@ -65,12 +66,12 @@ A way can be added later, or taken away: open the source and choose **Edit**.
 
 ## Storage
 
-The ZFS pools of a device are read over [SSH](ssh.md) or the [TrueNAS API](truenas.md) and
-listed under **Storage**. That page has a section of its own for each source, so the
+The ZFS pools of a device are read over [SSH](ssh.md) or the [TrueNAS API](truenas.md), and the
+volumes of a Synology over [its API](synology.md). They are listed under **Storage**. That page has a section of its own for each source, so the
 shares that a hypervisor reports are apart from the pools of the NAS they are on. Storage
 added by hand is in the last section. **On device** says what a storage is on:
 
-- the device that reports the pool;
+- the device that reports the pool or volume;
 - for a share, such as one that a hypervisor reports, the one device with that address;
 - for a storage without an address, the host that uses it, if it is only one.
 
@@ -110,3 +111,26 @@ A device or firewall with a very strict limit can still object. Then make an exc
 there for the server that InfraLedger runs on, or choose a longer time between readings.
 Looking for devices in a network is something else: see
 [network discovery](discovery.md).
+
+## Send a sample
+
+Many kinds of devices were never tried on a real one: their guides say so. When something is
+missing or wrong on yours, a sample of what it answers is what it takes to fix that. As an admin:
+
+1. Open the source of the device and choose **Test connection**.
+2. Choose **Save a sample** at the bottom. The device is read once more, and your browser
+   saves the file `infraledger-sample.txt`. InfraLedger keeps no copy and sends it nowhere.
+3. **Read it through.** Names, addresses, serial numbers and logins were replaced by a
+   program, and it cannot recognise everything. Replace what is still yours.
+4. Attach it to a [bug report](https://github.com/acebmxer/infraledger/issues/new/choose), with
+   what is missing or wrong. That is public: everyone can read it.
+
+The same thing has the same stand-in in the whole file, so that the answers still fit together:
+
+- a name becomes `name-1`, a serial number `SERIAL0001`;
+- an address becomes one of a range for tests, such as `198.18.0.1`. The subnets that
+  addresses were in are lost;
+- of a MAC address the first half stays, which says who made the network card;
+- passwords, keys and tokens become `(removed)`, and answers to a sign-in are not in it;
+- the model, versions, sizes and states stay as they are, and so do ordinary words such as
+  `LAN` or `server`, also where they are a name.

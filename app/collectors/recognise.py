@@ -40,6 +40,7 @@ _BY_PAGE = (
     (r"<title>\s*Xen Orchestra", "kind:xo"),
     (r"ID_(EESX|VC)_Welcome|<title>\s*VMware (ESXi|vCenter)", "kind:vmware"),
     (r"<ix-root|<title>\s*TrueNAS", "truenas"),
+    (r"<title>[^<]*\bSynology\b", "synology"),
     (r"<title>[^<]*\bOPNsense\b", "api:opnsense"),
     # Its title can have the name of the firewall in place of its own.
     (r"<title>[^<]*\bpfSense\b|<title>[^<]*- Login</title>[\s\S]*\bpfSense\b", "api:pfsense"),
@@ -56,7 +57,8 @@ _EQUIPMENT = re.compile(r"cisco|rosssh|huawei|comware|mocana|fortissh|arista", r
 # These make no computers that run a system of the owner's choice.
 _ONLY_NETWORK = set(cli.MAKERS) - {"hp", "huawei"}
 # Where a web page is looked for, the likeliest first.
-PAGES = {443: "https", 8443: "https", 8006: "https", 6443: "https", 80: "http"}
+PAGES = {443: "https", 8443: "https", 8006: "https", 5001: "https", 6443: "https"}
+PAGES |= {80: "http", 5000: "http"}
 
 
 class Looker:
@@ -104,7 +106,7 @@ class Looker:
         """What its web pages say that it is."""
         found: set[str] = set()
         for port, scheme in PAGES.items():
-            if port not in ports or (port == 80 and found):
+            if port not in ports or (scheme == "http" and found):
                 continue
             place = f"{scheme}://{address}:{port}"
             if port == 6443:
@@ -129,7 +131,7 @@ def by_page(page: str, port: int) -> set[str]:
             if way.startswith("kind:"):
                 return {way if port in (80, 443) else f"{way}:{port}"}
             # The API of a firewall is never without TLS.
-            return {way} if port == 443 or way == "truenas" else set()
+            return {way} if port == 443 or way in ("truenas", "synology") else set()
     return set()
 
 

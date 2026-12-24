@@ -12,6 +12,14 @@ what changes in it.
 
 ### Added
 
+- **Synology.** A Synology NAS can be read over the API of its own pages: model, serial number,
+  DSM version, disks, volumes, network ports, shared folders, virtual machines and packages. Most
+  of it needs a user in the group administrators. Not yet tried on a real Synology (#2). See
+  [the guide](docs/synology.md).
+- **A sample of what a device answers.** When something is missing or wrong, an admin can save
+  what the device answered to a file and add it to a report. Names, addresses, serial numbers and
+  logins are replaced; read it through before giving it away (#2). See
+  [the guide](docs/devices.md#send-a-sample).
 - **Wider network discovery.** A search now also tells how each device it finds can be read, and
   offers to add it that way: the form starts with the ways that fit. It asks devices over mDNS,
   UPnP, ONVIF, SNMP and IPMI what they are, looks at their first web page, and adds what the

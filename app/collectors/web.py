@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from app.collectors import tls
+from app.collectors import recorder, tls
 from app.collectors.base import CollectorError
 
 _LARGEST_ANSWER = 256 * 1024 * 1024
@@ -76,10 +76,17 @@ class Web:
         return self.ask("GET", path, params)
 
     def ask(
-        self, method: str, path: str, params: dict[str, str] | None = None, **more: Any
+        self,
+        method: str,
+        path: str,
+        params: dict[str, str] | None = None,
+        *,
+        note: str | None = None,
+        **more: Any,
     ) -> httpx.Response:
         """One answer, read whole and within limits. Some servers take a question only as a
-        POST, with its words in ``more``."""
+        POST, with its words in ``more``. ``note``: what a sample calls the question, or empty
+        for a sign-in, which is no part of one."""
         until = time.monotonic() + _LONGEST_ANSWER
         try:
             with self.http.stream(method, path, params=params or {}, **more) as got:
@@ -92,6 +99,11 @@ class Web:
             raise self.explain(exc) from exc
         wanted = ("location", "content-type", "retry-after", "x-auth-token", "www-authenticate")
         headers = {key: value for key, value in got.headers.items() if key in wanted}
+        if note != "":
+            given = "&".join(f"{key}={value}" for key, value in (params or {}).items())
+            asked = note or f"{method} {path}" + (f"?{given}" if given else "")
+            words = bytes(body).decode("utf-8", "replace")
+            recorder.note(f"{asked} (status {got.status_code})", words)
         return httpx.Response(got.status_code, headers=headers, content=bytes(body))
 
     def elsewhere(self, answer: httpx.Response) -> CollectorError:

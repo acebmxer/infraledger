@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.collectors import server
+from app.collectors import recorder, server
 from app.collectors.base import CollectorError, Listing, Part, Table
 from app.collectors.ipmi_client import (
     APP,
@@ -204,6 +204,8 @@ class _Reader:
                             raise
                         kept = self._session.ask(STORAGE, 0x22)
                 found.append(record)
+                if record[3:4] in (b"\x01", b"\x02", b"\x11"):  # others hold anything at all
+                    recorder.note(f"sensor or part {number}", record)
                 if following == number:
                     break
                 number = following
@@ -258,7 +260,10 @@ class _Reader:
                 found += told[1:]
             return found[:wanted]
 
-        return label(get)
+        found = label(get)
+        # Not its bytes: those have the serial number in them where nobody would see it.
+        recorder.note(f"description of part {number}", vars(found) if found else None)
+        return found
 
     def text(self, number: int) -> str:
         """One of the texts that a system can leave with its board."""
@@ -408,6 +413,7 @@ def _sensors(told: Told, reader: _Reader, records: list[bytes]) -> None:
         if unit not in (_DEGREES, _FAHRENHEIT, _WATTS, _TURNS) and kind != _FAN:
             continue
         now = reader.ask(SENSOR, 0x2D, record[7:8])
+        recorder.note(f"reading of sensor {record[7:8].hex()}", now)
         # Not every sensor is awake, least of all while the server is off.
         if len(now) < 2 or now[1] & 0x20 or not now[1] & 0x40:
             continue

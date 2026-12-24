@@ -18,11 +18,12 @@ It knows the web API of:
 | pfSense, with the package REST API (version 2) | API token or key | 443 |
 
 **None of these has been tried on a real device yet.** They were made from the makers' own
-descriptions and from recordings of real answers that others published.
+descriptions and from recordings of real answers that others published. If something is
+missing or wrong on yours, [send a sample](devices.md#send-a-sample).
 
 This is one of the ways to read a [device](devices.md). It can be combined with
-[SNMP](snmp.md) and the [SSH command line](cli.md). UniFi and TrueNAS have guides of their
-own: [UniFi](unifi.md) and [TrueNAS](truenas.md). For the standard data models of network
+[SNMP](snmp.md) and the [SSH command line](cli.md). UniFi, TrueNAS and Synology have guides of
+their own: [UniFi](unifi.md), [TrueNAS](truenas.md) and [Synology](synology.md). For the standard data models of network
 equipment, see [NETCONF and RESTCONF](netconf.md).
 
 ## 1. Turn it on, and make a login that may only read
