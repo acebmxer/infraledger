@@ -96,7 +96,7 @@ Only editors and admins. For viewers there is no list of user accounts, no page 
 and no trace of them in search, in the members of a group or in the history.
 
 One exception: a group policy or a password rule can name an account, for example the one
-that may sign in as a service. Viewers see that name there.
+that may sign in as a service, or that a drive mapping is for. Viewers see that name there.
 
 Read about people are: name, login name, email, job title, department, description, group
 memberships, the state of the account, and when the password was set and the account was
@@ -121,14 +121,19 @@ decides. The machine stays, with what the directory says about it. See
 ## Group policies
 
 Decoded are the security settings, the audit policy, settings kept in the registry
-(administrative templates) and scripts. The registry settings have the names they have in
-the registry, not the ones that the editor shows. Of everything else, such as Preferences
-and software installation, only the presence is recorded, as "Present, not decoded".
+(administrative templates), scripts and Preferences. The registry settings have the names
+they have in the registry, not the ones that the editor shows. Of everything else, such as
+software installation and folder redirection, only the presence is recorded, as "Present,
+not decoded", so a change inside it is not noticed.
+
+Of Preferences, such as drive mappings and printers, each item is a setting with its
+action, what is filled in, and whom it is for when it has item-level targeting. What is
+longer than 400 characters is cut off.
 
 A policy is no place for a password, but some have one. A registry setting whose name
-sounds like a password is recorded without its value, a script without its parameters, and
-Preferences are not opened. A password under a name that does not sound like one is not
-recognised.
+sounds like a password is recorded without its value, and a script or program without its
+parameters. Of a password in Preferences, only that there is one is recorded. A password
+under a name that does not sound like one is not recognised.
 
 ## Good to know
 

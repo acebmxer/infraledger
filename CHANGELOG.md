@@ -18,7 +18,9 @@ what changes in it.
 - **Active Directory.** The user accounts, groups, computers, organisational
   units, sites, group policies with their settings, DNS records, password rules
   and trusts of a domain are read with an ordinary user, always encrypted. Deleted
-  accounts are retired with a date. See [the guide](docs/active-directory.md).
+  accounts are retired with a date. The Preferences of a policy, such as drive
+  mappings, are listed item by item, and changes to them are in its history (#1).
+  See [the guide](docs/active-directory.md).
 - **Computer accounts and their machines are one asset.** An account in Active
   Directory with the name or address of a recorded device or virtual machine is
   suggested on the Duplicates page.

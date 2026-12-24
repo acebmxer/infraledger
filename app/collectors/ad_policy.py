@@ -1,11 +1,12 @@
 """What is set in a group policy, from the files it keeps in the domain's SYSVOL share.
 
-Decoded: security settings, the audit policy, settings kept in the registry, and scripts.
+Decoded: security settings, the audit policy, settings kept in the registry, scripts, and
+Preferences (app/collectors/ad_preferences.py).
 The registry settings show the registry's own names: the friendly ones are in templates
 that are often not in the domain. Everything else a policy can hold is only named.
 
 Passwords have no place in the ledger, though people put them in policies: the values of
-settings that sound like one, and the parameters of scripts, are left out.
+settings that sound like one, and the parameters of scripts and programs, are left out.
 """
 
 from __future__ import annotations
@@ -22,10 +23,11 @@ import smbclient
 from smbprotocol.exceptions import SMBException
 from spnego.exceptions import SpnegoError
 
+from app.collectors import ad_preferences
+from app.collectors.ad_preferences import HIDDEN, SOUNDS_SECRET
 from app.collectors.base import CollectorError
 
 NOT_DECODED = "Present, not decoded"
-_HIDDEN = "Set, but not shown: it may be a password"
 _LARGEST_FILE = 8 * 1024 * 1024
 _MOST_FILES = 5_000
 _LONGEST = 400
@@ -126,6 +128,7 @@ _SECURITY = "machine/microsoft/windows nt/secedit/gpttmpl.inf"
 _AUDIT = "machine/microsoft/windows nt/audit/audit.csv"
 _REGISTRY = re.compile(r"(machine|user)/registry\.pol")
 _SCRIPTS = re.compile(r"(machine|user)/scripts/(ps)?scripts\.ini")
+_PREFERENCES = re.compile(r"(machine|user)/preferences/([^/]+)/\2\.xml")
 
 
 def _reads(name: str) -> bool:
@@ -133,6 +136,7 @@ def _reads(name: str) -> bool:
         name in (_SECURITY, _AUDIT, "gpo.cmt")
         or _REGISTRY.fullmatch(name)
         or _SCRIPTS.fullmatch(name)
+        or _PREFERENCES.fullmatch(name)
     )
 
 
@@ -322,15 +326,14 @@ def _audit(raw: bytes) -> Iterator[Setting]:
 
 # ---- settings kept in the registry ----
 
-_SOUNDS_SECRET = re.compile(r"passw|pwd|secret|credential|passphrase|psk|apikey|token", re.I)
 _TEXT, _EXPANDED, _NUMBER, _LINES, _LONG_NUMBER = 1, 2, 4, 7, 11
 
 
 def _guarded(name: str, value: str) -> str:
     """Numbers and switches say how passwords are handled; text may be one."""
     last = name.replace("/", "\\").rpartition("\\")[2]
-    if _SOUNDS_SECRET.search(last) and not value.isdigit() and value != "Empty":
-        return _HIDDEN
+    if SOUNDS_SECRET.search(last) and not value.isdigit() and value != "Empty":
+        return HIDDEN
     return value
 
 
@@ -460,6 +463,9 @@ def settings(
                 found += _registry(raw, side)
             elif _SCRIPTS.fullmatch(name):
                 found += _scripts(raw, side, "/psscripts" in name)
+            elif _PREFERENCES.fullmatch(name):
+                area = f"{side}, preferences"
+                found += [Setting(area, *one) for one in ad_preferences.items(_text(raw))]
         except (ValueError, struct.error, csv.Error):
             damaged.append(name)
     for side, text in extensions.items():

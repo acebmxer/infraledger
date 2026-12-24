@@ -120,6 +120,24 @@ def test_what_changes_there_is_recorded(go, db, domain):
     ]
 
 
+def test_a_change_to_a_drive_mapping_is_in_the_history(go, db, domain):
+    guid = next(key for key, files in domain.shared.items() if files)
+
+    def mapped(path):
+        text = f"""<Drives><Drive name="H:"><Properties action="U" path="{path}" label=""
+        persistent="1" useLetter="1" letter="H"/></Drive></Drives>"""
+        domain.shared[guid] = {"user/preferences/drives/drives.xml": text.encode()}
+
+    mapped("//files01/old")
+    go()
+    mapped("//files01/new")
+    go()
+    before, after = (f"Update; path: //files01/{one}; reconnect: yes" for one in ("old", "new"))
+    assert history(db, asset(db, "Desktop"))[1:] == [
+        ("changed", "Setting Drive H: value", before, after)
+    ]
+
+
 def test_a_policy_link_is_told_once_at_each_end(go, db, domain):
     go()
     domain.link(STAFF)

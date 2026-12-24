@@ -333,17 +333,96 @@ def test_scripts_do_not_show_their_parameters():
     }
 
 
+DRIVES = """<?xml version="1.0" encoding="utf-8"?>
+<Drives clsid="{8FDDCC1A}"><Drive clsid="{935D1B74}" name="H:" status="H:" image="2"
+ changed="2026-12-24 04:40:00" uid="{A}" bypassErrors="1"><Properties action="U"
+ thisDrive="NOCHANGE" allDrives="NOCHANGE"
+ userName="" path="\\\\files01\\home" label="Home" persistent="1"
+ useLetter="1" letter="H"/></Drive>
+<Drive name="H:" disabled="1" uid="{B}"><Properties action="R" path="\\\\files01\\sales" label=""
+ persistent="0" useLetter="0" letter="H" userName="EXAMPLE\\map" cpassword="j1Uyj3Vx8TY9"/>
+<Filters><FilterGroup bool="AND" not="0" name="EXAMPLE\\Sales" sid="S-1-5-21-1"/>
+<FilterComputer bool="OR" not="1" type="NETBIOS" name="DESK07"/></Filters></Drive></Drives>"""
+
+
+def test_drive_mappings_are_decoded_without_their_passwords():
+    found, damaged = settings({"user/preferences/drives/drives.xml": DRIVES.encode("utf-8-sig")})
+    area = "User, preferences"
+    assert damaged == [] and found == {
+        (area, "Drive H"): "Update; path: \\\\files01\\home; label: Home; reconnect: yes",
+        (area, "Drive H (2)"): "Turned off; Replace; the first free letter from there; only for "
+        "group EXAMPLE\\Sales or not computer DESK07 (type: NETBIOS); path: \\\\files01\\sales; "
+        "reconnect: no; user name: EXAMPLE\\map; password: " + ad_policy.HIDDEN,
+    }
+
+
+def test_other_preferences():
+    def one(kind, text):
+        name = f"machine/preferences/{kind}/{kind}.xml"
+        found, damaged = settings({name: text.encode()})
+        assert damaged == []
+        return {name: value for (_, name), value in found.items()}
+
+    key = 'hive="HKEY_LOCAL_MACHINE" key="Soft\\A"'
+    assert one(
+        "registry",
+        f"""<RegistrySettings><Collection name="Folder" disabled="1"><Registry name="Level">
+        <Properties action="U" {key} name="Level" type="REG_DWORD" value="0000000A"/></Registry>
+        </Collection><Registry name="AdminPassword"><Properties action="C" {key}
+        name="AdminPassword" type="REG_SZ" value="1234"/></Registry><Registry name="Old">
+        <Properties action="D" {key} name="Old" type="REG_SZ" value=""/></Registry>
+        </RegistrySettings>""",
+    ) == {
+        "Registry HKEY_LOCAL_MACHINE\\Soft\\A\\Level": "Turned off; Update; value: 10",
+        "Registry HKEY_LOCAL_MACHINE\\Soft\\A\\AdminPassword": f"Create; value: {ad_policy.HIDDEN}",
+        "Registry HKEY_LOCAL_MACHINE\\Soft\\A\\Old": "Delete",
+    }
+    assert one(
+        "groups",
+        """<Groups><Group name="Administrators (built-in)"><Properties action="U"
+        groupName="Administrators (built-in)" groupSid="S-1-5-32-544" deleteAllUsers="0"><Members>
+        <Member name="EXAMPLE\\Helpdesk" action="ADD" sid="S-1"/><Member name="EXAMPLE\\Old"
+        action="REMOVE" sid="S-2"/></Members></Properties></Group></Groups>""",
+    ) == {
+        "Local group Administrators (built-in)": "Update; adds EXAMPLE\\Helpdesk; "
+        "removes EXAMPLE\\Old"
+    }
+    (value,) = one(
+        "scheduledtasks",
+        """<ScheduledTasks><TaskV2 name="Clean"><Properties action="C" name="Clean"
+        runAs="SYSTEM"><Task version="1.2"><Settings><Enabled>true</Enabled></Settings>
+        <Actions><Exec><Command>clean.exe</Command><Arguments>/p hunter2</Arguments></Exec>
+        </Actions></Task></Properties></TaskV2></ScheduledTasks>""",
+    ).values()
+    assert "command: clean.exe; enabled: true; with parameters" in value
+    assert "runs as: SYSTEM" in value and "hunter2" not in value
+    found = one(
+        "internetsettings",
+        """<InternetSettings><IE10 name="Internet Explorer 10"><Properties><Reg id="Home"
+        disabled="0" type="REG_SZ" hive="HKCU" key="Main" name="Start Page" value="https://a.test"/>
+        <Reg id="Other" disabled="1" type="REG_SZ" value="x"/></Properties></IE10>
+        </InternetSettings>""",
+    )
+    assert found["Internet Explorer 10: Home"] == "https://a.test" and len(found) == 2
+
+
+def test_damaged_preferences_are_told():
+    name = "user/preferences/drives/drives.xml"
+    for text in ("<Drives><Drive>", '<!DOCTYPE a [<!ENTITY b "c">]><Drives/>', ""):
+        assert settings({name: text.encode()}) == ({}, [name])
+
+
 def test_what_is_not_decoded_is_named_and_damage_is_told():
     found, damaged = settings(
         {
-            "user/preferences/drives/drives.xml": None,
+            "user/applications/{1}.aas": None,
             "gpt.ini": None,
             "machine/registry.pol": registry(("Soft", "A", 1))[:-9],
         },
         {"Computer": "[{B587E2B1-4D59-4E7E-AED9-22B9DF11D053}{}]"},
     )
     assert found == {
-        ("User, other", "Preferences: drives"): ad_policy.NOT_DECODED,
+        ("User, other", "Software installation"): ad_policy.NOT_DECODED,
         ("Computer, other", "Wired networks"): ad_policy.NOT_DECODED,
     }
     assert damaged == ["machine/registry.pol"]
