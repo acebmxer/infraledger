@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_parts.html" import changes_table, rack_front, status_badge %}
+{% from "_parts.html" import changes_table, rack_front, status_badge, table_close, table_half, table_open %}
 {% block title %}{{ asset.name }}{% endblock %}
 {% block above %}<p class="breadcrumb"><a href="/assets?kind={{ asset.kind }}">{{ kind.plural }}</a></p>{% endblock %}
 {% block heading %}{{ asset.name }} {{ status_badge(asset) }}{% endblock %}
@@ -22,6 +22,56 @@
           </form>{% endif %}</td>{% endif %}
       </tr>
 {% endmacro %}
+{% macro listed_table(kind, rows, removed) %}
+  {% set _, name, model, details = listed_heads[kind] %}
+  {% set head %}{% for words in ((model, name, details) if kind == "setting" else (name, model, details)) %}<th>{{ words }}</th>{% endfor %}<th>First seen</th>{% if removed %}<th>Gone since</th>{% endif %}{% endset %}
+  {{ table_open(head, ("setting" if kind == "setting" else "listed") ~ ("-gone" if removed else "")) }}
+      {% for part in rows %}
+      {{ table_half(loop, head) }}
+      <tr{% if removed %} class="gone"{% endif %}>
+        {% if kind == "setting" %}<td>{{ part.model }}</td><td class="long">{{ part.name }}</td>{% else %}<td class="long">{{ part.name }}</td><td>{{ part.model }}</td>{% endif %}
+        <td class="long">{{ part.details }}</td><td class="nowrap">{{ part.added_on }}</td>{% if removed %}<td class="nowrap">{{ part.removed_on }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+  {{ table_close(rows, head) }}
+{% endmacro %}
+{% macro listed_section(kind, rows) %}
+{% set now, before = rows|selectattr("removed_on", "none")|list, rows|rejectattr("removed_on", "none")|list %}
+<section class="card card-flush">
+  <h2 class="card-title">{{ listed_heads[kind][0] }} ({{ now|length }})</h2>
+  {% if now %}{{ listed_table(kind, now, false) }}{% endif %}
+  {% if before %}
+  <details class="empty">
+    <summary>{{ before|length }} no longer there</summary>
+    {{ listed_table(kind, before, true) }}
+  </details>
+  {% endif %}
+</section>
+{% endmacro %}
+{% macro parts_section() %}
+{% if asset.kind in with_parts and (asset.kind == "device" or asset.components or editor) %}
+<section class="card card-flush">
+  <h2 class="card-title">Parts {% if editor %}<a class="btn btn-quiet" href="/assets/{{ asset.id }}/parts/new">Add a part</a>{% endif %}</h2>
+  {% if parts %}
+  {% set head %}<th>Part</th><th>Name</th><th>Model</th><th>Serial number</th><th>Details</th><th>Added</th><th>Removed</th>{% if editor %}<th></th>{% endif %}{% endset %}
+  {{ table_open(head, "parts-edit" if editor else "parts") }}
+      {% for part in parts %}
+      {{ table_half(loop, head) }}
+      <tr{% if part.removed_on %} class="gone"{% endif %}>
+        <td class="nowrap">{{ part_kinds.get(part.kind, part.kind) }}</td><td class="long">{{ part.name }}</td><td class="long">{{ part.model }}</td><td class="mono long">{{ part.serial_number }}</td><td class="long details">{{ part.details }}</td>
+        <td class="nowrap">{{ part.added_on }}{% if part.added_assumed %} <span class="badge badge-warn">assumed</span>{% endif %}</td><td class="nowrap">{{ part.removed_on or "" }}</td>
+        {% if editor %}<td class="nowrap"><a href="/assets/{{ asset.id }}/parts/{{ part.id }}">{{ "Edit" if part.removed_on else ("Correct the date" if part.source_id else "Edit or remove") }}</a></td>{% endif %}
+      </tr>
+      {% endfor %}
+  {{ table_close(parts, head) }}
+  {% else %}
+  <p class="empty">No parts recorded.</p>
+  {% endif %}
+  {% for what, names in other_parts %}<p class="empty">{{ what }}: {{ names }} reports these too.</p>{% endfor %}
+</section>
+{% endif %}
+{% endmacro %}
+<div class="flow">
 <div class="columns">
   <section class="card">
     <h2 class="card-title">Details</h2>
@@ -108,14 +158,13 @@
     {% endif %}
   </section>
 </div>
-
+<div class="rest">
 {% if rack %}
 <section class="card">
   <h2 class="card-title">Front of the rack {% if editor and asset.status == "active" %}<a class="btn btn-quiet" href="/assets/{{ asset.id }}/place">Put a device in it</a>{% endif %}</h2>
   {{ rack_front(asset, rack, editor and asset.status == "active") }}
 </section>
 {% endif %}
-
 {% for record in records %}
 <section class="card">
   <h2 class="card-title"><span>Reported by <a href="/sources/{{ record.source_id }}">{{ record.source.name }}</a></span>
@@ -143,69 +192,6 @@
 </section>
 {% endfor %}
 
-{% macro listed_table(kind, rows, removed) %}
-  <table class="table">
-    <thead><tr>{% set _, name, model, details = listed_heads[kind] %}{% for words in ((model, name, details) if kind == "setting" else (name, model, details)) %}<th>{{ words }}</th>{% endfor %}<th>First seen</th>{% if removed %}<th>Gone since</th>{% endif %}</tr></thead>
-    <tbody>
-      {% for part in rows %}
-      <tr{% if removed %} class="gone"{% endif %}>
-        {% if kind == "setting" %}<td>{{ part.model }}</td><td class="long">{{ part.name }}</td>{% else %}<td class="long">{{ part.name }}</td><td>{{ part.model }}</td>{% endif %}
-        <td class="long">{{ part.details }}</td><td class="nowrap">{{ part.added_on }}</td>{% if removed %}<td class="nowrap">{{ part.removed_on }}</td>{% endif %}
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-{% endmacro %}
-{% for kind, rows in listed %}
-{% set now, before = rows|selectattr("removed_on", "none")|list, rows|rejectattr("removed_on", "none")|list %}
-<section class="card card-flush">
-  <h2 class="card-title">{{ listed_heads[kind][0] }} ({{ now|length }})</h2>
-  {% if now %}{{ listed_table(kind, now, false) }}{% endif %}
-  {% if before %}
-  <details class="empty">
-    <summary>{{ before|length }} no longer there</summary>
-    {{ listed_table(kind, before, true) }}
-  </details>
-  {% endif %}
-</section>
-{% endfor %}
-
-{% if asset.kind in with_parts and (asset.kind == "device" or asset.components or editor) %}
-<section class="card card-flush">
-  <h2 class="card-title">Parts {% if editor %}<a class="btn btn-quiet" href="/assets/{{ asset.id }}/parts/new">Add a part</a>{% endif %}</h2>
-  {% if parts %}
-  <table class="table">
-    <thead><tr><th>Part</th><th>Name</th><th>Model</th><th>Serial number</th><th>Details</th><th>Added</th><th>Removed</th>{% if editor %}<th></th>{% endif %}</tr></thead>
-    <tbody>
-      {% for part in parts %}
-      <tr{% if part.removed_on %} class="gone"{% endif %}>
-        <td>{{ part_kinds.get(part.kind, part.kind) }}</td><td class="long">{{ part.name }}</td><td class="long">{{ part.model }}</td><td class="mono long">{{ part.serial_number }}</td><td class="long details">{{ part.details }}</td>
-        <td class="nowrap">{{ part.added_on }}{% if part.added_assumed %} <span class="badge badge-warn">assumed</span>{% endif %}</td><td class="nowrap">{{ part.removed_on or "" }}</td>
-        {% if editor %}<td><a href="/assets/{{ asset.id }}/parts/{{ part.id }}">{{ "Edit" if part.removed_on else ("Correct the date" if part.source_id else "Edit or remove") }}</a></td>{% endif %}
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p class="empty">No parts recorded.</p>
-  {% endif %}
-  {% for what, names in other_parts %}<p class="empty">{{ what }}: {{ names }} reports these too.</p>{% endfor %}
-</section>
-{% endif %}
-
-{% for source, rows in storages %}
-<section class="card card-flush">
-  <h2 class="card-title"><span>Storage on it, {% if source %}reported by <a href="/sources/{{ source.id }}">{{ source.name }}</a>{% else %}added by hand{% endif %}</span></h2>
-  <table class="table table-even">
-    <thead><tr><th>Name</th><th>Type</th><th>Capacity</th><th>Address</th></tr></thead>
-    <tbody>
-      {% for one in rows %}
-      <tr><td class="long"><a href="/assets/{{ one.id }}">{{ one.name }}</a></td><td>{{ one.shown.storage_type }}</td><td>{{ one.shown.capacity }}</td><td class="long">{{ one.shown.address }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
-{% endfor %}
 
 <section class="card card-flush">
   <h2 class="card-title">Links {% if editor %}<a class="btn btn-quiet" href="/assets/{{ asset.id }}/links/new">Add a link</a>{% endif %}</h2>
@@ -236,6 +222,24 @@
   </details>
   {% endif %}
 </section>
+
+</div>
+</div>
+
+{{ parts_section() }}
+{% for source, rows in storages %}
+<section class="card card-flush">
+  <h2 class="card-title"><span>Storage on it, {% if source %}reported by <a href="/sources/{{ source.id }}">{{ source.name }}</a>{% else %}added by hand{% endif %}</span></h2>
+  {% set head %}<th>Name</th><th>Type</th><th>Capacity</th><th>Address</th>{% endset %}
+  {{ table_open(head, "storage-on-it") }}
+      {% for one in rows %}
+      {{ table_half(loop, head) }}
+      <tr><td class="long"><a href="/assets/{{ one.id }}">{{ one.name }}</a></td><td>{{ one.shown.storage_type }}</td><td>{{ one.shown.capacity }}</td><td class="long">{{ one.shown.address }}</td></tr>
+      {% endfor %}
+  {{ table_close(rows, head) }}
+</section>
+{% endfor %}
+{% for kind, rows in listed %}{{ listed_section(kind, rows) }}{% endfor %}
 
 <section class="card card-flush">
   <h2 class="card-title">History</h2>

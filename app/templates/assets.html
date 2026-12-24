@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_parts.html" import pager, status_badge, kind_badge %}
+{% from "_parts.html" import kind_badge, pager, status_badge, table_close, table_half, table_open %}
 {% block title %}{{ kinds[chosen.kind].plural if chosen.kind else "All assets" }}{% endblock %}
 {% block buttons %}
 <div class="button-row">
@@ -22,17 +22,17 @@
 <section class="card card-flush">
   {% if rows %}
   {% if sectioned %}<h2 class="card-title"><span>{% if source %}Reported by <a href="/sources/{{ source.id }}">{{ source.name }}</a>{% else %}Added by hand{% endif %} ({{ rows|length }})</span></h2>{% endif %}
-  <table class="table{% if sectioned %} table-even{% endif %}">
-    <thead><tr><th>Name</th>{% if not chosen.kind %}<th>Kind</th>{% endif %}
+  {% set head %}<th>Name</th>{% if not chosen.kind %}<th>Kind</th>{% endif %}
       {% if columns %}{% for field in columns %}<th>{{ field.label }}</th>{% endfor %}
       {% elif chosen.kind == "network" %}<th>VLAN</th><th>Subnet</th>
       {% elif chosen.kind == "storage" %}<th>Type</th><th>Capacity</th><th>On device</th>
       {% elif chosen.kind == "rack" %}<th>Units</th><th>Location</th>
       {% elif chosen.kind == "vm" %}<th>Operating system</th><th>IP address</th>
       {% else %}<th>Model</th><th>Serial number</th><th>IP address</th>{% endif %}
-      <th>Status</th></tr></thead>
-    <tbody>
+      <th>Status</th>{% endset %}
+  {{ table_open(head, chosen.kind or "all") }}
       {% for asset in rows %}
+      {{ table_half(loop, head) }}
       {% set v = asset.shown %}
       <tr>
         <td class="long"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></td>
@@ -46,8 +46,7 @@
         <td>{{ status_badge(asset) }}</td>
       </tr>
       {% endfor %}
-    </tbody>
-  </table>
+  {{ table_close(rows, head) }}
   {% else %}
   <p class="empty">{{ "Nothing matches." if chosen.q or chosen.status != "active" else "Nothing is recorded here yet." }}</p>
   {% endif %}

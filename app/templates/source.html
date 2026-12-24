@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_parts.html" import run_badge, alert_list, origin_table %}
+{% from "_parts.html" import alert_list, origin_table, run_badge, table_close, table_half, table_open %}
 {% block title %}{{ source.name }}{% endblock %}
 {% block head %}{% if busy and request.method == "GET" %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
 {% block above %}<p class="breadcrumb"><a href="/sources">Sources</a></p>{% endblock %}
@@ -19,6 +19,7 @@
 {% block content %}
 {% set lists_only = source.kind == "discovery" %}
 {{ alert_list(problems) }}
+<div class="flow">
 <div class="columns">
   <section class="card">
     <h2 class="card-title">Connection</h2>
@@ -69,37 +70,7 @@
     </dl>
   </section>
 </div>
-
-{% if found is not none and source.last_success_at %}
-{% set admin, editor = caller.may("admin"), caller.may("editor") %}
-{% macro found_table(rows, known) %}
-  <table class="table">
-    <thead><tr><th>Address</th><th>Name</th>{% if not lists_only %}<th>MAC address</th><th>Maker</th>{% endif %}<th>{{ "What answers" if lists_only else "Connected" }}</th><th>{{ "Last answered" if lists_only else "Last seen" }}</th><th>{{ "Recorded as" if known else "Record it" }}</th></tr></thead>
-    <tbody>
-      {% for one in rows %}
-      {% set called = (one.name or one.address or one.card)|urlencode %}
-      <tr{% if one.record.missing_since %} class="gone"{% endif %}>
-        <td class="nowrap">{{ one.address }}</td><td class="long">{{ one.name }}</td>{% if not lists_only %}<td class="nowrap">{{ one.card }}</td><td class="long">{{ one.maker }}</td>{% endif %}<td class="long">{{ one.ports or "Only ping" }}</td><td class="nowrap">{{ when(one.record.last_seen_at) }}</td>
-        <td>{% if one.owner %}<a href="{{ one.owner[0] }}">{{ one.owner[1] }}</a>{% else %}
-          {% if admin and one.address %}<a class="btn btn-quiet" href="/sources/new?kind=device&amp;name={{ called }}&amp;address={{ one.address }}">As a device</a>{% endif %}
-          {% if editor %}<a class="btn btn-quiet" href="/assets/new?kind=device&amp;name={{ called }}{% if one.address %}&amp;ip_address={{ one.address }}{% endif %}{% if one.card %}&amp;mac_address={{ one.card }}{% endif %}">By hand</a>{% endif %}{% endif %}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-{% endmacro %}
-<section class="card card-flush">
-  <h2 class="card-title">{{ "Found, not recorded yet" if lists_only else "Connected clients, not recorded yet" }}</h2>
-  {% if found.new %}{{ found_table(found.new, false) }}{% else %}<p class="empty">Everything that {{ "answered" if lists_only else "is connected" }} is recorded already.</p>{% endif %}
-  {% if found.known %}
-  <details class="empty">
-    <summary>{{ found.known|length }} already recorded</summary>
-    {{ found_table(found.known, true) }}
-  </details>
-  {% endif %}
-</section>
-{% endif %}
-
+<div class="rest">
 {% if wifi %}
 <section class="card card-flush">
   <h2 class="card-title">Wi-Fi networks</h2>
@@ -179,14 +150,45 @@
   </table>
 </section>
 {% endif %}
+</div>
+</div>
+
+{% if found is not none and source.last_success_at %}
+{% set admin, editor = caller.may("admin"), caller.may("editor") %}
+{% macro found_table(rows, known) %}
+  {% set head %}<th>Address</th><th>Name</th>{% if not lists_only %}<th>MAC address</th><th>Maker</th>{% endif %}<th>{{ "What answers" if lists_only else "Connected" }}</th><th>{{ "Last answered" if lists_only else "Last seen" }}</th><th>{{ "Recorded as" if known else "Record it" }}</th>{% endset %}
+  {{ table_open(head, "answered" if lists_only else "clients") }}
+      {% for one in rows %}
+      {{ table_half(loop, head) }}
+      {% set called = (one.name or one.address or one.card)|urlencode %}
+      <tr{% if one.record.missing_since %} class="gone"{% endif %}>
+        <td class="nowrap">{{ one.address }}</td><td class="long">{{ one.name }}</td>{% if not lists_only %}<td class="nowrap">{{ one.card }}</td><td class="long">{{ one.maker }}</td>{% endif %}<td class="long">{{ one.ports or "Only ping" }}</td><td class="nowrap">{{ when(one.record.last_seen_at) }}</td>
+        <td>{% if one.owner %}<a href="{{ one.owner[0] }}">{{ one.owner[1] }}</a>{% else %}
+          {% if admin and one.address %}<a class="btn btn-quiet" href="/sources/new?kind=device&amp;name={{ called }}&amp;address={{ one.address }}">As a device</a>{% endif %}
+          {% if editor %}<a class="btn btn-quiet" href="/assets/new?kind=device&amp;name={{ called }}{% if one.address %}&amp;ip_address={{ one.address }}{% endif %}{% if one.card %}&amp;mac_address={{ one.card }}{% endif %}">By hand</a>{% endif %}{% endif %}</td>
+      </tr>
+      {% endfor %}
+  {{ table_close(rows, head) }}
+{% endmacro %}
+<section class="card card-flush">
+  <h2 class="card-title">{{ "Found, not recorded yet" if lists_only else "Connected clients, not recorded yet" }}</h2>
+  {% if found.new %}{{ found_table(found.new, false) }}{% else %}<p class="empty">Everything that {{ "answered" if lists_only else "is connected" }} is recorded already.</p>{% endif %}
+  {% if found.known %}
+  <details class="empty">
+    <summary>{{ found.known|length }} already recorded</summary>
+    {{ found_table(found.known, true) }}
+  </details>
+  {% endif %}
+</section>
+{% endif %}
 
 <section class="card card-flush">
   <h2 class="card-title">Latest syncs</h2>
   {% if runs %}
-  <table class="table">
-    <thead><tr><th>When</th><th>Why</th><th>Result</th>{% if not lists_only %}<th>Listed</th><th>Added</th><th>Changed</th><th>Retired</th><th>Put back</th>{% endif %}<th>Message</th></tr></thead>
-    <tbody>
+  {% set head %}<th>When</th><th>Why</th><th>Result</th>{% if not lists_only %}<th>Listed</th><th>Added</th><th>Changed</th><th>Retired</th><th>Put back</th>{% endif %}<th>Message</th>{% endset %}
+  {{ table_open(head, "runs-short" if lists_only else "runs") }}
       {% for run in runs %}
+      {{ table_half(loop, head) }}
       <tr>
         <td class="nowrap">{{ when(run.started_at or run.requested_at) }}</td>
         <td>{{ {"schedule": "On schedule", "event": "Something changed there", "check": "Second look at what is missing"}.get(run.cause, "Asked for by " ~ run.requested_by) }}</td>
@@ -195,8 +197,7 @@
         <td class="long">{{ run.error }}</td>
       </tr>
       {% endfor %}
-    </tbody>
-  </table>
+  {{ table_close(runs, head) }}
   {% else %}
   <p class="empty">Not synced yet.</p>
   {% endif %}

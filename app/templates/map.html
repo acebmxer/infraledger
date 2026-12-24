@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_parts.html" import table_close, table_half, table_open %}
 {% block title %}Network map{% endblock %}
 {% block head %}
   {# The library adds a style of its own, which the page's rules forbid, unless this is here. #}
@@ -25,10 +26,10 @@
 </section>
 <section class="card card-flush">
   <h2 class="card-title">Connections ({{ found.lines|length }})</h2>
-  <table class="table">
-    <thead><tr><th>Device</th><th>Port</th><th>Connected to</th><th>Port</th><th>Known by</th>{% if editor %}<th></th>{% endif %}</tr></thead>
-    <tbody>
+  {% set head %}<th>Device</th><th>Port</th><th>Connected to</th><th>Port</th><th>Known by</th>{% if editor %}<th></th>{% endif %}{% endset %}
+  {{ table_open(head, "cables-edit" if editor else "cables") }}
       {% for line in found.lines %}
+      {{ table_half(loop, head) }}
       <tr>
         <td class="long">{{ end(line.a) }}</td><td class="long">{{ line.a_port }}</td><td class="long">{{ end(line.b) }}</td><td class="long">{{ line.b_port }}</td>
         <td class="long"><span class="badge{% if line.how == 'suggested' %} badge-warn{% endif %}">{{ how[line.how] }}</span> <span class="dim">{{ line.note }}</span></td>
@@ -43,8 +44,7 @@
         </td>{% endif %}
       </tr>
       {% endfor %}
-    </tbody>
-  </table>
+  {{ table_close(found.lines, head) }}
   {% if strangers %}<p class="empty">"Not recorded" is a neighbour that a device names and that InfraLedger cannot match to anything it has a record of. It is matched by itself once a source reads it.</p>{% endif %}
 </section>
 {% else %}

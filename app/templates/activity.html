@@ -1,17 +1,16 @@
 {% extends "base.html" %}
-{% from "_parts.html" import pager %}
+{% from "_parts.html" import pager, table_close, table_half, table_open %}
 {% block title %}Activity log{% endblock %}
 {% block content %}
 <p class="lead">Sign-ins, exports, and changes to users, stored logins and sources. Changes to assets are under <a href="/changes">Changes</a>.</p>
 <section class="card card-flush">
-  <table class="table">
-    <thead><tr><th>When</th><th>User</th><th>Address</th><th>What</th><th>About</th></tr></thead>
-    <tbody>
+  {% set head %}<th>When</th><th>User</th><th>Address</th><th>What</th><th>About</th>{% endset %}
+  {{ table_open(head, "activity") }}
       {% for event in found.rows %}
+      {{ table_half(loop, head) }}
       <tr><td class="nowrap">{{ when(event.at) }}</td><td class="long">{{ event.username }}</td><td class="mono">{{ event.ip }}</td><td>{{ event.event }}</td><td class="long">{{ event.detail }}</td></tr>
       {% endfor %}
-    </tbody>
-  </table>
+  {{ table_close(found.rows, head) }}
 </section>
 {{ pager(found, chosen) }}
 {% endblock %}

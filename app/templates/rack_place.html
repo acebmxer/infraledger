@@ -5,17 +5,25 @@
 {% if racks %}
 <section class="card">
   {% if place %}<p class="lead">Now in <a href="/assets/{{ place.rack_id }}">{{ place.rack.name }}</a>, {{ place.units }}.</p>{% endif %}
-  <form method="post" action="/assets/{{ asset.id }}/rack" class="stack form-narrow">
+  <form method="post" action="/assets/{{ asset.id }}/rack">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label for="rack">Rack</label>
-    <select id="rack" name="rack" required>
-      {% for rack in racks %}<option value="{{ rack.id }}"{% if rack.id|string == filled.rack %} selected{% endif %}>{{ rack.name }}</option>{% endfor %}
-    </select>
-    <label for="unit">Lowest unit</label>
-    <input id="unit" name="unit" type="number" min="1" max="{{ most }}" value="{{ filled.unit }}" required>
-    <p class="hint">Unit 1 is at the bottom.</p>
-    <label for="height">Height in units</label>
-    <input id="height" name="height" type="number" min="1" max="{{ most }}" value="{{ filled.height }}" required>
+    <div class="form-grid">
+      <div class="field">
+        <label for="rack">Rack</label>
+        <select id="rack" name="rack" required>
+          {% for rack in racks %}<option value="{{ rack.id }}"{% if rack.id|string == filled.rack %} selected{% endif %}>{{ rack.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="unit">Lowest unit</label>
+        <input id="unit" name="unit" type="number" min="1" max="{{ most }}" value="{{ filled.unit }}" required>
+        <p class="hint">Unit 1 is at the bottom.</p>
+      </div>
+      <div class="field">
+        <label for="height">Height in units</label>
+        <input id="height" name="height" type="number" min="1" max="{{ most }}" value="{{ filled.height }}" required>
+      </div>
+    </div>
     <div class="button-row">
       <button type="submit" class="btn btn-primary">Save</button>
       <a class="btn" href="/assets/{{ asset.id }}">Cancel</a>

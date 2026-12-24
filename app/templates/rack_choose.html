@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_parts.html" import table_close, table_half, table_open %}
 {% block title %}Put a device in {{ asset.name }}{% endblock %}
 {% block above %}<p class="breadcrumb"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></p>{% endblock %}
 {% block content %}
@@ -10,18 +11,17 @@
 <section class="card card-flush">
   <h2 class="card-title">Which device?</h2>
   {% if results %}
-  <table class="table">
-    <thead><tr><th>Name</th><th>Type</th><th>Model</th><th>Is in</th><th></th></tr></thead>
-    <tbody>
+  {% set head %}<th>Name</th><th>Type</th><th>Model</th><th>Is in</th><th></th>{% endset %}
+  {{ table_open(head, "choose") }}
       {% for device, place in results %}
+      {{ table_half(loop, head) }}
       <tr>
         <td class="long">{{ device.name }}</td><td>{{ device.shown.device_type }}</td><td class="long">{{ [device.shown.manufacturer, device.shown.model]|select|join(" ") }}</td>
         <td class="long">{% if place %}{{ place.rack.name }}, {{ place.units }}{% endif %}</td>
         <td class="end"><a class="btn btn-quiet" href="/assets/{{ device.id }}/rack?{{ {"rack": asset.id, "unit": unit}|urlencode }}">Choose</a></td>
       </tr>
       {% endfor %}
-    </tbody>
-  </table>
+  {{ table_close(results, head) }}
   {% if results|length == limit %}<p class="empty">Only the first {{ limit }} are shown. Search to find others.</p>{% endif %}
   {% else %}
   <p class="empty">{% if q %}Nothing matches.{% else %}No physical device is in service. <a href="/assets/new?kind=device">Add one</a>{% endif %}</p>

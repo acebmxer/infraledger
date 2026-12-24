@@ -179,6 +179,7 @@ pre { margin: 0 0 14px; padding: 8px 10px; overflow-x: auto; }
 .wrap > .breadcrumb { margin-bottom: 2px; font-size: 12px; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .page-title { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 20px; font-weight: 650; overflow-wrap: anywhere; }
+.flow > *, .rest > *, .pairs > *, .counts > section { margin: 0 0 14px; }
 .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px 16px; }
@@ -212,6 +213,8 @@ pre { margin: 0 0 14px; padding: 8px 10px; overflow-x: auto; }
 
 .tiles-title { margin: 4px 0 8px; font-size: 14px; color: var(--text-3); }
 .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.tiles-directory { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.counts { margin-bottom: 0; }
 .tile { display: flex; flex-direction: column; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); color: var(--text); }
 .tile:hover { border-color: var(--text-3); text-decoration: none; }
 .tile-label { font-size: 12px; font-weight: 600; color: var(--text-2); }
@@ -243,13 +246,13 @@ details .line { margin-top: 8px; }
 .stack > .btn { align-self: flex-start; margin-top: 16px; }
 .stack > .button-row { margin-top: 16px; }
 .stack label, .field label, .filters label, .line label { font-size: 12px; font-weight: 600; color: var(--text-2); }
-.form-narrow { max-width: 480px; }
-.stack > select.form-narrow, .stack > input.form-narrow { width: 100%; }
-.stack .form-part { margin: 22px 0 0; font-size: 15px; font-weight: 650; }
-.stack fieldset { margin: 12px 0 0; padding: 4px 14px 14px; border: 1px solid var(--line); border-radius: 2px; }
-.stack legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
-.stack .check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 400; color: var(--text); }
+.form-part { margin: 4px 0 0; font-size: 15px; font-weight: 650; }
+.form-lead { margin-bottom: 12px; }
+fieldset { min-width: 0; margin: 0; padding: 4px 14px 14px; border: 1px solid var(--line); border-radius: 2px; }
+legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 400; color: var(--text); }
 .tick { width: 15px; height: 15px; margin: 0; flex: none; }
+.check + .line, .check + .check { margin-top: 10px; }
 .beside { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
 .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 20px; margin-bottom: 18px; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -333,6 +336,8 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .table-pair { table-layout: fixed; }
 .table-pair th:first-child { width: 14em; }
 .table .as-typed { font-size: 13px; letter-spacing: normal; text-transform: none; white-space: normal; overflow-wrap: anywhere; }
+.head-again, .filler { display: none; }
+.table tr:has(+ .filler) td { border-bottom: none; }
 .nowrap { white-space: nowrap; }
 .end { text-align: right; }
 .gone td { color: var(--text-3); }
@@ -369,3 +374,82 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .legend { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; letter-spacing: normal; text-transform: none; }
 .legend-line { width: 26px; border-top: 2px solid var(--text-3); }
 .legend-dashed { margin-left: 12px; border-top: 2px dashed var(--warn); }
+
+/* ---- wide windows: things stand beside each other instead of stretching ---- */
+
+@media (min-width: 1500px) {
+  .tiles-directory { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+}
+
+@media (min-width: 2400px) {
+  .form-grid { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+
+  /* Two sections beside each other, equally high. An odd last one has the whole width. */
+  .pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .pairs > * { margin: 0; }
+  .pairs > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+  /* Two columns of sections. The last one of each reaches down to the same line. */
+  .flow:has(> .rest > *) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .flow:has(> .rest > *) > * { display: flex; flex-direction: column; align-items: stretch; gap: 14px; margin: 0; }
+  .flow:has(> .rest > *) > * > * { margin: 0; }
+  .flow:has(> .rest > *) > * > :last-child { flex: 1; }
+
+  /* A list in two halves (table_open in _parts.html). The rows of both halves are rows
+     of one grid: equally high, with the same columns, and with lines that meet. */
+  .halves { display: grid; grid-template-columns: var(--cols) var(--cols); grid-auto-flow: row dense; }
+  .halves > thead { display: none; }
+  .halves > tbody { display: contents; }
+  .halves > tbody > tr { display: grid; grid-template-columns: subgrid; grid-column: 1 / span var(--n); }
+  .halves > tbody + tbody > tr { grid-column: span var(--n) / -1; }
+  .halves > tbody > .head-again, .halves > tbody > .filler { display: grid; }
+  .halves > tbody > .filler > td { grid-column: 1 / -1; }
+  .halves > tbody > tr > * { min-width: 0; align-content: center; overflow-wrap: anywhere; }
+  .halves > tbody > tr > td { white-space: normal; }
+  .halves > tbody > tr:has(+ .filler) > td { border-bottom: 1px solid var(--line-soft); }
+  .halves > tbody + tbody > tr > :first-child { border-left: 1px solid var(--line); }
+
+  /* All counts in one row of equal tiles: five kinds of assets and eight of the directory. */
+  .counts:has(.tiles-directory) { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); column-gap: 14px; }
+  .counts > section:first-child { grid-column: span 5; }
+  .counts > section:last-child { grid-column: span 8; }
+  .counts .tile { padding: 10px; }
+}
+
+/* The columns of a list in halves. */
+.cols-changes { --n: 4; --cols: 12.5em minmax(0, 3fr) minmax(0, 3fr) minmax(0, 6fr); }
+.cols-history { --n: 3; --cols: 12.5em minmax(0, 3fr) minmax(0, 9fr); }
+.cols-activity { --n: 5; --cols: 12.5em minmax(0, 2fr) minmax(0, 2fr) minmax(0, 3fr) minmax(0, 4fr); }
+.cols-all { --n: 6; --cols: minmax(0, 4fr) minmax(0, 2.5fr) minmax(0, 4fr) minmax(0, 2.5fr) minmax(0, 3fr) 8em; }
+.cols-device { --n: 5; --cols: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 2.5fr) minmax(0, 5fr) 8em; }
+.cols-vm { --n: 4; --cols: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 4fr) 8em; }
+.cols-network { --n: 4; --cols: minmax(0, 4fr) minmax(0, 2fr) minmax(0, 4fr) 8em; }
+.cols-storage { --n: 5; --cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) minmax(0, 3fr) 8em; }
+.cols-rack { --n: 4; --cols: minmax(0, 4fr) minmax(0, 2fr) minmax(0, 4fr) 8em; }
+.cols-sources { --n: 6; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 4fr) 12.5em 11em minmax(0, 3fr); }
+.cols-logins { --n: 5; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr) minmax(0, 4fr) 5.5em; }
+.cols-users { --n: 5; --cols: minmax(0, 2fr) 15em 14em 30em minmax(0, 1fr); }
+.cols-answered { --n: 5; --cols: 9em minmax(0, 2fr) minmax(0, 4fr) 12.5em 16em; }
+.cols-clients { --n: 7; --cols: 9em minmax(0, 2fr) 12.5em minmax(0, 2fr) minmax(0, 3fr) 12.5em 16em; }
+.cols-runs { --n: 9; --cols: 12.5em minmax(0, 3fr) 12.5em 6em 6em 6em 6em 6em minmax(0, 2fr); }
+.cols-runs-short { --n: 4; --cols: 12.5em minmax(0, 3fr) 12.5em minmax(0, 4fr); }
+.cols-cables { --n: 5; --cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr) minmax(0, 5fr); }
+.cols-cables-edit { --n: 6; --cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr) minmax(0, 5fr) 9em; }
+.cols-join { --n: 5; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) 10em; }
+.cols-join-mixed { --n: 6; --cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) 10em; }
+.cols-choose { --n: 5; --cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 4fr) minmax(0, 3fr) 7em; }
+.cols-listed { --n: 4; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 5fr) 8.5em; }
+.cols-listed-gone { --n: 5; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 5fr) 8.5em 8.5em; }
+.cols-setting { --n: 4; --cols: minmax(0, 3fr) minmax(0, 6fr) minmax(0, 3fr) 8.5em; }
+.cols-setting-gone { --n: 5; --cols: minmax(0, 3fr) minmax(0, 6fr) minmax(0, 3fr) 8.5em 8.5em; }
+.cols-parts { --n: 7; --cols: 10em minmax(0, 2fr) minmax(0, 5fr) minmax(0, 3fr) minmax(0, 4fr) 14em 8.5em; }
+.cols-parts-edit { --n: 8; --cols: 10em minmax(0, 2fr) minmax(0, 5fr) minmax(0, 3fr) minmax(0, 4fr) 14em 8.5em 10em; }
+.cols-storage-on-it { --n: 4; --cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) minmax(0, 4fr); }
+.cols-ad_user { --n: 5; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr) 8em; }
+.cols-ad_group { --n: 4; --cols: minmax(0, 3fr) minmax(0, 2.2fr) minmax(0, 6fr) 8em; }
+.cols-ad_computer { --n: 5; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr) 8em; }
+.cols-ad_ou { --n: 4; --cols: minmax(0, 3fr) minmax(0, 2.2fr) minmax(0, 6fr) 8em; }
+.cols-ad_gpo { --n: 4; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr) 8em; }
+.cols-dns_zone { --n: 4; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr) 8em; }
+.cols-ad_site { --n: 4; --cols: minmax(0, 3fr) minmax(0, 2.2fr) minmax(0, 6fr) 8em; }
+.cols-ad_domain { --n: 4; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr) 8em; }

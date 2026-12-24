@@ -9,13 +9,17 @@
 {% endif %}
 {% if kind == "snmp_v2c" %}<p class="alert alert-warn">SNMPv2c sends its community unencrypted. Use SNMPv3 where the device has it.</p>{% endif %}
 {% if unreadable %}<p class="alert alert-error" role="alert">This login was saved with a different key file and cannot be opened. Type its secrets again.</p>{% endif %}
-<form method="post" action="/logins/{{ row.id if row else 'new' }}" class="card stack form-narrow" autocomplete="off">
+<form method="post" action="/logins/{{ row.id if row else 'new' }}" class="card" autocomplete="off">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% if not row %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
-  <label for="f_name">Name</label>
-  <input id="f_name" name="name" type="text" value="{{ name }}" maxlength="100" required autocomplete="off">
-  <p class="hint">To recognise it by, for example Switches read-only.</p>
+  <div class="form-grid">
+  <div class="field">
+    <label for="f_name">Name</label>
+    <input id="f_name" name="name" type="text" value="{{ name }}" maxlength="100" required autocomplete="off">
+    <p class="hint">To recognise it by, for example Switches read-only.</p>
+  </div>
   {% for item in kinds[kind][1] %}
+  <div class="field{% if item.long %} field-wide{% endif %}">
   <label for="f_{{ item.key }}">{{ item.label }}{% if not item.required %} (if it has one){% endif %}</label>
   {% set must = item.required and not (item.secret and row and not unreadable) %}
   {% if item.options %}
@@ -30,7 +34,9 @@
   <input id="f_{{ item.key }}" name="{{ item.key }}" type="text" value="{{ filled.get(item.key, '') }}" autocomplete="off" spellcheck="false"{% if must %} required{% endif %}>
   {% endif %}
   {% if item.secret and row and not unreadable %}<p class="hint">Left empty: stays as it is.</p>{% endif %}
+  </div>
   {% endfor %}
+  </div>
   <div class="button-row">
     <button type="submit" class="btn btn-primary">{{ "Save" if row else "Add" }}</button>
     <a class="btn" href="/logins">Cancel</a>

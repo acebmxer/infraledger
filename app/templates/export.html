@@ -10,31 +10,39 @@
 <p class="lead">Makes an Excel file or a PDF of what is recorded here. Stored logins are never in it.</p>
 {% endif %}
 <section class="card">
-  <form method="post" action="/export" class="stack">
+  <form method="post" action="/export">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {% if of or choice.what == "changes" %}
     <input type="hidden" name="what" value="{{ choice.what }}">
     {% else %}
-    <label for="what">What</label>
-    <select id="what" name="what" class="form-narrow">
-      <option value="all">Everything</option>
-      <optgroup label="One kind">
-        {% for key, kind in kinds.items() %}<option value="kind:{{ key }}"{% if choice.what == "kind:" ~ key %} selected{% endif %}>{{ kind.plural }}</option>{% endfor %}
-      </optgroup>
-      {% if sources %}
-      <optgroup label="What one source reports">
-        {% for source in sources %}<option value="source:{{ source.id }}"{% if choice.what == "source:" ~ source.id %} selected{% endif %}>{{ source.name }}</option>{% endfor %}
-      </optgroup>
-      {% endif %}
-    </select>
-    <label for="status">Show</label>
-    <select id="status" name="status" class="form-narrow">
-      {% for key, words in statuses.items() %}<option value="{{ key }}"{% if key == choice.status %} selected{% endif %}>{{ words }}</option>{% endfor %}
-    </select>
-    <p class="hint">“In service” also leaves out parts that were replaced.</p>
-    <label for="q">Only with these words</label>
-    <input id="q" name="q" type="search" class="form-narrow" value="{{ choice.q }}" maxlength="200" autocomplete="off" spellcheck="false">
-    <p class="hint">Works like the search of a list. Leave it empty for all of them.</p>
+    <div class="form-grid">
+    <div class="field">
+      <label for="what">What</label>
+      <select id="what" name="what">
+        <option value="all">Everything</option>
+        <optgroup label="One kind">
+          {% for key, kind in kinds.items() %}<option value="kind:{{ key }}"{% if choice.what == "kind:" ~ key %} selected{% endif %}>{{ kind.plural }}</option>{% endfor %}
+        </optgroup>
+        {% if sources %}
+        <optgroup label="What one source reports">
+          {% for source in sources %}<option value="source:{{ source.id }}"{% if choice.what == "source:" ~ source.id %} selected{% endif %}>{{ source.name }}</option>{% endfor %}
+        </optgroup>
+        {% endif %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="status">Show</label>
+      <select id="status" name="status">
+        {% for key, words in statuses.items() %}<option value="{{ key }}"{% if key == choice.status %} selected{% endif %}>{{ words }}</option>{% endfor %}
+      </select>
+      <p class="hint">“In service” also leaves out parts that were replaced.</p>
+    </div>
+    <div class="field">
+      <label for="q">Only with these words</label>
+      <input id="q" name="q" type="search" value="{{ choice.q }}" maxlength="200" autocomplete="off" spellcheck="false">
+      <p class="hint">Works like the search of a list. Leave it empty for all of them.</p>
+    </div>
+    </div>
     <label class="check"><input type="checkbox" class="tick" name="details" value="yes"{% if choice.details %} checked{% endif %}> Details of each: its parts, its links, its place in a rack and what the sources report</label>
     {% endif %}
     {% if choice.what == "changes" %}
@@ -52,7 +60,7 @@
     <div class="line">{{ dates() }}</div>
     <p class="hint">Without dates, all of it.{% if not of %} For everything that changed in some time, also what is gone since, use <a href="/export?what=changes">Export changes</a>.{% endif %}</p>
     {% endif %}
-    <div class="button-row">
+    <div class="button-row below">
       <button type="submit" name="format" value="excel" class="btn btn-primary">Make an Excel file</button>
       <button type="submit" name="format" value="pdf" class="btn btn-primary">Make a PDF</button>
       <label class="beside">Paper for the PDF

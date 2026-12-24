@@ -2,6 +2,7 @@
 {% block title %}Possible duplicates{% endblock %}
 {% block content %}
 <p class="lead">These look like the same thing, recorded twice, but it is not certain. What shares a serial number, a hardware ID or its network cards is joined without asking.{% if caller.directory %} A computer account and the machine it is for become one, too: the machine, with what the directory says about it.{% endif %}</p>
+<div class="pairs">
 {% for pair in pairs %}
 {% set sides = (pair.first, pair.second) %}
 <section class="card card-flush">
@@ -25,4 +26,5 @@
 {% else %}
 <section class="card card-flush"><p class="empty">Nothing to decide. If something is recorded twice all the same, open one of the two and choose “This is the same as…”.</p></section>
 {% endfor %}
+</div>
 {% endblock %}

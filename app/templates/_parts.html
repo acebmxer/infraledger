@@ -6,20 +6,50 @@
 {%- if asset.status == "active" %}<span class="badge badge-ok">In service</span>{% else %}<span class="badge">Retired</span>{% endif -%}
 {% endmacro %}
 
-{% macro changes_table(changes, change_words, when, with_asset=true) %}
-<table class="table">
-  <thead><tr><th>When</th><th>Who</th>{% if with_asset %}<th>Asset</th>{% endif %}<th>What</th></tr></thead>
+{#- A list that stands in two halves side by side in a wide window, each under its own
+    headings. Both halves have the same rows and columns, so all lines meet: `cols` names
+    the widths of the columns (style.css, .cols-…), and a half that is a row short gets
+    an empty one. Goes with table_half, first thing in the loop over the rows, and
+    table_close after it. -#}
+{% macro table_open(head, cols) %}
+<table class="table halves cols-{{ cols }}">
+  <thead><tr>{{ head }}</tr></thead>
   <tbody>
+    <tr class="head-again">{{ head }}</tr>
+{% endmacro %}
+
+{% macro table_half(loop, head) %}
+{% if loop.index0 == (loop.length + 1) // 2 %}
+  </tbody>
+  <tbody>
+    <tr class="head-again">{{ head }}</tr>
+{% endif %}
+{% endmacro %}
+
+{% macro table_close(rows, head) %}
+    {% if rows|length == 1 %}
+  </tbody>
+  <tbody>
+    <tr class="head-again">{{ head }}</tr>
+    {% endif %}
+    {% if rows|length % 2 %}<tr class="filler"><td></td></tr>{% endif %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro changes_table(changes, change_words, when, with_asset=true) %}
+{% set head %}<th>When</th><th>Who</th>{% if with_asset %}<th>Asset</th>{% endif %}<th>What</th>{% endset %}
+{{ table_open(head, "changes" if with_asset else "history") }}
     {% for change in changes %}
+    {{ table_half(loop, head) }}
     <tr>
       <td class="nowrap">{{ when(change.at) }}</td>
       <td class="nowrap">{{ change.actor }}{% if change.actor_kind == "source" %} <span class="dim">(sync)</span>{% endif %}</td>
-      {% if with_asset %}<td><a href="/assets/{{ change.asset_id }}">{{ change.asset.name }}</a></td>{% endif %}
+      {% if with_asset %}<td class="long"><a href="/assets/{{ change.asset_id }}">{{ change.asset.name }}</a></td>{% endif %}
       <td class="long">{{ change_words(change) }}</td>
     </tr>
     {% endfor %}
-  </tbody>
-</table>
+{{ table_close(changes, head) }}
 {% endmacro %}
 
 {% macro run_badge(run) %}

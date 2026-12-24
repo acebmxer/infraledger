@@ -12,8 +12,10 @@ what changes in it.
 
 ### Added
 
-- **The full width of the window.** Every page uses it, so a wide screen has no empty
-  space on the right (#8).
+- **The full width of the window.** On a wide screen, a list stands in two halves side by
+  side whose rows and columns line up, the counts of the Overview are one row, and the
+  sections of a device or a source stand in two columns. Forms have their fields beside
+  each other at every size (#8).
 - **UniFi.** One API key reads everything that a UniFi console manages: gateways,
   switches, access points, networks, Wi-Fi networks and connected clients. The devices
   and networks become assets with their ports and cables, and clients can be recorded

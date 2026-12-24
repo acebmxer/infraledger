@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 
 import pytest
 from sqlalchemy import select, text
@@ -152,6 +153,37 @@ def test_long_lists_are_paged(editor, db):
     first, second = editor.get("/assets?kind=vm").text, editor.get("/assets?kind=vm&page=2").text
     assert "vm-049" in first and "vm-050" not in first and "page=2" in first
     assert "vm-050" in second and "vm-049" not in second
+
+
+def test_a_list_has_two_halves_with_every_row_once_and_in_order(editor):
+    def names() -> tuple[list[str], int, int]:
+        page = editor.get("/assets?kind=vm").text
+        table = page[page.index("<table") : page.index("</table>")]
+        assert table.count("<tbody>") == table.count("</tbody>") == table.count("head-again") == 2
+        found = re.findall(r'<a href="/assets/\d+">(vm-\d)</a>', table)
+        left = table[: table.index("</tbody>")].count("/assets/")
+        return found, left, table.count('class="filler"')
+
+    for number in range(1, 6):
+        add(editor, f"vm-{number}", kind="vm")
+        found, left, empty = names()
+        assert found == [f"vm-{n}" for n in range(1, number + 1)]
+        # An empty row makes both halves equally long.
+        assert left == number - left + empty
+
+
+def test_sections_of_a_device_show_once_whether_short_or_long(editor, db):
+    asset_id = add(editor)
+    for number in range(1, 14):
+        editor.submit(
+            f"/assets/{asset_id}/parts/new",
+            kind="disk",
+            name=f"Bay {number}",
+            added_on="2026-01-02",
+        )
+        page = editor.get(f"/assets/{asset_id}").text
+        assert page.count(">Parts ") == 1
+        assert page.count(f'<td class="long">Bay {number}</td>') == 1
 
 
 def test_a_swapped_disk_shows_in_history(editor, db):

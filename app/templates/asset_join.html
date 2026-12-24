@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_parts.html" import table_close, table_half, table_open %}
 {% block title %}{{ asset.name }} is the same as…{% endblock %}
 {% block above %}<p class="breadcrumb"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></p>{% endblock %}
 {% block content %}
@@ -9,10 +10,10 @@
 </form>
 <section class="card card-flush">
   {% if results %}
-  <table class="table">
-    <thead><tr><th>Name</th>{% if mixed %}<th>Kind</th>{% endif %}<th>Model</th><th>Serial number</th><th>IP address</th><th></th></tr></thead>
-    <tbody>
+  {% set head %}<th>Name</th>{% if mixed %}<th>Kind</th>{% endif %}<th>Model</th><th>Serial number</th><th>IP address</th><th></th>{% endset %}
+  {{ table_open(head, "join-mixed" if mixed else "join") }}
       {% for other in results %}
+      {{ table_half(loop, head) }}
       {% set v = other.shown %}
       <tr>
         <td class="long"><a href="/assets/{{ other.id }}">{{ other.name }}</a>{% if other.status == "retired" %} <span class="badge">Retired</span>{% endif %}</td>
@@ -27,8 +28,7 @@
         </td>
       </tr>
       {% endfor %}
-    </tbody>
-  </table>
+  {{ table_close(results, head) }}
   {% if results|length == limit %}<p class="empty">Only the first {{ limit }} are shown. Search to find others.</p>{% endif %}
   {% else %}
   <p class="empty">{{ "Nothing matches." if q else "There is nothing else that it could be." }}</p>
