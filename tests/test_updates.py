@@ -300,6 +300,12 @@ def test_notes_cannot_bring_anything_along(text):
     assert 'href="http:' not in found and 'href="x"' not in found
 
 
+def test_a_comment_that_is_never_closed_is_shown():
+    text = "a <!-- b --> c <!-- d"
+    assert str(notes.html(text, FILES)) == "<p>a  c &lt;!-- d</p>"
+    assert str(notes.html("a <!-- d", FILES)) == "<p>a &lt;!-- d</p>"
+
+
 @pytest.mark.parametrize("text", ["**" * 50_000, "[" * 99_999, "`[a](" * 20_000, "<!--" * 25_000])
 def test_odd_notes_take_no_time(text):
     began = time.monotonic()

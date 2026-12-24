@@ -46,6 +46,13 @@ def _inline(words: str, files: str) -> Markup:
     return done + escape(words[at:])
 
 
+def _without_comments(text: str) -> str:
+    # Nothing after the last "-->" can be a comment. Looking there anyway would read the rest of
+    # the text once for every "<!--" in it.
+    end = text.rfind("-->") + 3 if "-->" in text else 0
+    return _COMMENT.sub("", text[:end]) + text[end:]
+
+
 def html(text: str, files: str) -> Markup:
     """``files`` is the address that the files of the repository are under."""
     done: list[Markup] = []
@@ -69,7 +76,7 @@ def html(text: str, files: str) -> Markup:
         in_list = on
 
     fenced = False
-    for line in _COMMENT.sub("", text).splitlines():
+    for line in _without_comments(text).splitlines():
         if line.strip().startswith("```"):
             close()
             listing(False)
