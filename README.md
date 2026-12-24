@@ -12,6 +12,8 @@ users and roles, records kept by hand, reading Xen Orchestra, Active Directory,
 Linux and FreeBSD machines and SNMP devices by itself, and the history of all of
 it.
 
+![The overview in the dark theme: how many devices, virtual machines, networks and Active Directory objects are recorded, above the latest changes](docs/images/overview-dark.png)
+
 ## What works now
 
 - Read hosts, virtual machines, storage, networks and backup jobs from Xen
@@ -34,6 +36,20 @@ it.
   is deleted, except what is kept about people when an admin sets a time for it.
 - Three roles: viewer, editor and admin.
 - Store the logins the syncs use, encrypted.
+
+## Screenshots
+
+Taken with a made-up company: none of the names, addresses and serial numbers are
+real.
+
+| | |
+| --- | --- |
+| ![A server's page in the light theme, with the source of every value beside it](docs/images/asset-light.png) | ![The parts of a server, with a disk that was replaced greyed out at the bottom](docs/images/parts-history-dark.png) |
+| A server that two sources report, with where each value comes from | Its parts, with the replaced disk and the date it was removed |
+| ![A group policy's page, listing its settings with their values](docs/images/group-policy-light.png) | ![A switch's page with the state, speed and description of its ports](docs/images/switch-dark.png) |
+| A group policy with its settings and history | A switch read over SNMP, with its ports |
+| ![A network discovery's page, listing devices that answered and are not recorded](docs/images/discovery-light.png) | ![The Duplicates page, comparing a virtual machine with a computer account](docs/images/duplicates-dark.png) |
+| Devices that network discovery found, ready to be added | Two records that look like the same thing, for someone to decide |
 
 ## Try it
 
