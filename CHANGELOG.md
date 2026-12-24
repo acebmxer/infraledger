@@ -12,6 +12,8 @@ what changes in it.
 
 ### Added
 
+- **The full width of the window.** Every page uses it, so a wide screen has no empty
+  space on the right (#8).
 - **UniFi.** One API key reads everything that a UniFi console manages: gateways,
   switches, access points, networks, Wi-Fi networks and connected clients. The devices
   and networks become assets with their ports and cables, and clients can be recorded
