@@ -18,7 +18,7 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app import matching, sources, sync
+from app import matching, sources, sync, updates
 from app.collectors.base import CollectorError
 from app.config import ConfigError, Settings, load_settings
 from app.db import current_revision, make_engine, newest_revision
@@ -234,6 +234,7 @@ def main() -> None:
                         sync.abandon_running(db)
                         db.commit()
                     syncs = Syncs(engine, settings)
+                updates.start_if_due(engine)
             if syncs is not None:
                 syncs.look()
                 HEARTBEAT.touch()

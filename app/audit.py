@@ -1,4 +1,5 @@
-"""The activity log: sign-ins, exports, and changes to users, stored logins and sources."""
+"""The activity log: sign-ins, exports, and changes to users, stored logins, sources and
+the check for updates."""
 
 from __future__ import annotations
 

@@ -12,6 +12,11 @@ what changes in it.
 
 ### Added
 
+- **A notice of new versions.** Admins see a badge when a new version of InfraLedger is out, and a
+  page with its release notes, a reminder to make a backup, and the commands to update. Beta
+  versions can be included. For this, GitHub is asked for the list of releases once a day, which
+  can be turned off (#11). A beta now also shows its own version, such as 0.1.0-beta.3, instead
+  of that of the release it leads to. See [the guide](docs/updating.md).
 - **Backup and restore.** A guide with the commands to back up the database and the key for
   stored logins, and to restore both on the same or another server. See
   [the guide](docs/backup.md).

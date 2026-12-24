@@ -81,6 +81,10 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   and the activity log says who did. Stored logins are never in it. Text from other
   systems is written so that Excel does not run it as a formula, and making a PDF
   fetches nothing. A file that was saved is out of InfraLedger's hands.
+- Once a day InfraLedger asks GitHub (`api.github.com`) for its own list of releases, to tell
+  admins of a [new version](docs/updating.md). Nothing about the network or the installation is
+  sent, and an admin can turn it off. It never installs anything, and has no access to Docker on
+  the machine it is installed on. Release notes are shown as text, without any code in them.
 - An admin can save a [sample](docs/devices.md#send-a-sample) of what a device answers, to give
   to others. Logins are never in it, and names, addresses and serial numbers are replaced, but
   not every one may be recognised. Read it before you give it away. InfraLedger sends it nowhere.

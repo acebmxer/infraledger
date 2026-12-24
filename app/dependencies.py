@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
-from app import __version__
+from app import __version__, updates
 from app.config import Settings
 from app.fields import KINDS, PRIVATE_KINDS, Kind
 from app.models import Change, Source, User
@@ -88,6 +88,8 @@ class Caller:
     csrf: str
     # Whether the menu has the part for what is read from a directory.
     directory: bool = False
+    # The newer version that is out, for an admin.
+    update: str = ""
 
     @property
     def name(self) -> str:
@@ -116,7 +118,14 @@ def optional_caller(request: Request, db: Db) -> Caller | None:
     if user is None:
         return None
     directory = db.scalar(select(exists().where(Source.kind == "ad")))
-    return Caller(user, token, csrf_token(token, settings), bool(directory))
+    offer = updates.on_offer(updates.state(db)) if role_allows(user.role, "admin") else None
+    return Caller(
+        user,
+        token,
+        csrf_token(token, settings),
+        bool(directory),
+        offer.version if offer else "",
+    )
 
 
 MaybeCaller = Annotated[Caller | None, Depends(optional_caller)]

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Updates{% endblock %}
+{% block content %}
+{% set guide = "https://github.com/acebmxer/infraledger/blob/dev/docs/" %}
+{% if now.error %}
+<p class="alert alert-warn" role="status">The last check did not work: {{ now.error }} The next one is a day later.</p>
+{% endif %}
+<div class="pairs">
+<section class="card">
+  <h2 class="card-title">Version</h2>
+  <dl class="facts">
+    <dt>This version</dt><dd>{{ version }}{% if not published %} <span class="dim">(built from the source)</span>{% endif %}</dd>
+    <dt>New version</dt><dd>{% if offer %}<strong>{{ offer.version }}</strong>{% if offer.published %} <span class="dim">of {{ offer.published }}</span>{% endif %}{% elif not now.enabled %}Not looked for: the daily check is off{% elif now.found %}None: there is no newer {{ "one" if betas else "full release" }}{% else %}Not known yet{% endif %}</dd>
+    <dt>Last check</dt><dd>{{ when(now.checked_at) if now.checked_at else "None yet" }}</dd>
+  </dl>
+</section>
+{% if offer %}
+<section class="card">
+  <h2 class="card-title">Update to {{ offer.version }}</h2>
+  <p class="lead"><strong>Make a <a href="{{ guide }}backup.md">backup</a> first.</strong> An update can change the database, and an older version cannot use it after that. The backup is the only way back.</p>
+  {% if published and offer.beta != runs_beta %}
+  <p class="lead">{% if offer.beta %}This is a beta. To move to the betas, put <code>INFRALEDGER_TAG=beta</code> in the file <code>.env</code> beside <code>docker-compose.yml</code>.{% else %}This is a full release. To move from the betas to the releases, put <code>INFRALEDGER_TAG=latest</code> in the file <code>.env</code> beside <code>docker-compose.yml</code>, in place of the line that is there.{% endif %}</p>
+  {% endif %}
+  <p class="lead">Then run these two commands on the machine that InfraLedger is installed on, in the folder with its <code>docker-compose.yml</code>:</p>
+  {% if published %}
+  <pre>docker compose pull
+docker compose up -d --wait</pre>
+  <p class="hint">If you chose one version in <code>.env</code> or <code>docker-compose.yml</code>, change it there first. <a href="{{ guide }}updating.md">More about updating</a></p>
+  {% else %}
+  <pre>git pull
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build --wait</pre>
+  <p class="hint">These are for a copy that was built from the source, as this one was. <a href="{{ guide }}updating.md">More about updating</a></p>
+  {% endif %}
+</section>
+{% endif %}
+<form method="post" action="/updates" class="card">
+  <h2 class="card-title">Daily check</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="check"><input type="checkbox" class="tick" name="enabled" value="yes"{% if now.enabled %} checked{% endif %}> Look for a new version once a day</label>
+  <label class="check"><input type="checkbox" class="tick" name="betas" value="yes"{% if betas %} checked{% endif %}> Include beta versions</label>
+  <p class="hint">InfraLedger asks GitHub for its list of releases, and sends nothing about you or your network. When this is off, it does not contact GitHub. Betas are for trying what comes next, and can have more mistakes in them.</p>
+  <button type="submit" class="btn btn-primary below">Save</button>
+</form>
+</div>
+{% if offer %}
+<section class="card notes">
+  <h2 class="card-title">Release notes of {{ offer.version }}</h2>
+  {{ notes or "There are none." }}
+  <p class="below"><a href="{{ offer.url }}">This version on GitHub</a>, <a href="{{ repository }}/releases">all versions</a></p>
+</section>
+{% endif %}
+{% endblock %}

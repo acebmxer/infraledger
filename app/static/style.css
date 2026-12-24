@@ -354,6 +354,13 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .badge-crit { color: var(--crit); border-color: var(--crit-line); background: var(--crit-soft); }
 .pager { display: flex; align-items: center; gap: 12px; }
 
+/* ---- release notes ---- */
+
+.notes h3 { margin: 18px 0 6px; font-size: 14px; }
+.notes .card-title + h3 { margin-top: 0; }
+.notes ul { margin: 0 0 14px; padding-left: 20px; }
+.notes li { margin: 0 0 6px; }
+
 /* ---- racks ---- */
 
 .racks { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }

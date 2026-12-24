@@ -3,6 +3,8 @@
 A backup is two files: a copy of the database, and the key that opens the stored logins. It
 can be made while InfraLedger runs, and restored on the same server or on another one.
 
+Make one before every [update](updating.md).
+
 Run every command here in the folder with your `docker-compose.yml`.
 
 ## Make a backup

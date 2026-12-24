@@ -51,6 +51,8 @@ to Excel and PDF.
 - Find devices that are not recorded yet, by searching address ranges or only from what
   the other sources know, and suggest every way each can be read. See
   [network discovery](docs/discovery.md).
+- Tell admins when a [new version](docs/updating.md) of InfraLedger is out, with its release
+  notes and how to update.
 - Save a [sample](docs/devices.md#send-a-sample) of what a device answers, with names, addresses
   and serial numbers replaced, to report what is missing or wrong.
 - Keep one record for a device that several sources report, and ask when that is
@@ -84,8 +86,8 @@ real.
 | Choosing what goes in an export | Two pages of the PDF it makes |
 | ![The network map, with two switches in the middle, the devices around them and the port at each end of a cable](docs/images/network-map-light.png) | ![The network map as a tree, from a switch at the top down to the devices that are connected to it](docs/images/network-map-tree-dark.png) |
 | The network map, with a dashed line where a connection is only suggested | The same map as a tree, which can also follow the order of the racks |
-| ![A rack with its front and its back beside each other, and the devices and panels in their units](docs/images/racks-dark.png) | |
-| What is on the front and the back of each rack | |
+| ![A rack with its front and its back beside each other, and the devices and panels in their units](docs/images/racks-dark.png) | ![The Updates page, with the new version, the commands to update and the release notes](docs/images/updates-dark.png) |
+| What is on the front and the back of each rack | A new version is out, and how to update to it |
 | ![The page of a NAS that is read over SSH and SNMP, with the way each detail comes from](docs/images/device-ways-light.png) | ![The form of a device, with a place for a stored login for each way, such as SSH, Redfish and SNMP](docs/images/device-form-dark.png) |
 | A NAS read in two ways, with where each detail comes from and what would give the rest | Choosing the ways in which a device is read |
 | ![The page of a UniFi console, with its sites, connected clients and Wi-Fi networks](docs/images/unifi-light.png) | ![A TrueNAS that is read over its own API, with its storage pools and disks](docs/images/truenas-dark.png) |
@@ -154,6 +156,10 @@ update can change the database, and an older version cannot use it after that.
 docker compose pull
 docker compose up -d --wait
 ```
+
+Admins see a badge at the top of the page when a new version is out, and **Updates** in the menu
+shows its release notes. For that, InfraLedger asks GitHub for the list of releases once a day,
+which can be turned off there. See [the guide](docs/updating.md).
 
 To stay on one beta instead, put its version in `.env`, such as
 `INFRALEDGER_TAG=0.1.0-beta.1`.

@@ -45,6 +45,7 @@ from app.routes import (
     racks,
     setup,
     sources,
+    updates,
     users,
 )
 
@@ -139,6 +140,7 @@ def create_app(settings: Settings) -> FastAPI:
         logins,
         users,
         activity,
+        updates,
         account,
     ):
         app.include_router(module.router)

@@ -586,3 +586,23 @@ class Change(Base):
     sync_run_id: Mapped[int | None] = mapped_column(ForeignKey("sync_runs.id"), index=True)
 
     asset: Mapped[Asset] = relationship()
+
+
+# ---- InfraLedger itself ----
+
+
+class UpdateCheck(Base):
+    """What GitHub told about newer versions (app/updates.py). One row, or none at first."""
+
+    __tablename__ = "update_check"
+    __table_args__ = (CheckConstraint("id = 1", name="one"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    enabled: Mapped[bool] = mapped_column(server_default=text("true"))
+    # Nothing until somebody chooses.
+    betas: Mapped[bool | None]
+    # When GitHub was last asked, whether or not that worked.
+    checked_at: Mapped[dt.datetime | None]
+    error: Mapped[str] = mapped_column(server_default="")
+    # "release" and "beta": the newest of each.
+    found: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))

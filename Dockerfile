@@ -57,6 +57,11 @@ RUN useradd --system --uid 10001 infraledger \
     && chmod 700 /keys
 USER infraledger
 
+# The name of a published version (0.2.0, or 0.2.0-beta.1), given by release.yml and beta.yml.
+# Only so can a beta tell that it is older than its release. Empty in every other build.
+ARG INFRALEDGER_VERSION=""
+ENV INFRALEDGER_VERSION=$INFRALEDGER_VERSION
+
 EXPOSE 8443
 
 CMD ["python", "-m", "app.serve"]
