@@ -8,8 +8,8 @@ from typing import Any
 
 from app import sources
 from app.exports.collect import Contents, ExportError, Group
-from app.fields import COMPONENT_KINDS, KINDS, LISTED_HEADS, LISTED_PARTS, Field
-from app.models import Asset, Component
+from app.fields import COMPONENT_KINDS, KINDS, LISTED_HEADS, LISTED_PARTS, SIDES, Field
+from app.models import Asset, Component, RackPanel
 
 MOST_ROWS = 250_000
 
@@ -200,13 +200,32 @@ def _detail_sheets(found: Contents) -> list[dict[str, Any]]:
         columns = ("Name", "Kind", "Link", "Other", "Kind of other", "Other is", "ID", "Other ID")
         result.append(_sheet("Links", columns, links))
 
-    if found.places:
+    if found.racked:
         rows = [
-            [one.rack.name, one.unit, one.height, *_whose(one.asset), one.rack_id, one.asset_id]
-            for one in found.places
+            [
+                one.rack.name,
+                one.unit,
+                one.height,
+                SIDES[one.side],
+                *((one.label, "Panel") if isinstance(one, RackPanel) else _whose(one.asset)),
+                one.ports if isinstance(one, RackPanel) else None,
+                one.rack_id,
+                None if isinstance(one, RackPanel) else one.asset_id,
+            ]
+            for one in found.racked
         ]
-        columns = ("Rack", "Lowest unit", "Units", "Name", "Kind", "Rack ID", "ID")
-        result.append(_sheet("Racks from the front", columns, rows))
+        columns = (
+            "Rack",
+            "Lowest unit",
+            "Units",
+            "Side",
+            "Name",
+            "Kind",
+            "Ports",
+            "Rack ID",
+            "ID",
+        )
+        result.append(_sheet("In the racks", columns, rows))
 
     facts: list[Row] = []
     # Per title: every column that one of the sources has in it, and the rows by column.

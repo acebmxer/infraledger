@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, defer, joinedload
 from app.collectors.base import Part
 from app.fields import (
     COMPONENT_KINDS,
+    FACES,
     HAND_LINKS,
     KINDS,
     LINK_KINDS,
@@ -27,11 +28,14 @@ from app.fields import (
     MACHINE_KINDS,
     MAX_LONG,
     MAX_TEXT,
+    MOST_PORTS,
     MOST_UNITS,
+    PANELS,
     PRIVATE_KINDS,
     PRIVATE_SUBJECTS,
     RACK,
     RACKED,
+    SIDES,
     TOLD_ONCE,
     USUAL_UNITS,
     WITH_PARTS,
@@ -48,6 +52,7 @@ from app.models import (
     Component,
     Join,
     LifecyclePeriod,
+    RackPanel,
     RackPlace,
     Relationship,
     Source,
@@ -547,65 +552,103 @@ def place_of(db: Session, asset: Asset) -> RackPlace | None:
     return db.get(RackPlace, asset.id, populate_existing=True)
 
 
+def from_the_top(item: RackPlace | RackPanel) -> tuple[int, bool]:
+    return -item.unit, item.side == "back"
+
+
 def places_in(db: Session, rack_ids: Iterable[int]) -> dict[int, list[RackPlace]]:
-    """What is in each of these racks, from the top down."""
+    """The devices in each of these racks, from the top down."""
     found: dict[int, list[RackPlace]] = {rack_id: [] for rack_id in rack_ids}
     query = (
         select(RackPlace)
         .where(RackPlace.rack_id.in_(found))
         .options(joinedload(RackPlace.asset))
-        .order_by(RackPlace.unit.desc())
+        .order_by(RackPlace.asset_id)
     )
     for place in db.scalars(query.execution_options(populate_existing=True)):
         found[place.rack_id].append(place)
+    for places in found.values():
+        places.sort(key=from_the_top)
+    return found
+
+
+def contents_of(db: Session, rack_ids: Iterable[int]) -> dict[int, list[RackPlace | RackPanel]]:
+    """The devices and panels in each of these racks, from the top down."""
+    found: dict[int, list[RackPlace | RackPanel]] = {**places_in(db, rack_ids)}
+    query = select(RackPanel).where(RackPanel.rack_id.in_(found)).order_by(RackPanel.id)
+    for panel in db.scalars(query.execution_options(populate_existing=True)):
+        found[panel.rack_id].append(panel)
+    for items in found.values():
+        items.sort(key=from_the_top)
     return found
 
 
 @dataclass(frozen=True)
 class Unit:
-    """One unit of a rack as it is drawn. A device is drawn from its highest unit down."""
+    """One unit of a rack as it is drawn from one side. What is in it is drawn from its
+    highest unit down."""
 
     number: int
-    place: RackPlace | None
-    # Whether the device that is in it starts here.
+    place: RackPlace | None = None
+    panel: RackPanel | None = None
+    # Whether what is in it starts here.
     starts: bool = False
 
+    @property
+    def item(self) -> RackPlace | RackPanel | None:
+        return self.place or self.panel
 
-def draw(rack: Asset, places: Iterable[RackPlace]) -> list[Unit]:
-    """The front of a rack, from the top down."""
-    taken = {unit: place for place in places for unit in range(place.unit, place.top + 1)}
-    return [
-        Unit(unit, taken.get(unit), unit in taken and taken[unit].top == unit)
-        for unit in range(rack_height(rack), 0, -1)
-    ]
+
+def draw(rack: Asset, items: Iterable[RackPlace | RackPanel], side: str) -> list[Unit]:
+    """One side of a rack, from the top down."""
+    seen: dict[int, RackPlace | RackPanel] = {}
+    for item in items:
+        if item.on(side):
+            seen |= dict.fromkeys(range(item.unit, item.top + 1), item)
+    drawn = []
+    for unit in range(rack_height(rack), 0, -1):
+        item = seen.get(unit)
+        if item is None:
+            drawn.append(Unit(unit))
+        else:
+            what = "panel" if isinstance(item, RackPanel) else "place"
+            drawn.append(Unit(unit, starts=item.top == unit, **{what: item}))
+    return drawn
 
 
 def _still_fits(db: Session, rack: Asset) -> None:
     height = rack_height(rack)
-    for place in places_in(db, [rack.id])[rack.id]:
-        if place.top > height:
+    for item in contents_of(db, [rack.id])[rack.id]:
+        if item.top > height:
             raise AssetError(
-                f"{place.asset.name} is in {place.units}, so the rack cannot be {height} high."
+                f"{item.called} is in {item.units}, so the rack cannot be {height} high."
             )
 
 
-def _why_not(db: Session, rack: Asset, unit: int, height: int, but: int) -> str:
-    """Why nothing can be in these units, or nothing. ``but`` is the asset to put there."""
+def _why_not(
+    db: Session,
+    rack: Asset,
+    unit: int,
+    height: int,
+    side: str,
+    but: RackPlace | RackPanel | None = None,
+) -> str:
+    """Why nothing can be in these units, or nothing. ``but`` is what is to be moved there."""
     top, most = unit + height - 1, rack_height(rack)
     if top > most:
         return f"{rack.name} has {most} units, and this would need unit {top}."
-    for place in places_in(db, [rack.id])[rack.id]:
-        if place.asset_id != but and place.unit <= top and unit <= place.top:
-            return f"{place.asset.name} is in {place.units} of {rack.name} already."
+    for item in contents_of(db, [rack.id])[rack.id]:
+        if item is not but and item.on(side) and item.unit <= top and unit <= item.top:
+            return f"{item.called} is in {item.units} of {rack.name} already."
     return ""
 
 
 def _put_in(
-    db: Session, asset: Asset, rack: Asset, unit: int, height: int, actor: Actor
+    db: Session, asset: Asset, rack: Asset, unit: int, height: int, side: str, actor: Actor
 ) -> RackPlace:
     """Write down a place that is known to be free."""
     before = place_of(db, asset)
-    place = RackPlace(asset_id=asset.id, rack_id=rack.id, unit=unit, height=height)
+    place = RackPlace(asset_id=asset.id, rack_id=rack.id, unit=unit, height=height, side=side)
     if before is not None:
         old = f"{before.rack.name}, {before.units}"
         _record(db, before.rack, actor, "changed", before.units.capitalize(), asset.name)
@@ -631,24 +674,32 @@ def _take_out(db: Session, asset: Asset, actor: Actor) -> RackPlace | None:
     return place
 
 
+def _units_from(given: Mapping[str, str]) -> tuple[int, int]:
+    """The lowest unit and the height that a form says."""
+    try:
+        unit = parse_units(given.get("unit", ""), "Lowest unit")
+        return unit, parse_units(given.get("height", ""), "Height in units")
+    except FieldError as exc:
+        raise AssetError(str(exc)) from exc
+
+
 def place(db: Session, asset: Asset, rack: Asset, given: Mapping[str, str], actor: Actor) -> None:
     """Put a device in a rack, or move it. The caller has locked both."""
     if asset.kind != RACKED or rack.kind != RACK:
         raise AssetError("Only a physical device has a place in a rack.")
     if "retired" in (asset.status, rack.status):
         raise AssetError("One of these is retired. Put it back in service first.")
-    try:
-        unit = parse_units(given.get("unit", ""), "Lowest unit")
-        height = parse_units(given.get("height", ""), "Height in units")
-    except FieldError as exc:
-        raise AssetError(str(exc)) from exc
+    unit, height = _units_from(given)
+    side = given.get("side", "front")
+    if side not in SIDES:
+        raise AssetError("Choose the side of the rack from the list.")
     now = place_of(db, asset)
-    if now and (now.rack_id, now.unit, now.height) == (rack.id, unit, height):
+    if now and (now.rack_id, now.unit, now.height, now.side) == (rack.id, unit, height, side):
         return
-    why = _why_not(db, rack, unit, height, asset.id)
+    why = _why_not(db, rack, unit, height, side, now)
     if why:
         raise AssetError(why)
-    _put_in(db, asset, rack, unit, height, actor)
+    _put_in(db, asset, rack, unit, height, side, actor)
 
 
 def take_out(db: Session, asset: Asset, actor: Actor) -> None:
@@ -656,24 +707,89 @@ def take_out(db: Session, asset: Asset, actor: Actor) -> None:
         raise AssetError("This is not in a rack.")
 
 
+def set_panel(
+    db: Session, rack: Asset, panel: RackPanel | None, given: Mapping[str, str], actor: Actor
+) -> None:
+    """Put a panel in a rack, or change one that is there. The caller has locked the rack."""
+    if rack.kind != RACK:
+        raise AssetError("Only a rack has panels.")
+    if rack.status == "retired":
+        raise AssetError("This rack is retired. Put it back in service first.")
+    kind, side = given.get("kind", ""), given.get("side", "")
+    if kind not in PANELS:
+        raise AssetError("Choose the kind of panel from the list.")
+    if side not in FACES:
+        raise AssetError("Choose the front or the back.")
+    unit, height = _units_from(given)
+    try:
+        # What was typed before another kind was chosen does not count.
+        ports = (
+            parse_units(given.get("ports", ""), "Ports", MOST_PORTS) if kind == "patch" else None
+        )
+    except FieldError as exc:
+        raise AssetError(str(exc)) from exc
+    why = _why_not(db, rack, unit, height, side, panel)
+    if why:
+        raise AssetError(why)
+    was = (panel.units.capitalize(), panel.words) if panel else None
+    if panel is None:
+        panel = RackPanel(rack_id=rack.id)
+        db.add(panel)
+    panel.kind, panel.ports = kind, ports
+    panel.unit, panel.height, panel.side = unit, height, side
+    db.flush()
+    now = (panel.units.capitalize(), panel.words)
+    if was == now:
+        return
+    if was and was[0] == now[0]:
+        _record(db, rack, actor, "changed", now[0], was[1], now[1])
+        return
+    if was:
+        _record(db, rack, actor, "changed", was[0], was[1])
+    _record(db, rack, actor, "changed", now[0], "", now[1])
+
+
+def remove_panel(db: Session, rack: Asset, panel: RackPanel, actor: Actor) -> None:
+    _record(db, rack, actor, "changed", panel.units.capitalize(), panel.words)
+    db.delete(panel)
+    db.flush()
+
+
+def _move_panel(db: Session, panel: RackPanel, old: Asset, new: Asset, actor: Actor) -> None:
+    _record(db, old, actor, "changed", panel.units.capitalize(), panel.words)
+    panel.rack_id = new.id
+    db.flush()
+    _record(db, new, actor, "changed", panel.units.capitalize(), "", panel.words)
+
+
+def _panels_in(db: Session, rack: Asset) -> list[RackPanel]:
+    return [item for item in contents_of(db, [rack.id])[rack.id] if isinstance(item, RackPanel)]
+
+
 def _join_places(db: Session, kept: Asset, absorbed: Asset, actor: Actor) -> dict:
     """Two that are one thing have one place, and the contents of two racks are in one.
     Returns what ``_separate_places`` needs."""
-    moved: dict = {"place": None, "racked": []}
+    moved: dict = {"place": None, "racked": [], "panels": []}
     was = _take_out(db, absorbed, actor)
     if was is not None:
         # The place is its own again when they are taken apart.
-        moved["place"] = [was.rack_id, was.unit, was.height]
+        moved["place"] = [was.rack_id, was.unit, was.height, was.side]
         if place_of(db, kept) is None:
-            _put_in(db, kept, was.rack, was.unit, was.height, actor)
+            _put_in(db, kept, was.rack, was.unit, was.height, was.side, actor)
     if kept.kind == RACK:
         for item in places_in(db, [absorbed.id])[absorbed.id]:
-            asset, unit, height = item.asset, item.unit, item.height
-            if _why_not(db, kept, unit, height, asset.id):
+            asset, unit, height, side = item.asset, item.unit, item.height, item.side
+            if _why_not(db, kept, unit, height, side):
                 _take_out(db, asset, actor)
             else:
-                _put_in(db, asset, kept, unit, height, actor)
+                _put_in(db, asset, kept, unit, height, side, actor)
                 moved["racked"].append(asset.id)
+        for panel in _panels_in(db, absorbed):
+            # One without room stays behind, and is there again when they are taken apart:
+            # it is nowhere else, unlike a device.
+            if not _why_not(db, kept, panel.unit, panel.height, panel.side):
+                _move_panel(db, panel, absorbed, kept, actor)
+                moved["panels"].append(panel.id)
     return moved
 
 
@@ -681,18 +797,23 @@ def _separate_places(
     db: Session, root: Asset, absorbed: Asset, moved: Mapping, actor: Actor
 ) -> None:
     if moved.get("place"):
-        rack_id, unit, height = moved["place"]
+        # Written down by an older version, it has no side.
+        rack_id, unit, height, side = [*moved["place"], "front"][:4]
         now = place_of(db, root)
-        if now and [now.rack_id, now.unit, now.height] == moved["place"]:
+        if now and (now.rack_id, now.unit, now.height, now.side) == (rack_id, unit, height, side):
             _take_out(db, root, actor)
         rack = final(db, db.get_one(Asset, rack_id))
-        if rack.status == "active" and not _why_not(db, rack, unit, height, absorbed.id):
-            _put_in(db, absorbed, rack, unit, height, actor)
+        if rack.status == "active" and not _why_not(db, rack, unit, height, side):
+            _put_in(db, absorbed, rack, unit, height, side, actor)
     for item in places_in(db, [root.id])[root.id]:
-        asset, unit, height = item.asset, item.unit, item.height
+        asset, unit, height, side = item.asset, item.unit, item.height, item.side
         if asset.id in moved.get("racked", ()):
-            if not _why_not(db, absorbed, unit, height, asset.id):
-                _put_in(db, asset, absorbed, unit, height, actor)
+            if not _why_not(db, absorbed, unit, height, side):
+                _put_in(db, asset, absorbed, unit, height, side, actor)
+    for panel in _panels_in(db, root):
+        if panel.id in moved.get("panels", ()):
+            if not _why_not(db, absorbed, panel.unit, panel.height, panel.side):
+                _move_panel(db, panel, root, absorbed, actor)
 
 
 # ---- links ----

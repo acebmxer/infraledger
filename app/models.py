@@ -29,6 +29,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from app.fields import PANELS
+
 
 class Base(DeclarativeBase):
     # Named constraints, so a later migration can refer to them.
@@ -379,14 +381,32 @@ class Relationship(Base):
     to_asset: Mapped[Asset] = relationship(foreign_keys=[to_id])
 
 
-class RackPlace(Base):
-    """Where a device is in a rack. Only a person says so; app/assets.py keeps two devices
-    from having the same unit."""
+class _Racked:
+    """What takes units of a rack. app/assets.py keeps two from having the same ones."""
+
+    @property
+    def top(self) -> int:
+        return self.unit + self.height - 1
+
+    @property
+    def units(self) -> str:
+        words = f"units {self.unit}–{self.top}" if self.height > 1 else f"unit {self.unit}"
+        # Without a side, it is the front.
+        return words + {"front": "", "back": " (back)", "both": " (front and back)"}[self.side]
+
+    def on(self, side: str) -> bool:
+        """Whether it is seen on that side, or needs room there."""
+        return "both" in (side, self.side) or side == self.side
+
+
+class RackPlace(_Racked, Base):
+    """Where a device is in a rack. Only a person says so."""
 
     __tablename__ = "rack_places"
     __table_args__ = (
         CheckConstraint("asset_id <> rack_id", name="not_itself"),
         CheckConstraint("unit >= 1 AND height >= 1", name="units"),
+        CheckConstraint("side IN ('both', 'front', 'back')", name="side"),
     )
 
     asset_id: Mapped[int] = mapped_column(
@@ -396,17 +416,56 @@ class RackPlace(Base):
     # The lowest unit it takes, counted from 1 at the bottom, and how many it takes.
     unit: Mapped[int]
     height: Mapped[int]
+    # both: only when someone chose that. It is drawn on the front and on the back.
+    side: Mapped[str] = mapped_column(server_default="front")
 
     asset: Mapped[Asset] = relationship(foreign_keys=[asset_id])
     rack: Mapped[Asset] = relationship(foreign_keys=[rack_id])
 
     @property
-    def top(self) -> int:
-        return self.unit + self.height - 1
+    def called(self) -> str:
+        return self.asset.name
+
+
+class RackPanel(_Racked, Base):
+    """A panel in a rack. It is no asset: it has no page, and is only part of its rack."""
+
+    __tablename__ = "rack_panels"
+    __table_args__ = (
+        CheckConstraint("kind IN ('patch', 'blank', 'passthrough')", name="kind"),
+        CheckConstraint("(kind = 'patch') = (ports IS NOT NULL)", name="ports"),
+        CheckConstraint("side IN ('front', 'back')", name="side"),
+        CheckConstraint("unit >= 1 AND height >= 1", name="units"),
+    )
+
+    id: Mapped[int] = _id()
+    rack_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    kind: Mapped[str]
+    ports: Mapped[int | None]
+    # As of a RackPlace.
+    unit: Mapped[int]
+    height: Mapped[int]
+    side: Mapped[str]
+
+    rack: Mapped[Asset] = relationship()
 
     @property
-    def units(self) -> str:
-        return f"units {self.unit}–{self.top}" if self.height > 1 else f"unit {self.unit}"
+    def label(self) -> str:
+        return PANELS[self.kind]
+
+    @property
+    def about(self) -> str:
+        if self.ports is None:
+            return ""
+        return "1 port" if self.ports == 1 else f"{self.ports} ports"
+
+    @property
+    def words(self) -> str:
+        return ", ".join(filter(None, (self.label, self.about)))
+
+    @property
+    def called(self) -> str:
+        return f"A {self.label.lower()}"
 
 
 class SourceRecord(Base):

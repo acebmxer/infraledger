@@ -10,7 +10,7 @@ from app import sources
 from app.dependencies import change_words, templates
 from app.exports.collect import Contents, ExportError, Group
 from app.fields import COMPONENT_KINDS, KINDS, LISTED_HEADS, LISTED_PARTS
-from app.models import Asset
+from app.models import Asset, RackPanel
 
 MOST_LINES = 10_000
 PAPERS = ("A4", "Letter")
@@ -200,12 +200,16 @@ def _asset(found: Contents, asset: Asset) -> dict[str, Any] | None:
 
     tables = _parts(found, asset)
     contents = [
-        [one.units.capitalize(), one.asset.name, one.asset.shown.get("model", "")]
-        for one in found.places
+        [one.units.capitalize(), one.label, one.about]
+        if isinstance(one, RackPanel)
+        else [one.units.capitalize(), one.asset.name, one.asset.shown.get("model", "")]
+        for one in found.racked
         if one.rack_id == asset.id
     ]
     if contents:
-        tables.insert(0, _table("From the top down", ("Units", "Device", "Model"), contents))
+        tables.insert(
+            0, _table("From the top down", ("Units", "Device or panel", "Model or ports"), contents)
+        )
     reports = []
     for record in found.records.get(asset.id, ()):
         left_out = []

@@ -297,7 +297,7 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .btn-primary:hover { filter: brightness(1.08); border-color: var(--accent); }
 .btn-quiet { height: 26px; padding: 0 10px; font-size: 12px; font-weight: 500; background: transparent; color: var(--text-2); }
-.btn-quiet[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.btn-quiet[aria-pressed="true"], .btn[aria-current="true"] { border-color: var(--accent); color: var(--accent); }
 .btn-danger { color: var(--crit); }
 .btn:disabled { opacity: 0.6; cursor: default; }
 .button-row { display: flex; gap: 8px; }
@@ -353,7 +353,12 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 /* ---- racks ---- */
 
 .racks { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
-.racks .card { width: 360px; }
+.racks .card { width: 360px; max-width: 100%; }
+.racks .card:has(.rack-sides > :nth-child(2)) { width: 710px; }
+.rack-sides { display: flex; flex-wrap: wrap; gap: 14px 24px; }
+.rack-sides > div { flex: 1 1 300px; max-width: 420px; }
+.rack-sides h3 { margin: 0 0 8px; font-size: 13px; }
+.rack-sides h3 .dim { margin-left: 6px; font-size: 12px; font-weight: 400; }
 .rack-about { margin: 0 0 10px; }
 .card-title .as-typed { font-size: 13px; letter-spacing: normal; text-transform: none; overflow-wrap: anywhere; }
 .rack { width: 100%; max-width: 420px; table-layout: fixed; border-collapse: collapse; border: 3px solid var(--text-3); background: var(--bg-sunk); }
@@ -361,13 +366,22 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .rack tr { height: 18px; line-height: 17px; }
 .rack tbody th { padding: 0 6px; border-right: 1px solid var(--line); text-align: right; font-size: 11px; font-weight: 400; color: var(--text-3); }
 .rack td { padding: 0; border: 1px solid var(--line); overflow: hidden; }
-.rack a { display: block; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rack a, .rack-words { display: block; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rack-device { background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); }
 .rack-device:hover { background: var(--row-hover); }
 .rack-device a { color: var(--text); }
 .rack-name { font-weight: 600; }
-.rack-free a { font-size: 12px; opacity: 0; }
-.rack-free a:hover, .rack-free a:focus-visible { opacity: 1; }
+.rack-panel { font-size: 12px; background: var(--bg); }
+.rack-panel a { color: var(--text-2); }
+.rack-panel:has(a):hover { background: var(--row-hover); }
+.rack-patch { box-shadow: inset 3px 0 0 var(--ok); }
+.rack-blank { box-shadow: inset 3px 0 0 var(--line); }
+.rack-passthrough { box-shadow: inset 3px 0 0 var(--warn); }
+.rack-free div { display: flex; justify-content: space-between; opacity: 0; }
+.rack-free div:hover, .rack-free div:focus-within { opacity: 1; }
+.rack-free a { font-size: 12px; }
+/* Only a patch panel has ports. */
+form:has(#kind option:not([value="patch"]):checked) .only-patch { display: none; }
 .aside { margin-left: 8px; font-size: 12px; }
 
 /* ---- network map ---- */

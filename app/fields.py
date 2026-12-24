@@ -332,6 +332,16 @@ RACKED = "device"
 # How high a rack is as long as nobody said, and the highest one there can be.
 USUAL_UNITS = 42
 MOST_UNITS = 100
+# What fills units of a rack without being a device. Only a patch panel has ports.
+PANELS = {
+    "patch": "Patch panel",
+    "blank": "Blank panel",
+    "passthrough": "Passthrough panel",
+}
+MOST_PORTS = 1000
+# The sides of a rack. A device can be on both, a panel is on one.
+FACES = {"front": "Front", "back": "Back"}
+SIDES = FACES | {"both": "Front and back"}
 
 # The kinds of asset that a person can add parts to.
 WITH_PARTS = ("device", "vm")
@@ -369,11 +379,11 @@ def parse_date(raw: str, label: str) -> dt.date:
         raise FieldError(f"{label} is not a date.") from exc
 
 
-def parse_units(raw: str, label: str) -> int:
+def parse_units(raw: str, label: str, most: int = MOST_UNITS) -> int:
     value = raw.strip()
     known = value.isascii() and value.isdigit() and len(value) < 10
-    if not known or not 1 <= int(value) <= MOST_UNITS:
-        raise FieldError(f"{label} must be a whole number from 1 to {MOST_UNITS}.")
+    if not known or not 1 <= int(value) <= most:
+        raise FieldError(f"{label} must be a whole number from 1 to {most}.")
     return int(value)
 
 

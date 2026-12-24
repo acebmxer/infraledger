@@ -9,7 +9,7 @@ sign in can use it. The file has nothing that the person cannot see on the pages
 - **Show:** what is in service, what is retired, or both. "In service" also leaves out
   parts that were replaced.
 - **Only with these words:** works like the search of a list.
-- **Details of each:** the parts, the links, the place in a rack and what the sources report. Without it there
+- **Details of each:** the parts, the links, the place in a rack, the panels of a rack and what the sources report. Without it there
   are only the lists.
 - **The history:** the changes of what is in the file, all of them or between two dates.
 
@@ -22,9 +22,8 @@ Dates and times are in the time zone of the pages.
 
 ## Excel or PDF
 
-**Excel** has one sheet per kind with every field, and one each for parts, links, places in
-racks, settings
-of group policies, DNS records, the details and lists that sources report, backup jobs,
+**Excel** has one sheet per kind with every field, and one each for parts, links, what is in
+the racks, settings of group policies, DNS records, the details and lists that sources report, backup jobs,
 devices that network discovery found, and changes. A computer account that is one with its
 machine is on both of their sheets. The column **ID** is the same for an asset on every
 sheet. Columns that nothing has a value for are left out.

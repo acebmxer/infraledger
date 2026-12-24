@@ -30,6 +30,7 @@ from app.dependencies import (
 )
 from app.fields import (
     COMPONENT_KINDS,
+    FACES,
     HAND_LINKS,
     KINDS,
     LINK_KINDS,
@@ -37,11 +38,14 @@ from app.fields import (
     LISTED_PARTS,
     MACHINE_ACCOUNT,
     MACHINE_KINDS,
+    MOST_PORTS,
     MOST_UNITS,
+    PANELS,
     PRIVATE_KINDS,
     PRIVATE_SUBJECTS,
     RACK,
     RACKED,
+    SIDES,
     WITH_PARTS,
 )
 from app.models import (
@@ -50,6 +54,7 @@ from app.models import (
     Component,
     Identifier,
     Join,
+    RackPanel,
     RackPlace,
     Relationship,
     Source,
@@ -225,7 +230,8 @@ def _show(
 def _rack_context(db: Session, asset: Asset) -> dict:
     """What the page shows of racks: the contents of one, or where a device is."""
     if asset.kind == RACK:
-        return {"rack": ledger.draw(asset, ledger.places_in(db, [asset.id])[asset.id])}
+        inside = ledger.contents_of(db, [asset.id])[asset.id]
+        return {"rack": {side: ledger.draw(asset, inside, side) for side in FACES}, "faces": FACES}
     if asset.kind == RACKED:
         return {"racked": True, "place": ledger.place_of(db, asset)}
     return {}
@@ -702,7 +708,13 @@ def remove_link(
 
 @router.get("/{rack_id}/place")
 def choose_racked(
-    request: Request, db: Db, caller: Editor, rack_id: RowId, unit: Short = "", q: Short = ""
+    request: Request,
+    db: Db,
+    caller: Editor,
+    rack_id: RowId,
+    unit: Short = "",
+    side: Short = "",
+    q: Short = "",
 ) -> Response:
     """Which device to put in this rack."""
     rack = _load(db, rack_id)
@@ -725,6 +737,7 @@ def choose_racked(
         caller,
         asset=rack,
         unit=unit,
+        side=side,
         q=q,
         results=db.execute(query).all(),
         limit=_LINK_RESULTS,
@@ -745,13 +758,20 @@ def _place_page(
         racks=racks,
         filled=filled,
         most=MOST_UNITS,
+        sides=SIDES,
         **more,
     )
 
 
 @router.get("/{asset_id}/rack")
 def place_form(
-    request: Request, db: Db, caller: Editor, asset_id: RowId, rack: Short = "", unit: Short = ""
+    request: Request,
+    db: Db,
+    caller: Editor,
+    asset_id: RowId,
+    rack: Short = "",
+    unit: Short = "",
+    side: Short = "",
 ) -> Response:
     asset = _load(db, asset_id)
     if asset.kind != RACKED:
@@ -761,6 +781,7 @@ def place_form(
         "rack": rack or (str(now.rack_id) if now else ""),
         "unit": unit or (str(now.unit) if now else ""),
         "height": str(now.height) if now else "1",
+        "side": side or (now.side if now else "front"),
     }
     return _place_page(request, db, caller, asset, filled)
 
@@ -784,6 +805,106 @@ def take_out(
     asset = _load_locked(db, asset_id)
     return _apply(
         request, db, caller, asset, lambda: ledger.take_out(db, asset, Actor(caller.name))
+    )
+
+
+def _load_panel(db: Session, rack: Asset, panel_id: int) -> RackPanel:
+    panel = db.get(RackPanel, panel_id, populate_existing=True)
+    if panel is None or panel.rack_id != rack.id:
+        raise HTTPException(404)
+    return panel
+
+
+def _panel_page(
+    request: Request,
+    caller: Caller,
+    rack: Asset,
+    panel: RackPanel | None,
+    filled: dict,
+    **more,
+) -> Response:
+    return page(
+        request,
+        "rack_panel.html",
+        caller,
+        asset=rack,
+        panel=panel,
+        filled=filled,
+        panels=PANELS,
+        faces=FACES,
+        most=MOST_UNITS,
+        most_ports=MOST_PORTS,
+        **more,
+    )
+
+
+@router.get("/{rack_id}/panels/new")
+def new_panel_form(
+    request: Request, db: Db, caller: Editor, rack_id: RowId, unit: Short = "", side: Short = ""
+) -> Response:
+    rack = _load(db, rack_id)
+    if rack.kind != RACK:
+        raise HTTPException(404)
+    filled = {"unit": unit, "height": "1", "side": side}
+    return _panel_page(request, caller, rack, None, filled)
+
+
+@router.post("/{rack_id}/panels/new")
+def new_panel(
+    request: Request, db: Db, caller: Editor, form: CheckedForm, rack_id: RowId
+) -> Response:
+    return _set_panel(request, db, caller, form, _load_locked(db, rack_id), None)
+
+
+@router.get("/{rack_id}/panels/{panel_id}")
+def panel_form(
+    request: Request, db: Db, caller: Editor, rack_id: RowId, panel_id: RowId
+) -> Response:
+    rack = _load(db, rack_id)
+    panel = _load_panel(db, rack, panel_id)
+    filled = {
+        "kind": panel.kind,
+        "ports": str(panel.ports or ""),
+        "unit": str(panel.unit),
+        "height": str(panel.height),
+        "side": panel.side,
+    }
+    return _panel_page(request, caller, rack, panel, filled)
+
+
+@router.post("/{rack_id}/panels/{panel_id}")
+def change_panel(
+    request: Request, db: Db, caller: Editor, form: CheckedForm, rack_id: RowId, panel_id: RowId
+) -> Response:
+    rack = _load_locked(db, rack_id)
+    return _set_panel(request, db, caller, form, rack, _load_panel(db, rack, panel_id))
+
+
+def _set_panel(
+    request: Request,
+    db: Session,
+    caller: Caller,
+    form: dict[str, str],
+    rack: Asset,
+    panel: RackPanel | None,
+) -> Response:
+    try:
+        ledger.set_panel(db, rack, panel, form, Actor(caller.name))
+    except AssetError as exc:
+        db.rollback()
+        return _panel_page(request, caller, rack, panel, form, error=str(exc), status=400)
+    db.commit()
+    return redirect(f"/assets/{rack.id}")
+
+
+@router.post("/{rack_id}/panels/{panel_id}/remove")
+def remove_panel(
+    request: Request, db: Db, caller: Editor, form: CheckedForm, rack_id: RowId, panel_id: RowId
+) -> Response:
+    rack = _load_locked(db, rack_id)
+    panel = _load_panel(db, rack, panel_id)
+    return _apply(
+        request, db, caller, rack, lambda: ledger.remove_panel(db, rack, panel, Actor(caller.name))
     )
 
 

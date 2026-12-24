@@ -19,6 +19,7 @@ from app.models import (
     AssetValue,
     Change,
     Component,
+    RackPanel,
     RackPlace,
     Relationship,
     Source,
@@ -84,12 +85,22 @@ class Contents:
     links: dict[int, list[tuple[Relationship, str, Asset]]] = field(default_factory=dict)
     # Of these devices, and in these racks.
     places: list[RackPlace] = field(default_factory=list)
+    # In these racks.
+    panels: list[RackPanel] = field(default_factory=list)
     jobs: list[SourceRecord] = field(default_factory=list)
     # (record, name, ports, who has it already), as on the page of a network discovery.
     found: list[tuple] = field(default_factory=list)
     changes: Sequence[Any] | None = None
     # (source, what needs attention)
     sources: list[tuple[Source, str]] = field(default_factory=list)
+
+    @property
+    def racked(self) -> list[RackPlace | RackPanel]:
+        """All of both, per rack from the top down."""
+        return sorted(
+            [*self.places, *self.panels],
+            key=lambda one: (one.rack_id, *ledger.from_the_top(one)),
+        )
 
     @property
     def everything_ever(self) -> bool:
@@ -239,7 +250,15 @@ def _assets(
                 select(RackPlace)
                 .where(or_(RackPlace.asset_id.in_(chosen), RackPlace.rack_id.in_(chosen)))
                 .options(joinedload(RackPlace.asset), joinedload(RackPlace.rack))
-                .order_by(RackPlace.rack_id, RackPlace.unit.desc())
+                .order_by(RackPlace.asset_id)
+            )
+        )
+        found.panels = list(
+            db.scalars(
+                select(RackPanel)
+                .where(RackPanel.rack_id.in_(chosen))
+                .options(joinedload(RackPanel.rack))
+                .order_by(RackPanel.id)
             )
         )
 

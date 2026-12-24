@@ -61,6 +61,25 @@ def test_upgrading_from_each_version_keeps_the_data(make_database, revision):
     engine.dispose()
 
 
+def test_a_device_that_was_in_a_rack_before_is_on_its_front(make_database):
+    engine = make_engine(make_database())
+    upgrade_schema(engine, "0007")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO assets (kind, name, shown, search_text) "
+                "VALUES ('rack', 'a', '{}', ''), ('device', 'b', '{}', '')"
+            )
+        )
+        conn.execute(
+            text("INSERT INTO rack_places (rack_id, asset_id, unit, height) VALUES (1, 2, 3, 1)")
+        )
+    upgrade_schema(engine)
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT side FROM rack_places")) == "front"
+    engine.dispose()
+
+
 def test_a_database_from_a_newer_version_is_left_alone(make_database):
     engine = make_engine(make_database())
     upgrade_schema(engine)

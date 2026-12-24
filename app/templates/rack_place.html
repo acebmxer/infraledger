@@ -23,6 +23,13 @@
         <label for="height">Height in units</label>
         <input id="height" name="height" type="number" min="1" max="{{ most }}" value="{{ filled.height }}" required>
       </div>
+      <div class="field">
+        <label for="side">Side of the rack</label>
+        <select id="side" name="side" required>
+          {% for key, words in sides.items() %}<option value="{{ key }}"{% if key == filled.side %} selected{% endif %}>{{ words }}</option>{% endfor %}
+        </select>
+        <p class="hint">Choose both only for a device that is to be drawn on the front and on the back.</p>
+      </div>
     </div>
     <div class="button-row">
       <button type="submit" class="btn btn-primary">Save</button>

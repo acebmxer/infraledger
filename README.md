@@ -58,7 +58,7 @@ to Excel and PDF.
 - Record physical devices, virtual machines, networks, storage and racks by
   hand, with a device's parts and the links between things.
 - Draw a [map of the network](docs/network-map.md) from the cables that switches
-  report, and show what is in each [rack](docs/racks.md).
+  report, and show what is in each [rack](docs/racks.md), from the front and the back.
 - See who changed what and when, for one asset or for everything in a range of
   dates.
 - Export everything, or a part of it, to Excel or PDF. See [exports](docs/exports.md).
@@ -84,8 +84,8 @@ real.
 | Choosing what goes in an export | Two pages of the PDF it makes |
 | ![The network map, with two switches in the middle, the devices around them and the port at each end of a cable](docs/images/network-map-light.png) | ![The network map as a tree, from a switch at the top down to the devices that are connected to it](docs/images/network-map-tree-dark.png) |
 | The network map, with a dashed line where a connection is only suggested | The same map as a tree, which can also follow the order of the racks |
-| ![Two racks side by side from the front, with the devices in their units](docs/images/racks-dark.png) | |
-| What is in each rack, seen from the front | |
+| ![A rack with its front and its back beside each other, and the devices and panels in their units](docs/images/racks-dark.png) | |
+| What is on the front and the back of each rack | |
 | ![The page of a NAS that is read over SSH and SNMP, with the way each detail comes from](docs/images/device-ways-light.png) | ![The form of a device, with a place for a stored login for each way, such as SSH, Redfish and SNMP](docs/images/device-form-dark.png) |
 | A NAS read in two ways, with where each detail comes from and what would give the rest | Choosing the ways in which a device is read |
 | ![The page of a UniFi console, with its sites, connected clients and Wi-Fi networks](docs/images/unifi-light.png) | ![A TrueNAS that is read over its own API, with its storage pools and disks](docs/images/truenas-dark.png) |

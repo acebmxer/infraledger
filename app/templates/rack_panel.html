@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}{{ "Change a panel in " ~ asset.name if panel else "Put a panel in " ~ asset.name }}{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form method="post" action="/assets/{{ asset.id }}/panels/{{ panel.id if panel else "new" }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="form-grid">
+      <div class="field">
+        <label for="kind">Kind of panel</label>
+        <select id="kind" name="kind" required>
+          {% for key, words in panels.items() %}<option value="{{ key }}"{% if key == filled.kind %} selected{% endif %}>{{ words }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field only-patch">
+        <label for="ports">Ports</label>
+        <input id="ports" name="ports" type="number" min="1" max="{{ most_ports }}" value="{{ filled.ports }}">
+        <p class="hint">How many ports the patch panel has.</p>
+      </div>
+      <div class="field">
+        <label for="unit">Lowest unit</label>
+        <input id="unit" name="unit" type="number" min="1" max="{{ most }}" value="{{ filled.unit }}" required>
+        <p class="hint">Unit 1 is at the bottom.</p>
+      </div>
+      <div class="field">
+        <label for="height">Height in units</label>
+        <input id="height" name="height" type="number" min="1" max="{{ most }}" value="{{ filled.height }}" required>
+      </div>
+      <div class="field">
+        <label for="side">Side of the rack</label>
+        <select id="side" name="side" required>
+          {% for key, words in faces.items() %}<option value="{{ key }}"{% if key == filled.side %} selected{% endif %}>{{ words }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="button-row">
+      <button type="submit" class="btn btn-primary">Save</button>
+      <a class="btn" href="/assets/{{ asset.id }}">Cancel</a>
+    </div>
+  </form>
+  {% if panel %}
+  <form method="post" action="/assets/{{ asset.id }}/panels/{{ panel.id }}/remove" class="below">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="btn btn-danger">Take it out of the rack</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

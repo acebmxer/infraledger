@@ -76,21 +76,24 @@
 {% endif %}
 {% endmacro %}
 
-{#- A rack from the front: a table, so that it needs no script and reads well aloud. -#}
-{% macro rack_front(asset, units, may_place) %}
+{#- One side of a rack: a table, so that it needs no script and reads well aloud. -#}
+{% macro rack_side(asset, units, side, may_place) %}
 <table class="rack">
-  <caption class="sr-only">{{ asset.name }}, from the highest unit down</caption>
+  <caption class="sr-only">{{ asset.name }} from the {{ side }}, from the highest unit down</caption>
   <colgroup><col class="rack-numbers"><col></colgroup>
-  <thead class="sr-only"><tr><th>Unit</th><th>Device</th></tr></thead>
+  <thead class="sr-only"><tr><th>Unit</th><th>Device or panel</th></tr></thead>
   <tbody>
     {% for unit in units %}
     <tr>
       <th scope="row">{{ unit.number }}</th>
       {% if unit.starts %}
-      {% set device = unit.place.asset %}
-      <td class="rack-device"{% if unit.place.height > 1 %} rowspan="{{ unit.place.height }}"{% endif %}><a href="/assets/{{ device.id }}"><span class="rack-name">{{ device.name }}</span> <span class="dim">{{ device.shown.model or device.shown.device_type }}</span></a></td>
-      {% elif not unit.place %}
-      <td class="rack-free">{% if may_place %}<a href="/assets/{{ asset.id }}/place?unit={{ unit.number }}" aria-label="Put a device in unit {{ unit.number }}">Put a device here</a>{% endif %}</td>
+      {% set device, panel = unit.place.asset if unit.place, unit.panel %}
+      <td class="{{ "rack-device" if device else "rack-panel rack-" ~ panel.kind }}"{% if unit.item.height > 1 %} rowspan="{{ unit.item.height }}"{% endif %}>
+        {%- if device %}<a href="/assets/{{ device.id }}"><span class="rack-name">{{ device.name }}</span> <span class="dim">{{ device.shown.model or device.shown.device_type }}</span></a>
+        {%- elif may_place %}<a href="/assets/{{ asset.id }}/panels/{{ panel.id }}" title="Change or take out">{{ panel.label }} <span class="dim">{{ panel.about }}</span></a>
+        {%- else %}<span class="rack-words">{{ panel.label }} <span class="dim">{{ panel.about }}</span></span>{% endif %}</td>
+      {% elif not unit.item %}
+      <td class="rack-free">{% if may_place %}<div><a href="/assets/{{ asset.id }}/place?unit={{ unit.number }}&amp;side={{ side }}" aria-label="Put a device in unit {{ unit.number }}">Put a device here</a><a href="/assets/{{ asset.id }}/panels/new?unit={{ unit.number }}&amp;side={{ side }}" aria-label="Put a panel in unit {{ unit.number }}">Panel</a></div>{% endif %}</td>
       {% endif %}
     </tr>
     {% endfor %}

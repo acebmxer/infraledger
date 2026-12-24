@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_parts.html" import changes_table, rack_front, status_badge, table_close, table_half, table_open %}
+{% from "_parts.html" import changes_table, rack_side, status_badge, table_close, table_half, table_open %}
 {% block title %}{{ asset.name }}{% endblock %}
 {% block above %}<p class="breadcrumb"><a href="/assets?kind={{ asset.kind }}">{{ kind.plural }}</a></p>{% endblock %}
 {% block heading %}{{ asset.name }} {{ status_badge(asset) }}{% endblock %}
@@ -161,8 +161,15 @@
 <div class="rest">
 {% if rack %}
 <section class="card">
-  <h2 class="card-title">Front of the rack {% if editor and asset.status == "active" %}<a class="btn btn-quiet" href="/assets/{{ asset.id }}/place">Put a device in it</a>{% endif %}</h2>
-  {{ rack_front(asset, rack, editor and asset.status == "active") }}
+  <h2 class="card-title">In the rack {% if editor and asset.status == "active" %}<span class="button-row"><a class="btn btn-quiet" href="/assets/{{ asset.id }}/place">Put a device in it</a><a class="btn btn-quiet" href="/assets/{{ asset.id }}/panels/new">Put a panel in it</a></span>{% endif %}</h2>
+  <div class="rack-sides">
+    {% for side, units in rack.items() %}
+    <div>
+      <h3>{{ faces[side] }}</h3>
+      {{ rack_side(asset, units, side, editor and asset.status == "active") }}
+    </div>
+    {% endfor %}
+  </div>
 </section>
 {% endif %}
 {% for record in records %}

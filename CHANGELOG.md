@@ -112,9 +112,9 @@ what changes in it.
   racks (#6). A neighbour that two sources name by different addresses is there once (#9), and
   the list has the ports of each switch together in their order (#10). See
   [the guide](docs/network-map.md).
-- **Rack view.** Devices are placed in the units of a rack and shown from the front, all
-  racks side by side. Moving a device is in its history and in that of the rack, and the
-  exports have the positions too. See [the guide](docs/racks.md).
+- **Rack view.** Devices, and patch, blank and passthrough panels, are placed in the units of a
+  rack, on its front or its back, and both sides are shown beside each other (#7). Moving a device is in
+  its history and in that of the rack, and the exports have the positions too. See [the guide](docs/racks.md).
 - **Exports to Excel and PDF.** Everything, one kind, what a source reports, a filtered
   list, one asset or the changes between two dates, for everyone who can sign in. The file
   says when each source was last read. See [the guide](docs/exports.md).
