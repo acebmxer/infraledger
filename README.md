@@ -7,7 +7,8 @@
 A self-hosted app that documents IT infrastructure by itself and records what
 changes in it, for home labs and small or medium businesses.
 
-**Status:** in development, not released. What works today: installing it,
+**Status:** in development, with a [beta](https://github.com/acebmxer/infraledger/releases) to
+try. There is no full release yet. What works today: installing it,
 users and roles, records kept by hand, reading Xen Orchestra, Active Directory,
 Linux and FreeBSD machines, SNMP devices, UniFi and TrueNAS by itself, the history of all of it,
 a rack view, a network map, and exports to Excel and PDF.
@@ -73,17 +74,21 @@ real.
 
 ## Try it
 
-There is no published image yet, so it is built from this repository. You need
-Docker with the Compose plugin.
+You need Docker with the Compose plugin, on a 64-bit Intel or AMD computer. The
+beta image is not built for ARM, such as a Raspberry Pi.
 
-1. Get the code and start it:
+1. Get the Compose file, choose the beta and start it:
 
    ```bash
-   git clone -b dev https://github.com/acebmxer/infraledger.git
+   mkdir infraledger
    cd infraledger
-   cp docker-compose.yml.example docker-compose.yml
-   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+   curl -fL -o docker-compose.yml https://raw.githubusercontent.com/acebmxer/infraledger/dev/docker-compose.yml.example
+   echo "INFRALEDGER_TAG=beta" > .env
+   docker compose up -d
    ```
+
+   The `.env` file is needed until the first full release: without it, Compose
+   asks for the `latest` image, which does not exist yet.
 
 2. Read the setup code from the log:
 
@@ -98,6 +103,25 @@ Docker with the Compose plugin.
 The settings are in `docker-compose.yml`, each with an explanation: the name in
 the certificate, your own certificate or a reverse proxy, the time zone, and how
 long a sign-in lasts.
+
+**Updating** to the newest beta, from the same folder:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+To stay on one beta instead, put its version in `.env`, such as
+`INFRALEDGER_TAG=0.1.0-beta.1`.
+
+**Building it yourself** from the newest code, instead of step 1:
+
+```bash
+git clone -b dev https://github.com/acebmxer/infraledger.git
+cd infraledger
+cp docker-compose.yml.example docker-compose.yml
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+```
 
 **Locked out?** This sets a new password for an account:
 
