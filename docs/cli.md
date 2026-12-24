@@ -21,7 +21,8 @@ Tested with a Cisco Nexus switch (NX-OS 9.3). **The others have not been tried o
 device yet.** They were made with recordings of real answers that others published.
 
 This is one of the ways to read a [device](devices.md). It can be combined with
-[SNMP](snmp.md), which reaches many more makers. For computers, servers and NAS units, use
+[SNMP](snmp.md), which reaches many more makers, with the [web API](api.md) that some of
+these systems have, and with [NETCONF or RESTCONF](netconf.md). For computers, servers and NAS units, use
 [SSH](ssh.md) instead.
 
 ## 1. Make a user that may only look

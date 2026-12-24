@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, aliased
 
 from app import credentials
 from app.collectors import ad, device, discovery, ldap, ssh, tls, unifi, xo
+from app.collectors.api_systems import System
 from app.collectors.base import CollectorError, Observed, WayRead
 from app.collectors.ways import WAYS, Way
 from app.config import Settings
@@ -266,8 +267,15 @@ def origins(source: Source) -> list[device.Origin]:
 def kind_words(source: Source) -> str:
     """What kind of source it is; for a device with the ways in which it is read."""
     label = KINDS[source.kind].label
-    used = [WAYS[way.way].label for way in source.ways if way.credential_id]
+    used = [way_words(way) for way in source.ways if way.credential_id]
     return f"{label} ({', '.join(sorted(used))})" if used else label
+
+
+def way_words(way: SourceWay) -> str:
+    """What a way is called, with the system that was chosen for it."""
+    known = WAYS[way.way]
+    chosen = known.choices.get(way.settings.get("system", ""))
+    return f"{known.label} for {chosen.label}" if chosen else known.label
 
 
 def address(source: Source) -> str:
@@ -372,10 +380,25 @@ def fitting_ways(source: Source | None) -> dict[str, Way]:
     return {key: way for key, way in WAYS.items() if device.fits(way, one)}
 
 
+def fitting_choices(source: Source | None) -> dict[str, dict[str, System]]:
+    """By way: the systems that this device can run, and the one that is chosen now."""
+    one = told_device(source)
+    chosen = {way.way: way.settings.get("system") for way in (source.ways if source else ())}
+    return {
+        key: {
+            name: choice
+            for name, choice in way.choices.items()
+            if name in device.choices(way, one) or name == chosen.get(key)
+        }
+        for key, way in WAYS.items()
+        if way.choices
+    }
+
+
 def _check_ways(
     db: Session, source: Source, given: Mapping[str, str]
-) -> dict[str, tuple[Credential, int]]:
-    """The login and port of each way that was filled in."""
+) -> dict[str, tuple[Credential, dict[str, object]]]:
+    """The login of each way that was filled in, and how the device is reached there."""
     found = {}
     # Another address can be another device.
     moved = (source.settings or {}).get("host") != given.get("address", "").strip()
@@ -383,7 +406,12 @@ def _check_ways(
         chosen = given.get(f"{key}_credential_id", "")
         if not chosen:
             continue
-        found[key] = (_chosen_login(db, chosen, way.logins), _check_port(given, key, way.port))
+        login = _chosen_login(db, chosen, way.logins)
+        system = _check_system(way, given.get(f"{key}_system", ""), login)
+        settings: dict[str, object] = {"port": _check_port(given, key, way.usual_port(system))}
+        if system:
+            settings["system"] = system
+        found[key] = (login, settings)
     if not found:
         raise SourceError("Choose a stored login for at least one way to read it.")
     return found
@@ -400,6 +428,18 @@ def _chosen_login(db: Session, chosen: str, kinds: Sequence[str]) -> Credential:
     return login
 
 
+def _check_system(way: Way, chosen: str, login: Credential) -> str:
+    if not way.choices:
+        return ""
+    if chosen not in way.choices:
+        raise SourceError(f"Choose the system for {way.label} from the list.")
+    system = way.choices[chosen]
+    if login.kind not in system.logins:
+        kinds = " or ".join(f'"{credentials.KINDS[kind][0]}"' for kind in system.logins)
+        raise SourceError(f"{system.label} needs a stored login of the kind {kinds}.")
+    return chosen
+
+
 def _check_port(given: Mapping[str, str], key: str, usual: int) -> int:
     raw = given.get(f"{key}_port", "").strip()
     if not raw:
@@ -409,7 +449,9 @@ def _check_port(given: Mapping[str, str], key: str, usual: int) -> int:
     return int(raw)
 
 
-def _set_ways(source: Source, chosen: Mapping[str, tuple[Credential, int]], moved: bool) -> None:
+def _set_ways(
+    source: Source, chosen: Mapping[str, tuple[Credential, dict[str, object]]], moved: bool
+) -> None:
     here = {way.way: way for way in source.ways}
     for key, way in here.items():
         if key in chosen:
@@ -419,15 +461,16 @@ def _set_ways(source: Source, chosen: Mapping[str, tuple[Credential, int]], move
         else:
             # What it told stays recorded: that it is not read says nothing about the device.
             way.credential, way.error, way.refusals = None, "", 0
-    for key, (login, port) in chosen.items():
+    for key, (login, settings) in chosen.items():
         way = here.get(key)
         if way is None:
             source.ways.append(way := SourceWay(way=key, settings={}, error="", refusals=0))
         if moved:
             way.said = way.read_at = None
-        if moved or way.settings.get("port") != port:
-            way.settings = {"port": port}  # what was trusted belongs to one address
-        if moved or way.credential is not login:
+        other = way.settings.get("system") != settings.get("system")
+        if moved or other or way.settings.get("port") != settings["port"]:
+            way.settings = settings  # what was trusted belongs to one address
+        if moved or other or way.credential is not login:
             way.error, way.refusals = "", 0
         way.credential = login
     source.rank = min(WAYS[key].rank for key in chosen)

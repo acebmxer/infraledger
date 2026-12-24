@@ -110,13 +110,20 @@
   <fieldset class="stack">
     <legend>{{ way.label }}</legend>
     <p class="hint">{{ way.hint }} <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/{{ way.guide }}">How to set it up</a></p>
+    {% if key in choices %}
+    <label for="f_{{ key }}_system">System</label>
+    <select id="f_{{ key }}_system" name="{{ key }}_system">
+      {% if choices[key]|length > 1 %}<option value=""></option>{% endif %}
+      {% for name, one in choices[key].items() %}<option value="{{ name }}"{% if filled.get(key ~ "_system") == name %} selected{% endif %}>{{ one.label }}{% if one.logins|length < way.logins|length %} ({{ login_kinds[one.logins[0]] }}){% endif %}</option>{% endfor %}
+    </select>
+    {% endif %}
     <label for="f_{{ key }}_login">Stored login</label>
     <select id="f_{{ key }}_login" name="{{ key }}_credential_id">
       <option value="">Not used</option>
       {% for login in logins if login.kind in way.logins %}<option value="{{ login.id }}"{% if filled.get(key ~ "_credential_id") == login.id|string %} selected{% endif %}>{{ login.name }} ({{ login_kinds[login.kind] }})</option>{% endfor %}
     </select>
     <label for="f_{{ key }}_port">Port</label>
-    <input id="f_{{ key }}_port" name="{{ key }}_port" type="text" value="{{ filled.get(key ~ '_port', '') }}" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="{{ way.port }}">
+    <input id="f_{{ key }}_port" name="{{ key }}_port" type="text" value="{{ filled.get(key ~ '_port', '') }}" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="{{ choices[key].values()|map(attribute='port')|unique|join(" or ") if key in choices else way.port }}">
   </fieldset>
   {% endfor %}
   </div>

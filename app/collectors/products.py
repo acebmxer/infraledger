@@ -10,6 +10,8 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from app.collectors.values import maker_key
+
 
 @dataclass(frozen=True)
 class Product:
@@ -165,7 +167,13 @@ PRODUCTS = (
         ),
         systems=((r"JUNOS", "Junos"),),
     ),
-    Product("Arista", "Arista", 30065, systems=((r"EOS version", "EOS"),)),
+    Product(
+        "Arista",
+        "Arista",
+        30065,
+        types=dict.fromkeys(("DCS", "CCS"), "Switch"),
+        systems=((r"EOS version", "EOS"),),
+    ),
     Product(
         "HP",
         "HP",
@@ -386,6 +394,12 @@ def type_of_model(name: str, model: str) -> str:
     types = next(one.types for one in PRODUCTS if one.name == name)
     starts = [start for start in types if model.strip().upper().startswith(start)]
     return types[max(starts, key=len)] if starts else ""
+
+
+def type_of_maker(maker: str, model: str) -> str:
+    """The same where only the maker is known."""
+    named = [one.name for one in PRODUCTS if maker and maker_key(one.maker) == maker_key(maker)]
+    return next(filter(None, (type_of_model(name, model) for name in named)), "")
 
 
 def type_of_system(os: str) -> str:

@@ -40,7 +40,8 @@ class FakeWeb:
             self.new_certificate(tls_dir)
             scheme = "https"
         self.url = f"{scheme}://127.0.0.1:{self.server.server_port}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        # It looks this often, in seconds, whether it is to stop.
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
 
     def new_certificate(self, folder: Path) -> None:
         """Self-signed, and for another name than the address it is reached at."""

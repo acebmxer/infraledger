@@ -12,15 +12,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.collectors.base import Neighbour, Part
-from app.collectors.cli import Answers, Card, Told, neighbour
+from app.collectors.cli import Answers
+from app.collectors.equipment import Card, Told, neighbour
 from app.collectors.values import mac, real, serial_key
 
 
 @dataclass(frozen=True)
 class System:
     name: str
-    # Its entry in products.py, for what each model is.
-    product: str
     # Finds it in the answer to one of the QUESTIONS.
     sign: str
     commands: tuple[str, ...]
@@ -42,7 +41,7 @@ def _blocks(pattern: str, text: str) -> list[str]:
     return [one for one in re.split(rf"^(?={pattern})", text, flags=re.MULTILINE) if one.strip()]
 
 
-def _masked(address: str, mask: str = "") -> str:
+def masked(address: str, mask: str = "") -> str:
     """192.0.2.1 and 255.255.255.0, or 192.0.2.1/24, as the latter. Empty for neither."""
     try:
         found = ipaddress.ip_interface(f"{address}/{mask}" if mask else address)
@@ -53,7 +52,7 @@ def _masked(address: str, mask: str = "") -> str:
 
 # ---- what the systems of Cisco and those like them share ----
 
-_SOFT = re.compile(
+SOFT = re.compile(
     r"(vlan|loopback|lo\d|port-channel|po\d|bundle|tunnel|tu\d|null|nve|bdi|bvi|vxlan|cpu|async"
     r"|virtual|vif|nvi|embedded|app|ucse|control|lspan|inband|recirc|sup-eth|management_).*"
     r"|.*\.\d+",
@@ -94,7 +93,7 @@ def _cisco_ports(text: str) -> list[Card]:
         if not head:
             continue
         name, state = head[1].rstrip(","), (head[4] or head[3]).strip().lower()
-        card = Card(name, up=state.startswith("up"), soft=bool(_SOFT.fullmatch(name)))
+        card = Card(name, up=state.startswith("up"), soft=bool(SOFT.fullmatch(name)))
         card.mac = mac(
             _find(r"\(bia ([0-9a-fA-F.:]+)\)", block)
             or _find(
@@ -110,8 +109,8 @@ def _cisco_ports(text: str) -> list[Card]:
         for address in re.findall(r"Internet [Aa]ddress is ([\d.]+/\d+)", block):
             card.addresses.append(address)
         told = re.search(r"IP address ([\d.]+), subnet mask ([\d.]+)", block)
-        if told and _masked(*told.groups()):
-            card.addresses.append(_masked(*told.groups()))
+        if told and masked(*told.groups()):
+            card.addresses.append(masked(*told.groups()))
         tag = re.search(r"(?:Vlan ID\s+|VLAN identifier |802\.1Q[^\n]*?ID )(\d+)", block)
         if "." in name and tag:
             card.vlan, card.parent = int(tag[1]), name.rpartition(".")[0]
@@ -189,7 +188,7 @@ def _cisco_arp(text: str, known: set[str]) -> list[tuple[str, str, str]]:
     return found
 
 
-def _lines(*groups: list[Neighbour | None]) -> list[Neighbour]:
+def each_once(*groups: list[Neighbour | None]) -> list[Neighbour]:
     """Each neighbour on a port once: what a second protocol adds goes with the first."""
     found: dict[tuple[str, str], Neighbour] = {}
     for one in (one for group in groups for one in group if one):
@@ -271,7 +270,7 @@ def _cisco(answers: Answers, os: str, ports: str, vlans: str, seen: str, arp: st
     told.vlans = _cisco_vlans(answers[vlans])
     told.seen = _cisco_seen(answers[seen], known)
     told.arp = _cisco_arp(answers[arp], known)
-    told.neighbours = _lines(
+    told.neighbours = each_once(
         _cisco_lldp(answers["show lldp neighbors detail"], known),
         _cisco_cdp(answers["show cdp neighbors detail"], known),
     )
@@ -377,7 +376,7 @@ def _eos(answers: Answers) -> Told:
             remote = _said(r"^\s+Port ID +: *(.+)$", one)
             name = _said(r"^\s+- System Name: *(.+)$", one)
             lines.append(neighbour(port, name, remote, _find(r"Chassis ID +: *(\S+)", one)))
-    told.neighbours = _lines(lines)
+    told.neighbours = each_once(lines)
     return told
 
 
@@ -439,7 +438,7 @@ def _junos(answers: Answers) -> Told:
         row = re.match(r"(\S+) +(?:\S+) +([0-9a-f:]{17}) +(\S.*?)(?: {2,}(\S+))?\s*$", line)
         if row:
             lines.append(neighbour(row[1].removesuffix(".0"), row[4] or "", row[3], row[2]))
-    told.neighbours = _lines(lines)
+    told.neighbours = each_once(lines)
     for line in answers["show arp no-resolve | no-more"].splitlines():
         row = re.match(r"([0-9a-f:]{17}) +([\d.]+) +(\S+)", line)
         if row and mac(row[1]):
@@ -460,55 +459,90 @@ def _pairs(line: str) -> dict[str, str]:
     return {name: quoted or plain for name, quoted, plain in found}
 
 
+_FLAGS = {"R": "running", "X": "disabled", "I": "invalid", "L": "local"}
+
+
+def _flagged(text: str) -> list[dict[str, str]]:
+    """The lines of a list, with the letters in front as its web API writes them."""
+    found = []
+    for line in text.splitlines():
+        letters = re.match(r"\s*\d+ +([A-Za-z]*)(?= )", line)
+        flags = {name: "true" for one, name in _FLAGS.items() if letters and one in letters[1]}
+        found.append(_pairs(line) | flags)
+    return found
+
+
+def _colons(text: str) -> dict[str, str]:
+    return dict(re.findall(r"^\s*([\w-]+): *(\S.*?)\s*$", text, re.MULTILINE))
+
+
 def _routeros(answers: Answers) -> Told:
-    about, board = answers["/system resource print"], answers["/system routerboard print"]
-    version = _find(r"^\s*version: *(\S+)", about)
+    listed = "/{} print terse without-paging"
+    return routeros(
+        *(_colons(answers[f"/system {one} print"]) for one in ("resource", "routerboard")),
+        _colons(answers["/system identity print"]),
+        *(_flagged(answers[listed.format(one)]) for one in ROUTEROS_LISTS),
+    )
+
+
+# In the order in which routeros() takes them.
+ROUTEROS_LISTS = (
+    "interface",
+    "interface vlan",
+    "ip address",
+    "ip neighbor",
+    "interface bridge host",
+    "ip arp",
+)
+
+
+def routeros(
+    about: dict[str, str],
+    board: dict[str, str],
+    identity: dict[str, str],
+    ports: list[dict[str, str]],
+    vlans: list[dict[str, str]],
+    addresses: list[dict[str, str]],
+    neighbours: list[dict[str, str]],
+    hosts: list[dict[str, str]],
+    arp: list[dict[str, str]],
+) -> Told:
+    """What RouterOS told, in its own words, which are the same in every way it is read."""
+    version = about.get("version", "").split(" ")[0]
     told = Told(maker="MikroTik", os=f"RouterOS {version}".strip(), firmware=version)
-    told.name = _find(r"^\s*name: *(.+)$", answers["/system identity print"])
-    told.model = _find(r"^\s*model: *(.+)$", board) or _find(r"^\s*board-name: *(.+)$", about)
-    told.serial = _find(r"^\s*serial-number: *(\S+)", board)
+    told.name = identity.get("name", "")
+    told.model = board.get("model") or about.get("board-name", "")
+    told.serial = board.get("serial-number", "")
     cards = {}
-    for line in answers["/interface print terse without-paging"].splitlines():
-        row, flags = _pairs(line), line.partition("=")[0]
+    for row in ports:
         if name := row.get("name"):
             soft = row.get("type") not in ("ether", "wlan", "wifi", "lte")
             card = Card(name, mac(row.get("mac-address", "")), soft=soft)
-            card.up, card.words = "R" in flags, row.get("comment", "")
+            card.up, card.words = row.get("running") == "true", row.get("comment", "")
             cards[name] = card
-    for line in answers["/interface vlan print terse without-paging"].splitlines():
-        row = _pairs(line)
+    for row in vlans:
         if row.get("name") in cards and row.get("vlan-id", "").isdigit():
             card = cards[row["name"]]
             card.vlan, card.parent = int(row["vlan-id"]), row.get("interface", "")
-    for line in answers["/ip address print terse without-paging"].splitlines():
-        row = _pairs(line)
-        off = re.match(r"\s*\d+ +[A-Z]*[XI]", line)
-        if not off and row.get("interface") in cards and _masked(row.get("address", "")):
+    for row in addresses:
+        off = "true" in (row.get("disabled"), row.get("invalid"))
+        if not off and row.get("interface") in cards and masked(row.get("address", "")):
             cards[row["interface"]].addresses.append(row["address"])
     told.cards = list(cards.values())
     lines = []
-    for line in answers["/ip neighbor print terse without-paging"].splitlines():
-        row = _pairs(line)
-        # A port in a bridge is listed with the bridge behind it.
+    for row in neighbours:
+        remote = row.get("interface-name", "")
+        if "/" in remote and row.get("platform") == "MikroTik":
+            remote = remote.split("/")[-1]  # a port in a bridge has the bridge before it
+        # Here it has the bridge behind it.
         port = row.get("interface", "").split(",")[0]
-        lines.append(
-            neighbour(
-                port,
-                row.get("identity", ""),
-                row.get("interface-name", "").split("/")[-1]
-                if "/" in row.get("interface-name", "") and row.get("platform") == "MikroTik"
-                else row.get("interface-name", ""),
-                row.get("mac-address", ""),
-            )
-        )
-    told.neighbours = _lines(lines)
-    for line in answers["/interface bridge host print terse without-paging"].splitlines():
-        row, flags = _pairs(line), line.partition("=")[0]
-        if "L" not in flags and mac(row.get("mac-address", "")):
+        lines.append(neighbour(port, row.get("identity", ""), remote, row.get("mac-address", "")))
+    told.neighbours = each_once(lines)
+    for row in hosts:
+        if row.get("local") != "true" and mac(row.get("mac-address", "")):
             port = row.get("on-interface") or row.get("interface", "")
             told.seen.append((row.get("vid", ""), mac(row["mac-address"]), port))
-    for line in answers["/ip arp print terse without-paging"].splitlines():
-        row = _pairs(line)
+    for row in arp:
         if mac(row.get("mac-address", "")):
             told.arp.append(
                 (row.get("address", ""), mac(row["mac-address"]), row.get("interface", ""))
@@ -552,9 +586,9 @@ def _aos_s(answers: Answers) -> Told:
     for name, address, mask in re.findall(
         r"^\s+(\S.*?) *\| \S+ +([\d.]+) +([\d.]+)", answers["show ip"], re.MULTILINE
     ):
-        if name in names and _masked(address, mask):
+        if name in names and masked(address, mask):
             card = Card(f"vlan{names[name]}", up=True, soft=True)
-            card.addresses.append(_masked(address, mask))
+            card.addresses.append(masked(address, mask))
             told.cards.append(card)
     lines = []
     for block in _blocks(r"\s+Local Port +:", answers["show lldp info remote-device detail"]):
@@ -569,7 +603,7 @@ def _aos_s(answers: Answers) -> Told:
                 _find(r"^ +ChassisId +: *(\S.*)$", block),
             )
         )
-    told.neighbours = _lines(lines)
+    told.neighbours = each_once(lines)
     for address, port, tag in re.findall(
         r"^\s+([0-9a-f]{6}-[0-9a-f]{6}) +(\S+)(?: +(\d+))?", answers["show mac-address"], re.M
     ):
@@ -626,7 +660,7 @@ def _aos_cx(answers: Answers) -> Told:
                 _find(r"^Neighbor Chassis-ID +: *(\S+)", block),
             )
         )
-    told.neighbours = _lines(lines)
+    told.neighbours = each_once(lines)
     for address, tag, port in re.findall(
         r"^([0-9a-f:]{17}) +(\d+) +\S+ +(\S+)", answers["show mac-address-table"], re.M
     ):
@@ -664,8 +698,8 @@ def _fortios(answers: Answers) -> Told:
         soft = row.get("type") != "physical" and name not in states
         card = Card(name, up=state == "up", speed=int(speed or 0), soft=soft)
         address = row.get("ip", "").split()
-        if len(address) == 2 and _masked(*address):
-            card.addresses.append(_masked(*address))
+        if len(address) == 2 and masked(*address):
+            card.addresses.append(masked(*address))
         told.cards.append(card)
     for address, card, port in re.findall(
         r"^([\d.]+) +\d+ +([0-9a-f:]{17}) +(\S+)", answers["get system arp"], re.MULTILINE
@@ -695,7 +729,7 @@ def _panos(answers: Answers) -> Told:
         card.addresses.append(address)
         if int(tag) and "." in name:
             card.vlan, card.parent = int(tag), name.rpartition(".")[0]
-    own = _masked(_find(r"^ip-address: *(\S+)", about), _find(r"^netmask: *(\S+)", about))
+    own = masked(_find(r"^ip-address: *(\S+)", about), _find(r"^netmask: *(\S+)", about))
     if own:
         card = mac(_find(r"^mac-address: *(\S+)", about))
         cards["management"] = Card("management", card, True, addresses=[own])
@@ -713,7 +747,7 @@ def _panos(answers: Answers) -> Told:
                 _find(r"^Chassis ID: *(\S+)", block),
             )
         )
-    told.neighbours = _lines(lines)
+    told.neighbours = each_once(lines)
     for port, address, card in re.findall(
         r"^(\S+) +([\d.]+) +([0-9a-f:]{17}) ", answers["show arp all"], re.MULTILINE
     ):
@@ -797,7 +831,7 @@ def _vrp(answers: Answers) -> Told:
                 remote = _find(r"^Port description *: *(\S.*)$", one)
             name = _said(r"^System name *: *(\S.*)$", one)
             lines.append(neighbour(port, name, remote, _find(r"^Chassis ID *: *(\S+)", one)))
-    told.neighbours = _lines(lines)
+    told.neighbours = each_once(lines)
     told.seen = _dashed_seen(answers["display mac-address"])
     told.arp = _dashed_arp(answers["display arp"])
     return told
@@ -828,7 +862,7 @@ def _comware(answers: Answers) -> Told:
         name = _said(r"^\s*System name *: *(\S.*)$", block)
         port = _find(r"of port \d+\s*\[(\S+)\]", block)
         lines.append(neighbour(port, name, remote, _find(r"^\s*Chassis ID *: *(\S+)", block)))
-    told.neighbours = _lines(lines)
+    told.neighbours = each_once(lines)
     told.seen = _dashed_seen(answers["display mac-address"])
     told.arp = _dashed_arp(answers["display arp"])
     return told
@@ -865,7 +899,7 @@ def _exos(answers: Answers) -> Told:
         name = "" if _NOT_TOLD.fullmatch(name.replace("-", " ").strip()) else name.strip()
         name = name or ("" if mac(chassis) else chassis)
         lines.append(neighbour(port, name, "" if mac(remote) else remote, chassis, remote))
-    told.neighbours = _lines(lines)
+    told.neighbours = each_once(lines)
     for address, _, tag, port in re.findall(
         r"^([0-9a-f:]{17}) +(\S+)\((\d+)\) .* (\d\S*)\s*$", answers["show fdb"], re.MULTILINE
     ):
@@ -877,84 +911,84 @@ def _exos(answers: Answers) -> Told:
 _LLDP, _CDP = "show lldp neighbors detail", "show cdp neighbors detail"
 SYSTEMS: tuple[System, ...] = (
     System(
-        "NX-OS", "Cisco", r"\(NX-OS\)|^\s+NXOS: version|^\s+cisco Nexus",
+        "NX-OS", r"\(NX-OS\)|^\s+NXOS: version|^\s+cisco Nexus",
         ("show version", "show inventory", "show interface", "show vlan brief", _LLDP, _CDP,
          "show mac address-table", "show ip arp vrf all"),
         _nxos,
     ),
     System(
-        "IOS XR", "Cisco", r"IOS XR Software",
+        "IOS XR", r"IOS XR Software",
         ("show version", "show inventory", "show interfaces", _LLDP, _CDP, "show arp"),
         _iosxr,
     ),
     System(
-        "ASA", "Cisco", r"Adaptive Security Appliance",
+        "ASA", r"Adaptive Security Appliance",
         ("show version", "show inventory", "show interface", "show arp"),
         _asa,
     ),
     System(
-        "IOS", "Cisco", r"Cisco IOS|IOS \(tm\)",
+        "IOS", r"Cisco IOS|IOS \(tm\)",
         ("show version", "show inventory", "show interfaces", "show vlan brief", _LLDP, _CDP,
          "show mac address-table", "show ip arp"),
         _ios,
     ),
     System(
-        "EOS", "Arista", r"^Arista ",
+        "EOS", r"^Arista ",
         ("show version", "show hostname", "show inventory", "show interfaces", "show vlan", _LLDP,
          "show mac address-table", "show ip arp"),
         _eos,
     ),
     System(
-        "AOS-CX", "Aruba CX", r"^(ArubaOS-CX|AOS-CX)$|^Version *: *[A-Z]{2}\.10\.",
+        "AOS-CX", r"^(ArubaOS-CX|AOS-CX)$|^Version *: *[A-Z]{2}\.10\.",
         ("show system", "show module", "show interface", "show vlan",
          "show lldp neighbor-info detail", "show mac-address-table", "show arp all-vrfs"),
         _aos_cx,
     ),
     System(
-        "ArubaOS-Switch", "HP", r"^\s*Image stamp|Boot Image: *(Primary|Secondary)",
+        "ArubaOS-Switch", r"^\s*Image stamp|Boot Image: *(Primary|Secondary)",
         ("show system", "show modules", "show interfaces brief", "show interfaces status",
          "show vlans", "show ip", "show lldp info remote-device detail", "show mac-address",
          "show arp"),
         _aos_s,
     ),
     System(
-        "ExtremeXOS", "ExtremeXOS", r"ExtremeXOS|Extreme Networks Switch Engine",
+        "ExtremeXOS", r"ExtremeXOS|Extreme Networks Switch Engine",
         ("show version", "show switch", "show ports information", "show vlan",
          "show lldp neighbors", "show fdb"),
         _exos,
     ),
     System(
-        "Junos", "Juniper", r"^(Junos: |JUNOS )|\[\d+\.\w+[^\]]*\]$",
+        "Junos", r"^(Junos: |JUNOS )|\[\d+\.\w+[^\]]*\]$",
         ("show version | no-more", "show chassis hardware | no-more", "show interfaces | no-more",
          "show vlans | no-more", "show lldp neighbors | no-more",
          "show ethernet-switching table | no-more", "show arp no-resolve | no-more"),
         _junos,
     ),
     System(
-        "FortiOS", "Fortinet", r"^Version: *Forti",
+        "FortiOS", r"^Version: *Forti",
         ("get system status", "get system interface physical", "get system interface",
          "get system arp"),
         _fortios,
     ),
     System(
-        "PAN-OS", "Palo Alto", r"^sw-version:",
+        "PAN-OS", r"^sw-version:",
         ("show system info", "show interface all", "show lldp neighbors all", "show arp all"),
         _panos,
     ),
     System(
-        "Comware", "H3C", r"Comware",
+        "Comware", r"Comware",
         ("display version", "display device manuinfo", "display interface", "display vlan brief",
          "display lldp neighbor-information verbose", "display mac-address", "display arp"),
         _comware,
     ),
     System(
-        "VRP", "Huawei", r"Versatile Routing Platform",
+        "VRP", r"Versatile Routing Platform",
         ("display version", "display esn", "display interface", "display vlan",
          "display lldp neighbor", "display mac-address", "display arp"),
         _vrp,
     ),
     System(
-        "RouterOS", "MikroTik", "",
+        "RouterOS", "",
         ("/system resource print", "/system routerboard print", "/system identity print",
          "/interface print terse without-paging", "/interface vlan print terse without-paging",
          "/ip address print terse without-paging", "/ip neighbor print terse without-paging",

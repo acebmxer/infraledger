@@ -95,7 +95,7 @@
     <tbody>
       {% for way in ways %}
       <tr{% if not way.credential_id %} class="gone"{% endif %}>
-        <td>{{ way_kinds[way.way].label }}</td>
+        <td>{{ way_words(way) }}</td>
         {% if caller.may("admin") %}<td>{% if way.credential %}<a href="/logins/{{ way.credential_id }}">{{ way.credential.name }}</a>{% endif %}</td>{% endif %}
         <td>{{ way.settings.port }}</td><td class="long">{{ way_trusted(way) }}</td>
         <td class="nowrap">{{ when(way.read_at) if way.read_at else "Never" }}</td>

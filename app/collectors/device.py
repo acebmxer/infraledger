@@ -18,6 +18,8 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from app.collectors import cli_systems
+from app.collectors.api_systems import System
 from app.collectors.base import (
     CollectorError,
     Listing,
@@ -325,12 +327,17 @@ def fits(way: Way, one: Observed | None) -> bool:
     """Whether a device can offer this way at all, as far as it is known what it is."""
     if one is None:
         return True
+    if way.choices:
+        return bool(choices(way, one))
     if way.types:
-        kind, maker = (
-            one.fields.get("device_type", ""),
-            maker_key(one.fields.get("manufacturer", "")),
-        )
-        return one.kind == "device" and kind in ("", *way.types) and maker in ("", *way.makers)
+        kind, maker = (one.fields.get(key, "") for key in ("device_type", "manufacturer"))
+        if one.kind == "vm":
+            # One that runs what a switch, router or firewall runs.
+            system = one.fields.get("os", "")
+            return any(system.startswith(known.name) for known in cli_systems.SYSTEMS)
+        if kind == "Firewall" and _computer(one):
+            return False
+        return kind in ("", *way.types) and maker_key(maker) in ("", *way.makers)
     if not way.system:
         return True
     system = one.fields.get("os", "")
@@ -338,6 +345,26 @@ def fits(way: Way, one: Observed | None) -> bool:
         # TrueNAS is made from Debian, and some versions say only that.
         return system.startswith((way.system, "Debian"))
     return one.fields.get("device_type") not in _SIMPLE - {"Other"} and not is_unifi(one)
+
+
+def choices(way: Way, one: Observed | None) -> dict[str, System]:
+    """Which of the systems of a way this device can run, as far as it is known what it is."""
+    return {
+        key: choice for key, choice in way.choices.items() if one is None or _can_run(choice, one)
+    }
+
+
+def _can_run(choice: System, one: Observed) -> bool:
+    system = one.fields.get("os", "")
+    if system and ("os", system) not in _VAGUE:
+        return system.startswith(choice.system)
+    kind, maker = (one.fields.get(key, "") for key in ("device_type", "manufacturer"))
+    if choice.maker:
+        # One without a maker is this only while nothing is known.
+        same = maker_key(maker) == choice.maker or not (maker or system)
+        return same and one.kind == "device" and kind in ("", *_NETWORK, "Firewall", "Other")
+    # Software for any computer, made from FreeBSD.
+    return system != "Linux" and kind in ("", "Firewall", "Other", "Computer") and not is_unifi(one)
 
 
 def is_unifi(one: Observed | None) -> bool:
@@ -446,6 +473,8 @@ def origins(told: list[tuple[str, Observed, bool]]) -> list[Origin]:
                 if not whole.fields.get("os", "").startswith(way.system):
                     continue
                 if way.types and not fits(way, whole):
+                    continue
+                if way.choices and not any(key in c.tells for c in choices(way, whole).values()):
                     continue
                 if key in way.tells and name not in used:
                     extra = f", {way.tells[key]}" if way.tells[key] else ""

@@ -20,6 +20,13 @@ what changes in it.
   equipment and read it with the commands of its own system: Cisco, Arista, Aruba, HP, H3C,
   Juniper, Fortinet, Palo Alto, MikroTik, Extreme and Huawei. It can stand alone or be
   combined with SNMP. Tested with a Cisco Nexus, not yet with the others (#2). See [the guide](docs/cli.md).
+- **Web APIs of firewalls, switches and routers.** InfraLedger can read Fortinet, Palo Alto,
+  OPNsense, pfSense, MikroTik, Aruba AOS-CX, Arista, Cisco NX-OS and Juniper over the web API
+  of their own system, always over HTTPS. Not yet tried on real devices (#2). See
+  [the guide](docs/api.md).
+- **NETCONF and RESTCONF.** Switches and routers can be read with these two standards, with
+  the data models of Cisco IOS XE, OpenConfig and the IETF, and over NETCONF also Juniper and
+  Comware. Not yet tried on real devices (#2). See [the guide](docs/netconf.md).
 - **More makers over SNMP.** The model, serial number and version are found on devices of
   many more makers, such as Juniper, Fortinet, MikroTik, Dell and Huawei. A device is asked
   only for the values of its own maker (#2).

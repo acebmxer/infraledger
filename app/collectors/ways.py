@@ -17,7 +17,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import ModuleType
 
-from app.collectors import cli, snmp, ssh, truenas
+from app.collectors import api, cli, netconf, restconf, snmp, ssh, truenas
+from app.collectors.api_systems import SYSTEMS, System
 
 SELF = "self"
 
@@ -46,7 +47,23 @@ class Way:
     types: tuple[str, ...] = ()
     # Only for these makers, as maker_key() writes them, where the maker is known.
     makers: tuple[str, ...] = ()
+    # The systems an admin chooses from, where each is asked in its own way. The choice is in
+    # the settings of the way, as "system".
+    choices: Mapping[str, System] = field(default_factory=dict)
 
+    def usual_port(self, choice: str = "") -> int:
+        return self.choices[choice].port if choice in self.choices else self.port
+
+
+_NETWORK = ("Switch", "Router", "Firewall", "Access point", "Other")
+_MODELS = {
+    "model": "",
+    "serial": "",
+    "os": "",
+    "ports": "",
+    "addresses": "",
+    "neighbours": "",
+}
 
 _ROOT = "with the rights from step 3 of its guide"
 
@@ -117,6 +134,55 @@ WAYS = {
             "neighbours": "",
         },
     ),
+    "api": Way(
+        "Web API",
+        api,
+        ("password", "token"),
+        443,
+        "api.md",
+        320,
+        "For firewalls, switches and routers with a web API of their own. Choose the system it "
+        "runs, and a user or key that may only read.",
+        dict.fromkeys(sorted(set().union(*(one.tells for one in SYSTEMS.values()))), ""),
+        proof="certificate",
+        choices=SYSTEMS,
+    ),
+    "netconf": Way(
+        "NETCONF",
+        netconf,
+        ("password", "ssh_key"),
+        830,
+        "netconf.md",
+        330,
+        "For switches and routers that have it turned on. A user that may only read.",
+        _MODELS,
+        proof="host_key",
+        types=_NETWORK,
+        makers=(
+            "arista",
+            "ciena",
+            "cisco",
+            "dell",
+            "extreme",
+            "h3c",
+            "hp",
+            "juniper",
+            "nokia",
+        ),
+    ),
+    "restconf": Way(
+        "RESTCONF",
+        restconf,
+        ("password",),
+        443,
+        "netconf.md",
+        340,
+        "The same as NETCONF, over HTTPS. For switches and routers that have it turned on.",
+        _MODELS,
+        proof="certificate",
+        types=_NETWORK,
+        makers=("arista", "ciena", "cisco", "dell", "nokia"),
+    ),
     "cli": Way(
         "SSH command line",
         cli,
@@ -135,7 +201,7 @@ WAYS = {
             "neighbours": "",
         },
         proof="host_key",
-        types=("Switch", "Router", "Firewall", "Access point", "Other"),
+        types=_NETWORK,
         makers=cli.MAKERS,
     ),
 }

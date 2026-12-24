@@ -15,7 +15,7 @@ Synology. Those that are not in the list of tested devices were made with publis
 recordings of real answers, and not yet tried on a real one.
 
 SNMP is one of the ways to read a [device](devices.md). It can be combined with others,
-such as [SSH](ssh.md), the [SSH command line](cli.md) of a switch or the
+such as [SSH](ssh.md), the [SSH command line](cli.md) or [web API](api.md) of a switch, or the
 [TrueNAS API](truenas.md). A UniFi console tells about all its
 devices at once: see [UniFi](unifi.md).
 

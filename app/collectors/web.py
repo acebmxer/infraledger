@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import ssl
 import time
+from typing import Any
 
 import httpx
 
@@ -65,10 +66,16 @@ class Web:
         return CollectorError(f"{self.url} cannot be reached: {exc}.")
 
     def get(self, path: str, params: dict[str, str] | None = None) -> httpx.Response:
-        """One answer, read whole and within limits."""
+        return self.ask("GET", path, params)
+
+    def ask(
+        self, method: str, path: str, params: dict[str, str] | None = None, **more: Any
+    ) -> httpx.Response:
+        """One answer, read whole and within limits. Some servers take a question only as a
+        POST, with its words in ``more``."""
         until = time.monotonic() + _LONGEST_ANSWER
         try:
-            with self.http.stream("GET", path, params=params or {}) as got:
+            with self.http.stream(method, path, params=params or {}, **more) as got:
                 body = bytearray()
                 for chunk in got.iter_bytes():
                     body += chunk

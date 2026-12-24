@@ -10,17 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import re
-from dataclasses import dataclass, field
 
 import asyncssh
 
-from app.collectors import ssh
-from app.collectors.base import CollectorError, Listing, Neighbour, Observed, Part, Table
-from app.collectors.networks import Port, networks
-from app.collectors.products import type_of_model
-from app.collectors.values import mac, real, serial_key, tells_apart
+from app.collectors import equipment, ssh
+from app.collectors.base import CollectorError, Listing
 
-SELF = "self"
 # Those whose systems are in cli_systems.py, as maker_key() writes them.
 MAKERS = (
     "arista",
@@ -38,7 +33,6 @@ MAKERS = (
 _ANSWER = 60  # seconds, for one command
 _QUIET = 1.5  # seconds without a word before the first prompt counts as complete
 _LARGEST = 8 * 1024 * 1024
-_MOST_ROWS = 5000
 # What a device writes when it waits for someone to turn the page.
 _MORE = re.compile(
     r"(-+ ?\(?more\b[^\n]{0,60}|<-+ ?more ?-+>|press any key to continue[^\n]{0,40}"
@@ -54,47 +48,6 @@ _REFUSED = re.compile(
     r"|permission denied|cmd exec error|.{0,40}not authorized)",
     re.IGNORECASE | re.MULTILINE,
 )
-
-
-@dataclass
-class Card:
-    """One of its ports."""
-
-    name: str
-    mac: str = ""
-    up: bool = False
-    # In Mb/s, or 0.
-    speed: int = 0
-    words: str = ""
-    # Exists only in software.
-    soft: bool = False
-    # Each with its mask: "192.0.2.5/24".
-    addresses: list[str] = field(default_factory=list)
-    vlan: int = 0
-    parent: str = ""
-
-
-@dataclass
-class Told:
-    """What the commands of one system told, in the same words for all of them."""
-
-    name: str = ""
-    maker: str = ""
-    model: str = ""
-    serial: str = ""
-    os: str = ""
-    firmware: str = ""
-    device_type: str = ""
-    # The address that the whole device goes by.
-    base: str = ""
-    cards: list[Card] = field(default_factory=list)
-    parts: list[Part] = field(default_factory=list)
-    neighbours: list[Neighbour] = field(default_factory=list)
-    vlans: dict[int, str] = field(default_factory=dict)
-    # (VLAN, MAC address, port)
-    seen: list[tuple[str, str, str]] = field(default_factory=list)
-    # (IP address, MAC address, port)
-    arp: list[tuple[str, str, str]] = field(default_factory=list)
 
 
 def clean(raw: str) -> str:
@@ -260,108 +213,13 @@ def connect(settings: dict, login: dict[str, str]) -> Client:
 
 def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
     answers = client.fetch()
-    told = answers.system.read(answers)
-    ports = [card for card in told.cards if not card.soft]
-    found: list[tuple[str, int | None, str]] = [(answers.system.name, 1, "")]
-    for what, there in (
-        ("Maker, model and serial number", int(bool(told.model or told.serial))),
-        ("Network ports", len(ports)),
-        ("Hardware parts", len(told.parts)),
-        ("Neighbours", len(told.neighbours)),
-        ("VLANs", len(told.vlans)),
-        ("MAC addresses seen", len(told.seen)),
-        ("IP addresses seen", len(told.arp)),
-    ):
-        found.append((what, there, ""))
+    found = [(answers.system.name, 1, ""), *equipment.counts(answers.system.read(answers))]
     found += [(command, None, "broke off") for command in sorted(answers.broken)]
     return found, None
 
 
 def read(client: Client) -> Listing:
     answers = client.fetch()
-    told = answers.system.read(answers)
-    listing = Listing(scopes={""})
-    listing.objects.append(observe(answers, told))
-    if answers.broken:
-        listing.problems.append(f"No answer in time to: {', '.join(sorted(answers.broken))}.")
-        listing.complete = False
-    else:
-        ports = [
-            Port(one.name, one.addresses, one.vlan, one.words, one.parent) for one in told.cards
-        ]
-        listing.objects += networks(SELF, ports, told.vlans)
-    return listing
-
-
-# ---- one record of it ----
-
-
-def observe(answers: Answers, told: Told) -> Observed:
-    name = told.name or answers.where
-    found = Observed(SELF, "device", name)
-    real_ports = [card for card in told.cards if not card.soft]
-    macs = list(dict.fromkeys(card.mac for card in real_ports if card.mac))
-    addresses = [one.split("/")[0] for card in told.cards for one in card.addresses]
-    kind = told.device_type or type_of_model(answers.system.product, told.model)
-    found.fields = {
-        "name": name,
-        "device_type": kind,
-        "manufacturer": told.maker,
-        "model": told.model,
-        "serial_number": real(told.serial),
-        "os": told.os,
-        "firmware": told.firmware,
-        "ip_address": ", ".join(dict.fromkeys(addresses)),
-        "mac_address": told.base or ", ".join(macs),
-    }
-    found.identifiers = {("mac", one) for one in (told.base, *macs) if tells_apart(one, "device")}
-    if serial := serial_key(told.maker, told.serial):
-        found.identifiers.add(("serial", serial))
-    found.parts = [part for part in told.parts if part.serial_number != told.serial]
-    several = len(macs) > 1 or len(real_ports) == 1
-    for card in real_ports:
-        details = ", ".join(filter(None, [card.mac if several else "", card.words]))
-        found.parts.append(Part(f"port:{card.name}", "port", card.name, details=details))
-    found.neighbours = [one for one in told.neighbours if not one.identifiers & found.identifiers]
-    found.quiet_ports = {card.name for card in told.cards if not card.up}
-    if answers.broken:
-        found.keep_parts |= {"port", "psu", "other", "transceiver"} - {p.kind for p in found.parts}
-        found.keep_fields |= {key for key, value in found.fields.items() if not value}
-        found.keep_links.add("connected_to")
-    tables = [
-        Table(
-            "Neighbours",
-            ("Port", "Neighbour", "Its port"),
-            [(one.port, one.name, one.remote_port) for one in found.neighbours],
-        ),
-        Table(
-            "Port status",
-            ("Port", "State", "Speed", "Description", "MAC address"),
-            [
-                (one.name, "Up" if one.up else "Down", _speed(one), one.words, one.mac)
-                for one in real_ports
-            ],
-        ),
-        Table("VLANs", ("VLAN", "Name"), [(str(n), told.vlans[n]) for n in sorted(told.vlans)]),
-        Table("MAC addresses seen", ("VLAN", "MAC address", "Port"), told.seen[:_MOST_ROWS]),
-        Table("IP addresses seen", ("IP address", "MAC address", "Port"), told.arp[:_MOST_ROWS]),
-    ]
-    found.tables = [table for table in tables if table.rows]
-    return found
-
-
-def _speed(card: Card) -> str:
-    if not (card.up and card.speed):
-        return ""
-    return f"{card.speed / 1000:g} Gb/s" if card.speed >= 1000 else f"{card.speed} Mb/s"
-
-
-def neighbour(port: str, name: str, remote: str, *ids: str, serial: str = "") -> Neighbour | None:
-    """``ids``: what it goes by, of which only MAC addresses say which device it is."""
-    found = {("mac", mac(one)) for one in ids if mac(one)}
-    if serial:
-        found.add(("serial", serial))
-    shown = name or next((value for _, value in sorted(found)), "")
-    # A network card without a name for its port gives its address in that place.
-    remote = "" if mac(remote) else remote
-    return Neighbour(port, shown, remote, frozenset(found)) if port and shown else None
+    broken = ", ".join(sorted(answers.broken))
+    problems = [f"No answer in time to: {broken}."] if broken else []
+    return equipment.listing(answers.where, answers.system.read(answers), problems, nets=not broken)

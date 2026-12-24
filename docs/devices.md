@@ -9,6 +9,10 @@ The ways so far:
 - **[SSH](ssh.md)**, for computers, servers and NAS units.
 - **[SSH command line](cli.md)**, for switches, routers and firewalls, with the commands of
   their own system.
+- **[Web API](api.md)**, for firewalls, switches and routers that have one, such as those
+  of Fortinet, Palo Alto, OPNsense, Aruba and MikroTik.
+- **[NETCONF and RESTCONF](netconf.md)**, for switches and routers with these standard ways
+  to ask for data.
 - **[TrueNAS API](truenas.md)**, for a TrueNAS, with an API key.
 - **[SNMP](snmp.md)**, for switches, access points, printers, power units and most other
   network devices, and for many servers and NAS units too.
@@ -25,8 +29,8 @@ As an admin:
 2. **Sources > Add a source > Device**, with the address. Under **Ways to read it**,
    choose the stored login for each way. The others stay on **Not used**. Fill in a port
    only when the device uses an unusual one.
-3. The next page tries every way at once. For SSH, compare the host key and trust it;
-   for the TrueNAS API, the certificate.
+3. The next page tries every way at once. For SSH and NETCONF, compare the host key and
+   trust it; for the ways over HTTPS, the certificate.
 4. The list **Together** shows for every detail which way it comes from. For what is
    missing, it says what would give it: another way, more rights, or typing it in.
 
@@ -34,9 +38,9 @@ A way can be added later, or taken away: open the source and choose **Edit**.
 
 ## How it becomes one record
 
-- Each detail comes from the best way that has it: SSH goes before the TrueNAS API,
-  that before SNMP, and SNMP before the SSH command line. What the first lacks, such as a serial number that only root may
-  read, comes from the next.
+- Each detail comes from the best way that has it, in this order: SSH, the TrueNAS API,
+  SNMP, the web API, NETCONF, RESTCONF, the SSH command line. What the first lacks, such as
+  a serial number that only root may read, comes from the next.
 - When a way does not answer, what it told before stays, and the others are still read.
   The source then says what went wrong.
 - When a way is taken away, what it told stays too.
@@ -80,7 +84,8 @@ much. InfraLedger keeps away from that:
 - Only the logins chosen for a device are used, and only in the ways they were chosen
   for. Nothing is guessed or tried out.
 - The ways of a device are read one after the other. Each takes one connection and one
-  sign-in for the whole reading.
+  sign-in for the whole reading. Where a [web API](api.md) or RESTCONF has no sign-in, the
+  login goes along with each question, and the reading stops when the first is refused.
 - A login that was refused is tried again a day later, and after a second refusal not
   any more. Changing the stored login starts it again. **Sync now** and **Test
   connection** try it once each time you press them.

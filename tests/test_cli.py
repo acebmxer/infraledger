@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.collectors import cli, cli_systems, device, ssh
+from app.collectors import cli, cli_systems, device, equipment, ssh
 from app.collectors.base import CollectorError, Observed, Refused
 from app.collectors.tls import NotTrusted
 from app.collectors.values import maker_key
@@ -195,5 +195,6 @@ def test_the_way_for_computers_points_to_this_one(start):
 
 
 def test_an_address_is_not_the_name_of_a_port():
-    assert cli.neighbour("Eth1/1", "", "3cec.ef30.0001", "3cec.ef30.0001").remote_port == ""
-    assert cli.neighbour("Eth1/1", "sw2", "Eth1/48", "3cec.ef30.0001").remote_port == "Eth1/48"
+    card = "3cec.ef30.0001"
+    assert equipment.neighbour("Eth1/1", "", card, card).remote_port == ""
+    assert equipment.neighbour("Eth1/1", "sw2", "Eth1/48", card).remote_port == "Eth1/48"
