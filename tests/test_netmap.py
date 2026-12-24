@@ -57,6 +57,9 @@ def lab(make, say):
         ("Ethernet1/47", "Eth1/47", True),
         ("Te1/0/1", "TenGigabitEthernet1/0/1", True),
         ("Port 11", "11", True),
+        ("0/11", "Port 11", True),
+        ("0/11", "Port 12", False),
+        ("1/11", "Port 11", False),
         ("mgmt0", "MGMT0", True),
         ("enp1s0", "enp1s0", True),
         ("Ethernet1/4", "Ethernet1/47", False),
@@ -162,6 +165,23 @@ def test_neighbours_that_could_not_be_read_stay(db, make, say):
     say(core, box("core", 1, near("1", "access", "9", 2)))
     say(core, box("core", 1, keep_links={"connected_to"}))
     assert lines(db) == [("access", "9", "core", "1", "reported")]
+
+
+def test_two_sources_that_tell_of_the_same_cables(db, make, say, reads):
+    """A controller and the switch itself, each with its own names of the ports."""
+    own, controller, other = make("own"), make("controller", "unifi"), make("other")
+    say(other, box("access", 2))
+    switch = box("core", 1, near("0/11", "access", "9", 2), near("0/12", "access", "10", 2))
+    told = [near("Port 11", "access", "Port 9", 2), near("", "access", "", 2)]
+    for _ in range(2):
+        say(own, switch)
+        say(controller, box("core", 1, *told, near("Port 3", "stranger", "eth0", 9), key="c"))
+        say(own, switch)
+    assert lines(db) == [
+        ("access", "10", "core", "0/12", "reported"),
+        ("access", "9", "core", "0/11", "reported"),
+        ("core", "Port 3", "stranger", "eth0", "reported"),
+    ]
 
 
 def test_retired_and_joined_devices(db, lab, editor):

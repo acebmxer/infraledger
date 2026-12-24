@@ -1,11 +1,12 @@
 # Computers over SSH
 
-InfraLedger signs in to a computer with SSH and reads its hardware, disks, network
-ports, addresses, operating system and installed packages. It runs a fixed list of
-commands that only read, and changes nothing.
+InfraLedger signs in to a computer with SSH and reads its hardware, disks, ZFS pools,
+network ports, addresses, [networks](devices.md#networks), operating system and installed
+packages. It runs a fixed list of commands that only read, and changes nothing.
 
-Tested with Debian 13, Fedora 45 and Alpine 3.25. Made for XCP-ng hosts, Synology,
-TrueNAS and FreeBSD too, but not yet tried on real ones.
+Tested with Debian 13, Fedora 45, Alpine 3.25 and TrueNAS 27.0.1. Made for XCP-ng hosts,
+Synology and FreeBSD too, but not yet tried on real ones. Reading ZFS pools over SSH is
+not yet tried on a real computer either.
 
 SSH is one of the ways to read a [device](devices.md). It can be combined with others,
 such as [SNMP](snmp.md).

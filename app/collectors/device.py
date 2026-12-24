@@ -29,8 +29,8 @@ from app.collectors.base import (
     WayRead,
 )
 from app.collectors.tls import NotTrusted
-from app.collectors.values import contradict, tells_apart
-from app.collectors.ways import SELF, WAYS
+from app.collectors.values import contradict, maker_key, tells_apart
+from app.collectors.ways import SELF, WAYS, Way
 
 log = logging.getLogger("infraledger.device")
 
@@ -137,7 +137,8 @@ def read(client: Client) -> Listing:
         for one in outcome.said or line.before:
             if one.external_id != SELF:
                 if line.way in fresh:
-                    others.setdefault(one.external_id, one)
+                    first = others.get(one.external_id)
+                    others[one.external_id] = _more(first, one) if first else one
                 else:
                     listing.also_present.add(one.external_id)
     told.sort(key=lambda pair: client.lines.index(pair[0]))
@@ -164,6 +165,24 @@ def _filled(now: Observed, before: Observed) -> Observed:
     kinds = {part.kind for part in now.parts}
     kept = [part for part in before.parts if part.kind in now.keep_parts - kinds]
     return replace(now, fields=fields, parts=[*now.parts, *kept])
+
+
+def _more(first: Observed, other: Observed) -> Observed:
+    """Something of the device, such as a pool, with what only a second way tells of it."""
+    facts = dict(other.facts) | {label: value for label, value in first.facts if value}
+    titles = {table.title for table in first.tables}
+    fields = other.fields | {key: value for key, value in first.fields.items() if value}
+    if first.kind == "network" and first.name == dict(first.facts).get("Port"):
+        # What a person called it says more than the name of its port.
+        fields["name"] = other.name
+    return replace(
+        first,
+        name=fields["name"],
+        fields=fields,
+        facts=list(facts.items()),
+        tables=[*first.tables, *(one for one in other.tables if one.title not in titles)],
+        identifiers=first.identifiers | other.identifiers,
+    )
 
 
 # ---- one record of several ----
@@ -270,6 +289,8 @@ def _same_parts(best: list[Part], other: list[Part]) -> tuple[list[Part], list[P
 # ---- which way tells what ----
 
 _NETWORK = {"Switch", "Router", "Access point"}
+# What a UniFi console knows of its devices.
+_FROM_UNIFI = {"model", "serial", "firmware", "ports", "addresses", "neighbours"}
 _SIMPLE = _NETWORK | {"Printer", "UPS", "PDU", "Other"}
 
 
@@ -291,6 +312,22 @@ def _part(kind: str) -> Callable[[Observed], bool]:
 
 def _healthy(one: Observed) -> bool:
     return any(row[-1] for table in one.tables if table.title == "Disks now" for row in table.rows)
+
+
+def fits(way: Way, one: Observed | None) -> bool:
+    """Whether a device can offer this way at all, as far as it is known what it is."""
+    if not way.system or one is None:
+        return True
+    system = one.fields.get("os", "")
+    if system and ("os", system) not in _VAGUE:
+        # TrueNAS is made from Debian, and some versions say only that.
+        return system.startswith((way.system, "Debian"))
+    return one.fields.get("device_type") not in _SIMPLE - {"Other"} and not is_unifi(one)
+
+
+def is_unifi(one: Observed | None) -> bool:
+    """Whether a UniFi console can tell more about it."""
+    return one is not None and maker_key(one.fields.get("manufacturer", "")) == "ubiquiti"
 
 
 @dataclass(frozen=True)
@@ -391,11 +428,15 @@ def origins(told: list[tuple[str, Observed, bool]]) -> list[Origin]:
         elif detail.expected(whole):
             how = []
             for name, way in WAYS.items():
+                if not whole.fields.get("os", "").startswith(way.system):
+                    continue
                 if key in way.tells and name not in used:
                     extra = f", {way.tells[key]}" if way.tells[key] else ""
                     how.append((f"reading it over {way.label} too{extra}", name))
                 elif way.tells.get(key) and detail.refused(used[name]):
                     how.append((f"{way.label} {way.tells[key]}", name))
+            if is_unifi(whole) and key in _FROM_UNIFI:
+                how.append(("adding its UniFi console as a source", "unifi"))
             if detail.typed:
                 how.append(("typing it in on its own page", ""))
             if not how:

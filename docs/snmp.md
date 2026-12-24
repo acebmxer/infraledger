@@ -11,7 +11,8 @@ standard tables are read from all, and some tables of the maker for Cisco, UniFi
 TrueNAS and Synology. Synology has not been tried on a real one yet.
 
 SNMP is one of the ways to read a [device](devices.md). It can be combined with others,
-such as [SSH](ssh.md).
+such as [SSH](ssh.md) or the [TrueNAS API](truenas.md). A UniFi console tells about all its
+devices at once: see [UniFi](unifi.md).
 
 ## 1. Let the device answer
 
@@ -43,6 +44,8 @@ As an admin:
 - **Parts**: power supplies, fans, modules, transceivers and network ports, with
   serial numbers where the device tells them. A part that is replaced shows in the
   history.
+- **Networks**: its VLANs, and the subnets it has an address in. See
+  [devices](devices.md#networks).
 - **Links**: a neighbour that a switch reports, and that is known here by its
   network card or serial number, is linked. A name alone is not enough. If the
   device at the other end is off, the link stays. The [network map](network-map.md)
@@ -52,7 +55,7 @@ As an admin:
   known are linked to it. These show the last reading and have no history.
 
 The disks of a NAS are not read over SNMP. Give the device a login for
-[SSH](ssh.md) as well to have them.
+[SSH](ssh.md) or, for a TrueNAS, its [API](truenas.md) as well to have them.
 
 ## Good to know
 

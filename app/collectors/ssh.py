@@ -19,10 +19,19 @@ from typing import Any
 
 import asyncssh
 
-from app.collectors import products
+from app.collectors import products, zfs
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused, Table
+from app.collectors.networks import Port, networks
 from app.collectors.tls import NotTrusted
-from app.collectors.values import mac, real, serial_key, size_text, tells_apart
+from app.collectors.values import (
+    HYPERVISORS,
+    INSIDE,
+    mac,
+    real,
+    serial_key,
+    size_text,
+    tells_apart,
+)
 
 # The library looks up the name of the user it runs as, and fails for one without a name,
 # as with "user:" in a Compose file. It is never sent.
@@ -72,6 +81,11 @@ _PACKAGES = (
     "elif command -v apk >/dev/null; then apk info -v; "
     "elif command -v pkg >/dev/null; then pkg query '%n %v'; fi"
 )
+# -L and -P: the disks by the names the system itself has for them.
+_POOLS = (
+    "[ -e /dev/zfs ] && command -v zpool >/dev/null || exit 0; "
+    "zpool list -Hp -o name,guid,size,free,health && echo == && zpool status -LP"
+)
 _LINUX = (
     _Command("release", "Operating system", "cat /etc/os-release"),
     _Command("kernel", "Kernel", "uname -r"),
@@ -114,7 +128,9 @@ _LINUX = (
     _Command("memory", "Memory", "cat /proc/meminfo"),
     _Command("nics", "Network ports", _NICS),
     _Command("addresses", "Addresses", "ip -o addr show"),
+    _Command("links", "VLANs", "ip -o -d link show 2>/dev/null || true"),
     _Command("disks", "Disks", _DISKS),
+    _Command("pools", "Storage pools", _POOLS),
     _Command("packages", "Packages", _PACKAGES),
 )
 _FREEBSD = (
@@ -127,6 +143,7 @@ _FREEBSD = (
     _Command("inside", "Virtual or not", "sysctl -n kern.vm_guest; sysctl -n security.jail.jailed"),
     _Command("nics", "Network ports and addresses", "ifconfig -a"),
     _Command("disks", "Disks", "geom disk list"),
+    _Command("pools", "Storage pools", _POOLS),
     _Command("packages", "Packages", _PACKAGES),
 )
 # Must stay word for word what docs/ssh.md allows for sudo.
@@ -371,7 +388,12 @@ def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
     answers = client.fetch()
     found: list[tuple[str, int | None, str]] = []
     for command in _LINUX if answers.system == "Linux" else _FREEBSD:
-        if command.key in ("board", "synology", "xen", "inside"):
+        if command.key == "pools":
+            pools = _Computer(answers).pools()
+            if pools or answers["pools"].status:
+                found.append((command.what, len(pools) or None, "" if pools else "no answer"))
+            continue
+        if command.key in ("board", "synology", "xen", "inside", "links"):
             continue  # only there on some, and used when it is
         answer = answers[command.key]
         count = len(answer.lines) if command.key == "packages" else int(bool(answer.lines))
@@ -391,7 +413,14 @@ def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
 def read(client: Client) -> Listing:
     answers = client.fetch()
     listing = Listing(scopes={""})
-    listing.objects.append(_Computer(answers).observe())
+    computer = _Computer(answers)
+    listing.objects.append(computer.observe())
+    if not computer.contained:
+        if answers["pools"].status:
+            listing.problems.append("Storage pools: the command failed.")
+            listing.complete = False
+        listing.objects += computer.pools()
+    listing.objects += computer.networks()
     for key, what in (("nics", "Network ports"), ("disks", "Disks")):
         # Some small systems have no lsblk at all; that is not a failure.
         if answers[key].status not in (0, _FAILED) or (key == "nics" and not answers[key].lines):
@@ -402,17 +431,42 @@ def read(client: Client) -> Listing:
 
 # ---- what the answers mean ----
 
+
+def _zpool_status(words: str) -> dict[str, list[zfs.Group]]:
+    """Per pool its groups, from the indented tree that is meant for people."""
+    found: dict[str, list[zfs.Group]] = {}
+    pool, use, inside = "", "data", False
+    for line in words.splitlines():
+        if named := re.match(r"\s*pool: (.+)", line):
+            pool, use, inside = named[1].strip(), "data", False
+            found[pool] = []
+        elif re.match(r"\s*NAME\s+STATE", line):
+            inside = True
+        elif inside and line.startswith("\t"):
+            depth = len(line) - len(line.lstrip("\t ")) - 1
+            cells = line.split()
+            name, state = cells[0], cells[1] if len(cells) > 1 else ""
+            # A disk that is missing has only a number.
+            disk = name.startswith("/dev/") or name.isdigit()
+            if depth == 0:
+                use = "data" if name == pool else name
+            elif disk and (depth == 2 or not found[pool]):
+                found[pool].append(zfs.Group(use, "", [(zfs.disk_name(name), state)]))
+            elif depth == 2:
+                found[pool].append(zfs.Group(use, name.partition("-")[0], []))
+            elif disk:
+                found[pool][-1].disks.append((zfs.disk_name(name), state))
+        elif not line.strip() or not line.startswith("\t"):
+            inside = False
+    return found
+
+
 # As SMBIOS numbers them.
 _CHASSIS = {
     "Computer": {3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 30, 31, 32, 35, 36},
     "Server": {17, 23, 25, 28, 29},
 }
 _CONTAINERS = {"lxc", "lxc-libvirt", "docker", "podman", "container", "openvz", "systemd-nspawn"}
-_HYPERVISORS = re.compile(
-    r"xen|qemu|kvm|vmware|innotek|virtualbox|bochs|parallels|bhyve|openstack|amazon ec2"
-    r"|google compute|virtual machine|hvm domu|red hat.*rhev|standard pc",
-    re.IGNORECASE,
-)
 
 
 def _sections(text: str) -> list[tuple[str, dict[str, str]]]:
@@ -454,7 +508,7 @@ class _Computer:
         self.virtual = not self.host and (
             self.contained
             or guest
-            or bool(_HYPERVISORS.search(maker))
+            or bool(HYPERVISORS.search(maker))
             or bool(self.xen.get("uuid", "").strip("0-"))
         )
 
@@ -610,13 +664,65 @@ class _Computer:
                 address = ipaddress.ip_address(raw.split("/")[0].split("%")[0])
             except ValueError:
                 continue
-            inside = re.match(r"docker|br-|veth|virbr|cni|podman|lxc|incus|flannel|cali", name)
-            if inside or address.is_loopback or address.is_link_local:
+            if INSIDE.match(name) or address.is_loopback or address.is_link_local:
                 continue
             into = v4 if address.version == 4 else v6
             if str(address) not in into:
                 into.append(str(address))
         return v4, v6
+
+    def networks(self) -> list[Observed]:
+        """Those it is in: ports, VLANs, bridges and bonds."""
+        found = self._linux_ports() if self.linux else self._freebsd_ports()
+        return networks(SELF, found, {})
+
+    def _linux_ports(self) -> list[Port]:
+        ports: dict[str, Port] = {}
+        for line in self.answers["links"].lines:
+            told = re.match(r"\d+: ([^\s:@]+)(?:@([^\s:]+))?: ", line)
+            if not told:
+                continue
+            tag = re.search(r"\bvlan protocol \S+ id (\d+)", line)
+            mtu = re.search(r"\bmtu (\d+)", line)
+            words = re.search(r"\\\s+alias ([^\\]+)", line)
+            ports[told[1]] = Port(
+                told[1],
+                vlan=int(tag[1]) if tag else 0,
+                words=words[1].strip() if words else "",
+                parent=told[2] or "" if tag else "",
+                mtu=int(mtu[1]) if mtu else 0,
+            )
+        for line in self.answers["links"].lines:
+            told = re.match(r"\d+: ([^\s:@]+).*? master (\S+)", line)
+            if told and told[2] in ports:
+                ports[told[2]].members.append(told[1])
+        for line in self.answers["addresses"].lines:
+            words = line.split()
+            if len(words) > 3 and words[2] in ("inet", "inet6") and "temporary" not in words:
+                ports.setdefault(words[1], Port(words[1])).addresses.append(words[3])
+        return list(ports.values())
+
+    def _freebsd_ports(self) -> list[Port]:
+        found = []
+        for name, block in self._ifconfig():
+            tag = re.search(r"\bvlan: (\d+)", block)
+            mtu = re.search(r"\bmtu (\d+)", block)
+            words = re.search(r"^\s+description: (.+)$", block, re.MULTILINE)
+            parent = re.search(r"\bparent interface: (\S+)", block)
+            port = Port(
+                name,
+                vlan=int(tag[1]) if tag else 0,
+                words=words[1].strip() if words else "",
+                parent=parent[1] if parent and tag else "",
+                members=re.findall(r"^\s+member: (\S+)", block, re.MULTILINE),
+                mtu=int(mtu[1]) if mtu else 0,
+            )
+            for address, mask in re.findall(r"\binet ([0-9.]+) netmask 0x([0-9a-f]{8})", block):
+                port.addresses.append(f"{address}/{int(mask, 16).bit_count()}")
+            for address, size in re.findall(r"\binet6 ([0-9a-f:]+) prefixlen (\d+)", block):
+                port.addresses.append(f"{address}/{size}")
+            found.append(port)
+        return found
 
     # -- health of disks --
 
@@ -640,6 +746,21 @@ class _Computer:
         if isinstance(worn, int):
             words.append(f"{worn}% worn")
         return ", ".join(words)
+
+    def pools(self) -> list[Observed]:
+        """The ZFS pools, each made of groups of disks."""
+        listed, _, status = self.answers["pools"].out.partition("\n==\n")
+        groups = _zpool_status(status)
+        serials = {row["NAME"]: real(row.get("SERIAL")) for row in self.answers.disks()}
+        found = []
+        for line in listed.splitlines():
+            cells = line.strip().split("\t")
+            if len(cells) != 5:
+                continue
+            name, guid, size, free, state = cells
+            sizes = [int(one) if one.isdigit() else 0 for one in (size, free)]
+            found.append(zfs.pool(SELF, name, guid, *sizes, state, groups.get(name, []), serials))
+        return found
 
     # -- all of it --
 

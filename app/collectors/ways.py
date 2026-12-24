@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import ModuleType
 
-from app.collectors import snmp, ssh
+from app.collectors import snmp, ssh, truenas
 
 SELF = "self"
 
@@ -37,8 +37,11 @@ class Way:
     # Which details of app/collectors/device.py it can tell, and what each takes besides
     # the login, if anything.
     tells: Mapping[str, str] = field(default_factory=dict)
-    # What proves that it is the right device: a host_key an admin trusts, or nothing.
+    # What proves that it is the right device: a host_key or certificate an admin trusts, or
+    # nothing.
     proof: str = ""
+    # Only for devices with this system: how its name starts. It is suggested for no others.
+    system: str = ""
 
 
 _ROOT = "with the rights from step 3 of its guide"
@@ -67,6 +70,28 @@ WAYS = {
             "packages": "",
         },
         proof="host_key",
+    ),
+    "truenas": Way(
+        "TrueNAS API",
+        truenas,
+        ("token",),
+        443,
+        "truenas.md",
+        250,
+        "For a TrueNAS of version 25.04 or newer, over its own API. The key of a user that may "
+        "only read.",
+        {
+            "model": "",
+            "serial": "",
+            "os": "",
+            "processors": "",
+            "memory": "",
+            "disks": "",
+            "ports": "",
+            "addresses": "",
+        },
+        proof="certificate",
+        system="TrueNAS",
     ),
     "snmp": Way(
         "SNMP",

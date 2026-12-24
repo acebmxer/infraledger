@@ -39,7 +39,7 @@ KINDS: dict[str, tuple[str, tuple[LoginField, ...]]] = {
         "Username and password",
         (LoginField("username", "Username"), LoginField("password", "Password", secret=True)),
     ),
-    "token": ("API token", (LoginField("token", "Token", secret=True),)),
+    "token": ("API token or key", (LoginField("token", "Token", secret=True),)),
     "ssh_key": (
         "SSH key",
         (

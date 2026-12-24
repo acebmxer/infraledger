@@ -77,7 +77,7 @@
     <tr>
       <td class="nowrap">{{ one.label }}</td>
       <td>{% if one.way %}{{ one.way }}{% if one.old %} <span class="dim">(from an earlier reading)</span>{% endif %}{% else %}<span class="badge badge-warn">Not told</span>{% endif %}</td>
-      <td class="long">{% for words, way in one.how %}{% set words = words[0]|upper ~ words[1:] if loop.first else words %}{% if way %}<a href="https://github.com/acebmxer/infraledger/blob/dev/docs/{{ way_kinds[way].guide }}">{{ words }}</a>{% else %}{{ words }}{% endif %}{% if not loop.last %}, or {% endif %}{% endfor %}</td>
+      <td class="long">{% for words, way in one.how %}{% set words = words[0]|upper ~ words[1:] if loop.first else words %}{% if way %}<a href="https://github.com/acebmxer/infraledger/blob/dev/docs/{{ "unifi.md" if way == "unifi" else way_kinds[way].guide }}">{{ words }}</a>{% else %}{{ words }}{% endif %}{% if not loop.last %}, or {% endif %}{% endfor %}</td>
     </tr>
     {% endfor %}
   </tbody>

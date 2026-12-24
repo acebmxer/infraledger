@@ -60,6 +60,16 @@ def serial_key(maker: str, serial: str) -> str:
     return f"{by}:{number}" if number and by else ""
 
 
+# How the maker or model of a virtual machine is written.
+HYPERVISORS = re.compile(
+    r"xen|qemu|kvm|vmware|innotek|virtualbox|bochs|parallels|bhyve|openstack|amazon ec2"
+    r"|google compute|virtual machine|hvm domu|red hat.*rhev|standard pc",
+    re.IGNORECASE,
+)
+# Network ports that exist only inside a computer: those of its containers and guests.
+INSIDE = re.compile(r"docker|br-|veth|virbr|cni|podman|lxc|incus|flannel|cali")
+
+
 # ---- MAC addresses ----
 
 # Used by many devices at once: router redundancy and containers.

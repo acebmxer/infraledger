@@ -74,16 +74,27 @@ def sheets(found: Contents) -> list[dict[str, Any]]:
     if found.found:
         rows = [
             [
-                record.external_id,
-                name,
-                ports or "Only ping",
-                _time(found, record.last_seen_at),
-                owner[1] if owner else "Not recorded yet",
-                record.source.name,
+                one.address,
+                one.card,
+                one.name,
+                one.maker,
+                one.ports or "Only ping",
+                _time(found, one.record.last_seen_at),
+                one.owner[1] if one.owner else "Not recorded yet",
+                one.record.source.name,
             ]
-            for record, name, ports, owner in found.found
+            for one in found.found
         ]
-        columns = ("Address", "Name", "What answers", "Last answered", "Recorded as", "Found by")
+        columns = (
+            "Address",
+            "MAC address",
+            "Name",
+            "Maker",
+            "What answers, or how it is connected",
+            "Last seen",
+            "Recorded as",
+            "Found by",
+        )
         result.append(_sheet("Found in networks", columns, rows))
     if found.changes is not None:
         result.append(_change_sheet(found))

@@ -16,6 +16,7 @@ from typing import Any
 
 from app.collectors import products
 from app.collectors.base import CollectorError, Listing, Neighbour, Observed, Part, Table
+from app.collectors.networks import Port, networks
 from app.collectors.snmp_client import Oid, Session, Unanswered
 from app.collectors.values import mac, made_up, real, serial_key, size_text, tells_apart
 
@@ -45,7 +46,7 @@ _TABLES: dict[str, dict[str, str]] = {
         "if_speed": "1.3.6.1.2.1.31.1.1.1.15",
         "if_alias": "1.3.6.1.2.1.31.1.1.1.18",
     },
-    "Addresses": {"ip_port": "1.3.6.1.2.1.4.20.1.2"},
+    "Addresses": {"ip_port": "1.3.6.1.2.1.4.20.1.2", "ip_mask": "1.3.6.1.2.1.4.20.1.3"},
     "Hardware parts": {
         "part_descr": "1.3.6.1.2.1.47.1.1.1.1.2",
         "part_class": "1.3.6.1.2.1.47.1.1.1.1.5",
@@ -222,7 +223,8 @@ def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
 def read(client: Client) -> Listing:
     system, tables, broken = client.fetch()
     listing = Listing(scopes={""})
-    listing.objects.append(_Device(client.where, system, tables, set(broken)).observe())
+    device = _Device(client.where, system, tables, set(broken))
+    listing.objects += [device.observe(), *device.networks()]
     listing.problems = [f"{group}: {why}." for group, why in broken.items()]
     listing.complete = not broken
     return listing
@@ -305,6 +307,28 @@ class _Device:
             return found
         # The one it is reached at is certain, and the one people know.
         return [reached, *(address for address in found if address != reached)]
+
+    def _vlans(self) -> dict[int, str]:
+        names = {key[-1]: _words(v) for key, v in self.tables["vlan_name_cisco"].items()}
+        names |= {key[-1]: _words(v) for key, v in self.tables["vlan_name"].items()}
+        return names
+
+    def networks(self) -> list[Observed]:
+        """Its VLANs, and the networks its own addresses are in."""
+        if self.broken & {"Network ports", "Addresses", "VLANs"}:
+            return []  # Half of it would pass for something else. What is recorded stays.
+        ports = {
+            number: Port(port["name"], words=port["alias"]) for number, port in self.ports.items()
+        }
+        for key, number in self.tables["ip_port"].items():
+            mask = self.tables["ip_mask"].get(key)
+            if len(key) == 4 and max(key) < 256 and isinstance(mask, bytes) and len(mask) == 4:
+                if number in ports:
+                    size = int.from_bytes(mask).bit_count()
+                    ports[number].addresses.append(f"{'.'.join(map(str, key))}/{size}")
+        # Cisco keeps 1002 to 1005 for networks of the past; every switch lists them.
+        vlans = {n: name for n, name in self._vlans().items() if not 1002 <= n <= 1005}
+        return networks(SELF, ports.values(), vlans)
 
     # -- hardware --
 
@@ -582,8 +606,7 @@ class _Device:
             for p in self.ports.values()
             if p["real"]
         ]
-        names = {key[-1]: _words(v) for key, v in self.tables["vlan_name_cisco"].items()}
-        names |= {key[-1]: _words(v) for key, v in self.tables["vlan_name"].items()}
+        names = self._vlans()
         bridge = self.column("bridge_port")
         seen = [
             (str(key[0]), mac(bytes(key[1:])), self._port_name(bridge.get(value, value)))

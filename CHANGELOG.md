@@ -12,8 +12,23 @@ what changes in it.
 
 ### Added
 
+- **UniFi.** One API key reads everything that a UniFi console manages: gateways,
+  switches, access points, networks, Wi-Fi networks and connected clients. The devices
+  and networks become assets with their ports and cables, and clients can be recorded
+  with one click (#2). See [the guide](docs/unifi.md).
+- **TrueNAS API.** A TrueNAS can be read with an API key: system, disks and their pools,
+  ports, networks, apps, virtual machines and alerts, alone or together with SSH and SNMP
+  (#2). See [the guide](docs/truenas.md).
+- **Networks of every device.** Switches, gateways, NAS units, computers and any other
+  device list their VLANs and subnets, read over SNMP, SSH or the TrueNAS API. The Networks
+  page has a section for each source, so those of one device are apart from another's (#2).
+- **Storage pools, and the device a storage is on.** ZFS pools of a TrueNAS or another
+  server, read over the TrueNAS API or SSH, are listed under Storage with their
+  capacity, state, layout and disks. The Storage page has a section for each source that
+  reports storage, such as Xen Orchestra and each NAS. Every storage shows the device it
+  is on, and the page of a device lists its storage (#3).
 - **One device, every way it offers.** A device is added once with a login for each way
-  it can be read, SSH and SNMP so far, and what they tell becomes one record. What one
+  it can be read, SSH, SNMP and the TrueNAS API so far, and what they tell becomes one record. What one
   way lacks comes from the other, and a way that does not answer takes nothing with it.
   The source shows where each detail comes from and what would give the missing ones.
   Sources over SSH or SNMP that were set up before keep working, with their history (#2).

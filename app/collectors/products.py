@@ -67,6 +67,7 @@ PRODUCTS = (
             "U6": "Access point",
             "U7": "Access point",
             "UAP": "Access point",
+            "UX": "Router",
         },
     ),
     Product(
@@ -122,6 +123,12 @@ def by_description(about: str) -> tuple[Product, re.Match] | None:
         if one.about and (found := one.about.match(about)):
             return one, found
     return None
+
+
+def type_of_model(name: str, model: str) -> str:
+    """What a model of the product ``name`` is, by how it starts, or empty."""
+    types = next(one.types for one in PRODUCTS if one.name == name)
+    return types.get(re.split(r"[\s-]", model.strip().upper())[0], "")
 
 
 def type_of_system(os: str) -> str:

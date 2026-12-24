@@ -272,7 +272,7 @@ def _other_records(db: Session, found: Contents, source: Source | None) -> None:
         query = query.where(SourceRecord.source_id == source.id)
     rows = db.scalars(query).all()
     found.jobs = [row for row in rows if row.raw.get("kind") == "backup_job"]
-    answered = [row for row in rows if row.source.kind == "discovery"]
+    answered = [row for row in rows if row.raw.get("kind") == "found"]
     if answered:
         devices = sources.found_devices(db, answered)
         found.found = [*devices["new"], *devices["known"]]

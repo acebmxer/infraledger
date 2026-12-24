@@ -26,6 +26,7 @@ HOW = {
     "suggested": "Suggested",
 }
 _SEEN = "MAC addresses seen"
+_SLOT_0 = re.compile(r"^0/(?=\d+$)")
 _PORT = re.compile(r"([a-z][a-z _-]*)?(\d[\d/.:]*)")
 
 
@@ -71,8 +72,8 @@ class _Claim:
 
 def same_port(one: str, other: str) -> bool:
     """Whether two names mean the same port: "Te1/0/1" is "TenGigabitEthernet1/0/1", and
-    "Port 11" is "11"."""
-    one, other = one.strip().lower(), other.strip().lower()
+    "Port 11" is "11", as is "0/11" on a switch that counts its slots as well."""
+    one, other = (_SLOT_0.sub("", name.strip().lower()) for name in (one, other))
     if not one or not other:
         return False
     first, second = _PORT.fullmatch(one), _PORT.fullmatch(other)
@@ -103,6 +104,25 @@ def _pair(
         yield from ((mine, None) for mine in ours)
     else:
         yield from ((None, other) for other in theirs)
+
+
+def _add_claim(claims: list[_Claim], new: _Claim) -> None:
+    """Of one cable each source may tell. The first one that names its port is kept."""
+    for place, one in enumerate(claims):
+        if one.source == new.source:
+            if (one.port, one.to) == (new.port, new.to):
+                return
+            continue
+        if same_port(one.port, new.port) or same_port(one.to, new.to):
+            if not (one.port and one.to) and new.port and new.to:
+                claims[place] = new
+            return
+    claims.append(new)
+
+
+def _with_ports(claims: list[_Claim]) -> list[_Claim]:
+    """Without those that name no port, when another one does."""
+    return [one for one in claims if one.port] or claims
 
 
 class _Builder:
@@ -175,9 +195,9 @@ class _Builder:
 
     def _reported(self) -> set[tuple[int, str]]:
         """Adds the lines. Returns the ports that they are on."""
-        claims: dict[tuple[int, int], dict[tuple[str, str], _Claim]] = defaultdict(dict)
+        claims: dict[tuple[int, int], list[_Claim]] = defaultdict(list)
         busy: set[tuple[int, str]] = set()
-        strangers: set[tuple[int, str, str]] = set()
+        strangers: dict[tuple[int, str], list[_Claim]] = defaultdict(list)
         since = self._recorded_since()
         for record, source in self.records:
             me = record.asset_id
@@ -191,24 +211,24 @@ class _Builder:
                 if other == me:
                     continue
                 if other in self.assets:
-                    claims[me, other].setdefault((port, to), _Claim(port, to, source))
+                    _add_claim(claims[me, other], _Claim(port, to, source))
                     continue
                 key = f"n{one['key'] or f'{me}:{port}:{name}'}"
-                if (me, port, key) in strangers:
-                    continue
-                strangers.add((me, port, key))
-                node = self.nodes.setdefault(key, Node(key, name, ""))
-                self.lines.append(
-                    Line(self._known(me), node, "reported", port, to, f"Told by {source}")
-                )
+                self.nodes.setdefault(key, Node(key, name, ""))
+                _add_claim(strangers[me, key], _Claim(port, to, source))
             for port, asset_id in record.raw.get("cables", {}).items():
                 # The other end is switched off, and was here when it was last on.
                 other = self._final(asset_id)
                 if port not in told and other in self.assets and other != me:
                     busy.add((me, port))
-                    claims[me, other].setdefault((port, ""), _Claim(port, "", source, quiet=True))
+                    _add_claim(claims[me, other], _Claim(port, "", source, quiet=True))
+        for (me, key), told in strangers.items():
+            for one in _with_ports(told):
+                note = f"Told by {one.source}"
+                ends = self._known(me), self.nodes[key]
+                self.lines.append(Line(*ends, "reported", one.port, one.to, note))
         for low, high in sorted({tuple(sorted(pair)) for pair in claims}):
-            ours, theirs = (list(claims.get(p, {}).values()) for p in ((low, high), (high, low)))
+            ours, theirs = (_with_ports(claims.get(p, [])) for p in ((low, high), (high, low)))
             for mine, other in _pair(ours, theirs):
                 told = [one for one in (mine, other) if one]
                 note = "Told by " + " and ".join(dict.fromkeys(one.source for one in told))

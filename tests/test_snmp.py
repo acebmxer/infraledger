@@ -108,7 +108,7 @@ def test_a_table_that_fails_leaves_the_rest_and_says_so(start, monkeypatch):
     found = listing(fake)
     assert not found.complete
     assert [line.partition(":")[0] for line in found.problems] == ["Hardware parts", "Neighbours"]
-    (device,) = found.objects
+    device = found.objects[0]
     assert device.fields["name"] == "device-2" and len(parts(device, "port")) > 4
     # What could not be told stays as it was.
     assert {"psu", "transceiver"} <= device.keep_parts and "connected_to" in device.keep_links

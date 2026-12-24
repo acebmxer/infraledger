@@ -7,7 +7,7 @@
 {% if offered %}
 <section class="card">
   <h2 class="card-title">{{ "The certificate has changed" if replaces else "Unknown certificate" }}</h2>
-  <p class="lead">{% if replaces %}The server shows another certificate than the one that was trusted. That is normal after it was renewed, and a warning sign otherwise.{% else %}{{ address }} uses a certificate that no known authority vouches for under that address. That is usual when a server makes its own.{% endif %} Compare the fingerprint with the server's own before trusting it: whoever holds this certificate gets the {{ "login" if source.kind == "ad" else "token" }}.</p>
+  <p class="lead">{% if replaces %}The server shows another certificate than the one that was trusted. That is normal after it was renewed, and a warning sign otherwise.{% else %}{{ address }} uses a certificate that no known authority vouches for under that address. That is usual when a server makes its own.{% endif %} Compare the fingerprint with the server's own before trusting it: whoever holds this certificate gets the {{ {"ad": "login", "unifi": "API key"}.get(source.kind, "token") }}.</p>
   <dl class="facts">
     {% for label, value in offered.about %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
     <dt>SHA-256 fingerprint</dt><dd class="mono">{{ offered.fingerprint }}</dd>
@@ -20,7 +20,7 @@
   </form>
 </section>
 {% elif found %}
-<p class="alert {{ 'alert-ok' if found|rejectattr(2)|list|length == found|length else 'alert-warn' }}" role="status">{% if found|rejectattr(2)|list|length == found|length %}Everything can be read.{% else %}Connected, but not everything can be read. What is missing below stays unrecorded.{% endif %}{% if "token" in kind.logins %} The token {{ "works until " ~ when(expires) if expires else "gives no end date" }}.{% endif %}</p>
+<p class="alert {{ 'alert-ok' if found|rejectattr(2)|list|length == found|length else 'alert-warn' }}" role="status">{% if found|rejectattr(2)|list|length == found|length %}Everything can be read.{% else %}Connected, but not everything can be read. What is missing below stays unrecorded.{% endif %}{% if source.kind == "xo" %} The token {{ "works until " ~ when(expires) if expires else "gives no end date" }}.{% endif %}</p>
 <section class="card card-flush">
   {{ check_table(found) }}
 </section>

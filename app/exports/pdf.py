@@ -280,14 +280,14 @@ def _others(found: Contents) -> list[dict[str, Any]]:
     if found.found:
         rows = [
             [
-                record.external_id,
-                name,
-                ports or "Only ping",
-                found.when(record.last_seen_at),
-                owner[1] if owner else "Not recorded yet",
+                one.address or one.card,
+                one.name,
+                one.ports or "Only ping",
+                found.when(one.record.last_seen_at),
+                one.owner[1] if one.owner else "Not recorded yet",
             ]
-            for record, name, ports, owner in found.found
+            for one in found.found
         ]
-        columns = ("Address", "Name", "What answers", "Last answered", "Recorded as")
+        columns = ("Address", "Name", "What answers, or how connected", "Last seen", "Recorded as")
         result.append(_table("Found in networks", columns, rows))
     return result

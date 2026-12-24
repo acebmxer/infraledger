@@ -8,12 +8,13 @@ together or not at all.
 from __future__ import annotations
 
 import datetime as dt
+from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import ColumnElement, Select, delete, func, or_, select, text, tuple_, update
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, defer, joinedload
 
 from app.collectors.base import Part
 from app.fields import (
@@ -166,6 +167,32 @@ def listed(kind: str = "", status: str = "all", q: str = "", *, people: bool) ->
     if q.strip():
         query = query.where(contains(q))
     return query
+
+
+def by_source(db: Session, assets: Iterable[Asset]) -> list[tuple[Source | None, list[Asset]]]:
+    """The assets apart for each source that reports them, by the name of the source. Last,
+    under None, those that no source reports. What two sources report is under both."""
+    assets = list(assets)
+    told: dict[int, dict[int, SourceRecord]] = defaultdict(dict)
+    for record in db.scalars(
+        select(SourceRecord)
+        .where(SourceRecord.asset_id.in_([one.id for one in assets]))
+        .options(joinedload(SourceRecord.source), defer(SourceRecord.raw))
+        .order_by(SourceRecord.gone_at.is_(None), SourceRecord.id)
+    ):
+        told[record.asset_id][record.source_id] = record
+    found: dict[int, tuple[Source | None, list[Asset]]] = {}
+    alone = []
+    for one in assets:
+        records = told[one.id].values()
+        # A source that no longer has it counts only when no other source does.
+        records = [record for record in records if record.gone_at is None] or records
+        for record in records:
+            found.setdefault(record.source_id, (record.source, []))[1].append(one)
+        if not records:
+            alone.append(one)
+    groups = sorted(found.values(), key=lambda group: (group[0].name.lower(), group[0].id))
+    return [*groups, (None, alone)] if alone else groups
 
 
 def history(

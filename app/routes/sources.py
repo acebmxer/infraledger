@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app import audit, credentials, sources, sync
 from app.assets import Actor
 from app.collectors import device
-from app.collectors.base import CollectorError
+from app.collectors.base import CollectorError, Refused
 from app.collectors.tls import NotTrusted
 from app.collectors.ways import WAYS
 from app.config import Settings
@@ -112,7 +112,10 @@ def _show(
         why_waiting=sync.why_waiting,
         jobs=[row for row in others if row.raw.get("kind") == "backup_job"],
         described=_described(db, source) if KINDS[source.kind].single else [],
-        found=sources.found_devices(db, others) if source.kind == "discovery" else None,
+        found=sources.found_devices(db, [row for row in others if row.raw.get("kind") == "found"])
+        if source.kind in ("discovery", "unifi")
+        else None,
+        wifi=[row for row in others if row.raw.get("kind") == "wifi"],
         asset_kinds=ASSET_KINDS,
         may_delete=not sources.has_records(db, source),
         status=status,
@@ -127,6 +130,7 @@ def _described(db: Session, source: Source) -> list[Asset]:
             select(Asset)
             .join(SourceRecord, SourceRecord.asset_id == Asset.id)
             .where(SourceRecord.source_id == source.id, Asset.status != "joined")
+            .where(Asset.kind.not_in(("network", "storage")))  # what it has or is in
             .order_by(SourceRecord.last_seen_at.desc())
         )
     )
@@ -162,7 +166,8 @@ def _form(
         kinds=KINDS,
         logins=logins,
         login_kinds={key: credentials.KINDS[key][0] for key in wanted},
-        way_kinds=WAYS,
+        way_kinds=sources.fitting_ways(source),
+        unifi=device.is_unifi(sources.told_device(source)),
         intervals=INTERVALS,
         ways=DIRECTORY_WAYS,
         filled=filled,
@@ -178,6 +183,8 @@ def new(
     if kind not in KINDS:
         raise HTTPException(404)
     filled = {"interval_minutes": str(KINDS[kind].interval), "name": name, "address": address}
+    if address and KINDS[kind].logins == ("token",):
+        filled["url"] = f"https://{address}"
     return _form(request, db, caller, kind, None, filled)
 
 
@@ -296,13 +303,18 @@ def test(
     try:
         with sources.open_client(db, source, settings) as client:
             found, expires = sources.collector(source).check(client)
+        sources.forget_refusal(source)
     except CollectorError as exc:
         error = str(exc)
+        if isinstance(exc, Refused):
+            # It counts here too, so that the next sync does not try it at once.
+            sources.note_refusal(source, error)
         if isinstance(exc, NotTrusted):
             try:
                 offered = sources.offer(source)
             except CollectorError as problem:
                 error = str(problem)
+    db.commit()
     return page(
         request,
         "source_test.html",
@@ -346,7 +358,7 @@ def _test_device(
         checks=checks,
         unopened=unopened,
         offers=offers,
-        known={way.way for way in source.ways if way.settings.get("host_key")},
+        known={way.way for way in source.ways if sources.trusted(way)},
         origins=origins,
         way_kinds=WAYS,
         works=any(not one.error for one in checks),
@@ -362,9 +374,10 @@ def trust(request: Request, db: Db, caller: Admin, form: CheckedForm, source_id:
     other."""
     source = _load(db, source_id)
     way = sources.way_of(source, form.get("way", "")) if source.kind == "device" else None
-    if not (source.kind in ("xo", "ad") or (way and WAYS[way.way].proof)):
+    proof = WAYS[way.way].proof if way else "certificate"
+    if not (source.kind in ("xo", "unifi", "ad") or (way and proof)):
         raise HTTPException(404)
-    what = "host key" if way else "certificate"
+    what = proof.replace("_", " ")
     error = f"The server showed another {what} this time. Look at it again."
     try:
         offered = sources.offer(source, way)

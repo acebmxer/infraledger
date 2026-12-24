@@ -12,7 +12,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app import assets as ledger
-from app import matching
+from app import matching, storage
 from app.assets import Actor, AssetError
 from app.dependencies import (
     AppSettings,
@@ -55,12 +55,14 @@ from app.models import (
     Source,
     SourceRecord,
 )
-from app.paging import PageNumber, take_page
+from app.paging import Found, PageNumber, take_page
 
 router = APIRouter(prefix="/assets")
 
 Short = Annotated[str, Query(max_length=200)]
 _BY_HAND = {key: kind for key, kind in KINDS.items() if not kind.directory}
+# Several sources tell of these from their own side, each in a section of its own.
+_SECTIONED = ("network", "storage")
 _LINK_RESULTS = 25
 _HISTORY_ON_PAGE = 100
 _MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
@@ -122,17 +124,24 @@ def asset_list(
     if kind in PRIVATE_KINDS and not caller.may("editor"):
         raise Forbidden(caller.user, "editor")
     query = ledger.listed(kind, status, q, people=caller.may("editor"))
-    found = take_page(db, query, number)
+    if kind in _SECTIONED:
+        # Not in pages: a section would be cut in two.
+        found = Found(list(db.scalars(query)), 1, False)
+    else:
+        found = take_page(db, query, number)
     columns = KINDS[kind].columns if kind else ()
     return page(
         request,
         "assets.html",
         caller,
         found=found,
+        sectioned=kind in _SECTIONED,
         columns=[field for field in KINDS[kind].fields if field.key in columns] if kind else [],
         accounts=ledger.accounts_of(db, [asset.id for asset in found.rows])
         if kind == MACHINE_ACCOUNT
         else {},
+        devices=storage.devices_of(db, found.rows) if kind == "storage" else {},
+        sections=ledger.by_source(db, found.rows) if kind in _SECTIONED else [(None, found.rows)],
         kinds=KINDS,
         statuses=ledger.STATUSES,
         chosen={"kind": kind, "status": status, "q": q},
@@ -199,6 +208,10 @@ def _show(
         ],
         listed_heads=LISTED_HEADS,
         **_rack_context(db, asset),
+        on_device=storage.devices_of(db, [asset]).get(asset.id),
+        storages=ledger.by_source(db, storage.on_device(db, asset))
+        if asset.kind in MACHINE_KINDS
+        else [],
         may_join=asset.kind == MACHINE_ACCOUNT or not KINDS[asset.kind].directory,
         accounts_only={record.id for record in records if _account_only(asset, record)},
         part_kinds=COMPONENT_KINDS,
@@ -278,10 +291,11 @@ def new(
     kind: str = "device",
     name: Short = "",
     ip_address: Short = "",
+    mac_address: Short = "",
 ) -> Response:
     if kind not in _BY_HAND:
         raise HTTPException(404)
-    filled = {"name": name, "ip_address": ip_address}
+    filled = {"name": name, "ip_address": ip_address, "mac_address": mac_address}
     return page(
         request,
         "asset_edit.html",

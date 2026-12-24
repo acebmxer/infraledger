@@ -7,8 +7,12 @@ they tell. It only reads.
 The ways so far:
 
 - **[SSH](ssh.md)**, for computers, servers and NAS units.
+- **[TrueNAS API](truenas.md)**, for a TrueNAS, with an API key.
 - **[SNMP](snmp.md)**, for switches, access points, printers, power units and most other
   network devices, and for many servers and NAS units too.
+
+UniFi devices can be read all at once from their console instead, or as well: see
+[UniFi](unifi.md).
 
 ## Add a device
 
@@ -19,7 +23,8 @@ As an admin:
 2. **Sources > Add a source > Device**, with the address. Under **Ways to read it**,
    choose the stored login for each way. The others stay on **Not used**. Fill in a port
    only when the device uses an unusual one.
-3. The next page tries every way at once. For SSH, compare the host key and trust it.
+3. The next page tries every way at once. For SSH, compare the host key and trust it;
+   for the TrueNAS API, the certificate.
 4. The list **Together** shows for every detail which way it comes from. For what is
    missing, it says what would give it: another way, more rights, or typing it in.
 
@@ -27,15 +32,43 @@ A way can be added later, or taken away: open the source and choose **Edit**.
 
 ## How it becomes one record
 
-- Each detail comes from the best way that has it: SSH goes before SNMP. What the first
-  lacks, such as a serial number that only root may read, comes from the next.
+- Each detail comes from the best way that has it: SSH goes before the TrueNAS API,
+  and that before SNMP. What the first lacks, such as a serial number that only root may
+  read, comes from the next.
 - When a way does not answer, what it told before stays, and the others are still read.
   The source then says what went wrong.
 - When a way is taken away, what it told stays too.
 - When two ways turn out to reach different devices, such as behind one shared address,
   they are not mixed. Only the first is used, and the source says so.
 - Two sources for the same device, one for each way, work as well: they
-  [become one asset](duplicates.md). One source with both ways is less to look after.
+  [become one asset](duplicates.md). One source with all ways is less to look after.
+
+## Storage
+
+The ZFS pools of a device are read over [SSH](ssh.md) or the [TrueNAS API](truenas.md) and
+listed under **Storage**. That page has a section of its own for each source, so the
+shares that Xen Orchestra reports are apart from the pools of the NAS they are on. Storage
+added by hand is in the last section. **On device** says what a storage is on:
+
+- the device that reports the pool;
+- for a share, such as one that Xen Orchestra reports, the one device with that address;
+- for a storage without an address, the host that uses it, if it is only one.
+
+It stays empty when that is not certain. The page of the device lists the same under
+**Storage on it**, also apart for each source.
+
+## Networks
+
+Every device that has networks lists them under **Networks**, in a section of its own,
+whichever way it is read:
+
+- each VLAN of a switch, by the name it has there;
+- each port, VLAN, bridge or bond with an address, with its subnet. It has the
+  description that someone gave it on the device, or else the name of the port.
+
+The same VLAN on a switch, a gateway and a NAS is listed once for each of them, because
+each has its own name and address for it. Networks that a device uses only inside itself,
+such as those of Docker, are left out.
 
 ## Locks and alarms
 

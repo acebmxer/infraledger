@@ -15,9 +15,10 @@
 {% endfor %}
 {% for one in checks if one.way in offers %}
 {% set offered, replaces = offers[one.way], one.way in known %}
+{% set what = way_kinds[one.way].proof|replace("_", " ") %}
 <section class="card">
-  <h2 class="card-title">{{ one.label }}: {{ "The host key has changed" if replaces else "Unknown host key" }}</h2>
-  <p class="lead">{% if replaces %}The device shows another host key than the one that was trusted. That is normal after it was installed again, and a warning sign otherwise.{% else %}{{ address }} shows the host key below, by which it is recognised from now on.{% endif %} Compare the fingerprint with the device's own before trusting it: whoever holds this key gets the login. On the device itself, <code>ssh-keygen -lf</code> with the file of the key, such as <code>/etc/ssh/ssh_host_ed25519_key.pub</code>, shows it.</p>
+  <h2 class="card-title">{{ one.label }}: {{ "The %s has changed"|format(what) if replaces else "Unknown %s"|format(what) }}</h2>
+  <p class="lead">{% if replaces %}The device shows another {{ what }} than the one that was trusted. That is normal after it was {{ "installed again" if what == "host key" else "renewed" }}, and a warning sign otherwise.{% else %}{{ address }} shows the {{ what }} below, by which it is recognised from now on.{% endif %} Compare the fingerprint with the device's own before trusting it: whoever holds this {{ "key" if what == "host key" else what }} gets the login. {% if what == "host key" %}On the device itself, <code>ssh-keygen -lf</code> with the file of the key, such as <code>/etc/ssh/ssh_host_ed25519_key.pub</code>, shows it.{% else %}A browser shows it too, in the details of the certificate of the device's web page.{% endif %}</p>
   <dl class="facts">
     {% for label, value in offered.about %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
     <dt>SHA-256 fingerprint</dt><dd class="mono">{{ offered.fingerprint }}</dd>
@@ -26,7 +27,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="way" value="{{ one.way }}">
     <input type="hidden" name="fingerprint" value="{{ offered.fingerprint }}">
-    <button type="submit" class="btn btn-primary">Trust this host key</button>
+    <button type="submit" class="btn btn-primary">Trust this {{ what }}</button>
   </form>
 </section>
 {% endfor %}

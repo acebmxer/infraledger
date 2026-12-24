@@ -9,7 +9,7 @@ changes in it, for home labs and small or medium businesses.
 
 **Status:** in development, not released. What works today: installing it,
 users and roles, records kept by hand, reading Xen Orchestra, Active Directory,
-Linux and FreeBSD machines and SNMP devices by itself, the history of all of it,
+Linux and FreeBSD machines, SNMP devices, UniFi and TrueNAS by itself, the history of all of it,
 a rack view, a network map, and exports to Excel and PDF.
 
 ![The overview in the dark theme: how many devices, virtual machines, networks and Active Directory objects are recorded, above the latest changes](docs/images/overview-dark.png)
@@ -20,9 +20,15 @@ a rack view, a network map, and exports to Excel and PDF.
   Orchestra, and follow changes as they happen. See
   [how to set it up](docs/xen-orchestra.md).
 - Read the hardware and system of servers, NAS units, switches, printers, access
-  points and other [devices](docs/devices.md) over [SSH](docs/ssh.md) and
-  [SNMP](docs/snmp.md). One device can be read in both ways, and what they tell is
-  combined.
+  points and other [devices](docs/devices.md) over [SSH](docs/ssh.md),
+  [SNMP](docs/snmp.md) and the [TrueNAS API](docs/truenas.md). One device can be read in
+  several ways, and what they tell is combined.
+- Read all devices, networks, Wi-Fi networks and clients of a [UniFi](docs/unifi.md)
+  console with one API key.
+- List the VLANs and subnets of every device that has them, such as switches, gateways
+  and NAS units, apart for each device.
+- List the storage of hypervisors and the ZFS pools of NAS units and servers, each with
+  the device that it is on.
 - Read the users, groups, computers, organisational units, group policies and DNS
   of an [Active Directory](docs/active-directory.md) domain.
 - Search address ranges for devices that are not recorded yet. See
@@ -58,8 +64,12 @@ real.
 | Choosing what goes in an export | Two pages of the PDF it makes |
 | ![The network map, with two switches in the middle, the devices around them and the port at each end of a cable](docs/images/network-map-light.png) | ![Two racks side by side from the front, with the devices in their units](docs/images/racks-dark.png) |
 | The network map, with a dashed line where a connection is only suggested | What is in each rack, seen from the front |
-| ![The page of a NAS that is read over SSH and SNMP, with the way each detail comes from](docs/images/device-ways-light.png) | ![The form of a device, with a stored login for SSH and one for SNMP](docs/images/device-form-dark.png) |
+| ![The page of a NAS that is read over SSH and SNMP, with the way each detail comes from](docs/images/device-ways-light.png) | ![The form of a device, with a place for a stored login for SSH and one for SNMP](docs/images/device-form-dark.png) |
 | A NAS read in two ways, with where each detail comes from and what would give the rest | Choosing the ways in which a device is read |
+| ![The page of a UniFi console, with its sites, connected clients and Wi-Fi networks](docs/images/unifi-light.png) | ![A TrueNAS that is read over its own API, with its storage pools and disks](docs/images/truenas-dark.png) |
+| What a UniFi console reports, with clients ready to be recorded | A TrueNAS read with an API key |
+| ![The Storage page, with a section for each source that reports storage](docs/images/storage-light.png) | ![The Networks page, with a section for each switch, NAS and other source](docs/images/networks-dark.png) |
+| Storage, apart for each source, with the device it is on | The networks of each device, apart from those of another |
 
 ## Try it
 
@@ -124,7 +134,7 @@ database keeps the one it was first started with, so keep that volume too.
 6. Active Directory. *(done)*
 7. Excel and PDF exports. *(done)*
 8. Rack view and network map. *(done)*
-9. Vendor APIs.
+9. Vendor APIs. UniFi and TrueNAS are in, others are to come.
 10. First public release.
 
 ## Contributing

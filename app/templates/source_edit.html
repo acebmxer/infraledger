@@ -25,6 +25,10 @@
   <label for="f_url">Address</label>
   <input id="f_url" name="url" type="text" value="{{ filled.get('url', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="https://xo.example.com">
   <p class="hint">With http:// the token travels unencrypted.</p>
+  {% elif kind_key == "unifi" %}
+  <label for="f_url">Address</label>
+  <input id="f_url" name="url" type="text" value="{{ filled.get('url', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="https://192.0.2.1">
+  <p class="hint">The console's own web page on your network, not unifi.ui.com. A UniFi Network server of your own usually has :8443 at the end.</p>
   {% elif kind_key == "discovery" %}
   <label for="f_ranges">Address ranges</label>
   <textarea id="f_ranges" name="ranges" rows="4" maxlength="2000" required autocomplete="off" spellcheck="false" placeholder="192.0.2.0/24">{{ "\n" ~ filled.get('ranges', '') }}</textarea>
@@ -44,6 +48,15 @@
   <p class="hint">A name or an IP address.</p>
   <h2 class="form-part">Ways to read it</h2>
   <p class="hint">Choose a stored login for every way that this device offers. What they tell is combined, so more ways give more details. A way without a login is never tried, and each is tried only once per reading, to not set off a lock.</p>
+  {% if unifi %}
+  <fieldset class="stack">
+    <legend>UniFi API</legend>
+    <p class="hint">One API key of the UniFi console reads this device and every other one that the console manages. The console is a source of its own, and this device stays one asset.</p>
+    <p><a class="btn" href="/sources/new?kind=unifi&amp;name=UniFi&amp;address={{ filled.get('address', '')|urlencode }}">Add the UniFi console</a></p>
+  </fieldset>
+  {% elif not source %}
+  <p class="hint">For the API key of a UniFi console, <a href="/sources/new?kind=unifi">add UniFi</a> instead.</p>
+  {% endif %}
   {% for key, way in way_kinds.items() %}
   <fieldset class="stack">
     <legend>{{ way.label }}</legend>
@@ -64,7 +77,7 @@
     <option value=""></option>
     {% for login in logins %}<option value="{{ login.id }}"{% if filled.get("credential_id") == login.id|string %} selected{% endif %}>{{ login.name }}{% if login_kinds|length > 1 %} ({{ login_kinds[login.kind] }}){% endif %}</option>{% endfor %}
   </select>
-  <p class="hint">{{ {"xo": "The token of a user that may only read.", "ad": "An ordinary user of the domain without any other rights, as name@example.com."}[kind_key] }} <a href="{{ guide }}">How to make one</a></p>
+  <p class="hint">{{ {"xo": "The token of a user that may only read.", "unifi": "An API key, stored as \"API token or key\". Make it as an admin that may only view.", "ad": "An ordinary user of the domain without any other rights, as name@example.com."}[kind_key] }} <a href="{{ guide }}">How to make one</a></p>
   {% endif %}
   <label for="f_interval">{{ "Look again" if kind_key == "discovery" else "Read everything" }}</label>
   <select id="f_interval" name="interval_minutes">

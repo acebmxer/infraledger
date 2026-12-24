@@ -10,8 +10,9 @@ place on the map.
 ## Where the lines come from
 
 - **Reported.** Switches and other devices that are [read over SNMP](snmp.md) name their
-  neighbours, over LLDP or CDP. When both ends report the same cable, it is one line. Two
-  cables between the same devices are two lines.
+  neighbours, over LLDP or CDP. A [UniFi console](unifi.md) does that for all its devices.
+  When both ends report the same cable, or two sources do, it is one line. Two cables
+  between the same devices are two lines.
 - **Linked by hand.** A link "connected to" between two devices. Use it for what reports
   nothing, such as a switch without management. It has no port names of its own.
 - **Suggested**, drawn dashed. A switch saw the network card of one known device on a port

@@ -329,6 +329,7 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .table th:first-child, .table td:first-child { padding-left: 16px; }
 .table .long { overflow-wrap: anywhere; }
 .table .details { min-width: 11.5em; }
+.table-even { table-layout: fixed; }
 .table-pair { table-layout: fixed; }
 .table-pair th:first-child { width: 14em; }
 .table .as-typed { font-size: 13px; letter-spacing: normal; text-transform: none; white-space: normal; overflow-wrap: anywhere; }

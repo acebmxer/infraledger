@@ -18,26 +18,28 @@
   </label>
   <button type="submit" class="btn">Show</button>
 </form>
+{% for source, rows in sections or [(none, [])] %}
 <section class="card card-flush">
-  {% if found.rows %}
-  <table class="table">
+  {% if rows %}
+  {% if sectioned %}<h2 class="card-title"><span>{% if source %}Reported by <a href="/sources/{{ source.id }}">{{ source.name }}</a>{% else %}Added by hand{% endif %} ({{ rows|length }})</span></h2>{% endif %}
+  <table class="table{% if sectioned %} table-even{% endif %}">
     <thead><tr><th>Name</th>{% if not chosen.kind %}<th>Kind</th>{% endif %}
       {% if columns %}{% for field in columns %}<th>{{ field.label }}</th>{% endfor %}
       {% elif chosen.kind == "network" %}<th>VLAN</th><th>Subnet</th>
-      {% elif chosen.kind == "storage" %}<th>Type</th><th>Capacity</th>
+      {% elif chosen.kind == "storage" %}<th>Type</th><th>Capacity</th><th>On device</th>
       {% elif chosen.kind == "rack" %}<th>Units</th><th>Location</th>
       {% elif chosen.kind == "vm" %}<th>Operating system</th><th>IP address</th>
       {% else %}<th>Model</th><th>Serial number</th><th>IP address</th>{% endif %}
       <th>Status</th></tr></thead>
     <tbody>
-      {% for asset in found.rows %}
+      {% for asset in rows %}
       {% set v = asset.shown %}
       <tr>
         <td class="long"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></td>
         {% if not chosen.kind %}<td>{{ kind_badge(kinds, asset.kind) }}</td>{% endif %}
         {% if columns %}{% for field in columns %}<td class="long">{{ v.get(field.key) or accounts.get(asset.id, {}).get(field.label, "") }}</td>{% endfor %}
         {% elif chosen.kind == "network" %}<td>{{ v.vlan }}</td><td>{{ v.subnet }}</td>
-        {% elif chosen.kind == "storage" %}<td>{{ v.storage_type }}</td><td>{{ v.capacity }}</td>
+        {% elif chosen.kind == "storage" %}<td>{{ v.storage_type }}</td><td>{{ v.capacity }}</td><td class="long">{% if asset.id in devices %}<a href="/assets/{{ devices[asset.id].id }}">{{ devices[asset.id].name }}</a>{% endif %}</td>
         {% elif chosen.kind == "rack" %}<td>{{ v.height }}</td><td>{{ v.location }}</td>
         {% elif chosen.kind == "vm" %}<td>{{ v.os }}</td><td>{{ v.ip_address }}</td>
         {% else %}<td>{{ [v.manufacturer, v.model]|select|join(" ") }}</td><td class="mono">{{ v.serial_number }}</td><td>{{ v.ip_address }}</td>{% endif %}
@@ -50,5 +52,6 @@
   <p class="empty">{{ "Nothing matches." if chosen.q or chosen.status != "active" else "Nothing is recorded here yet." }}</p>
   {% endif %}
 </section>
+{% endfor %}
 {{ pager(found, chosen) }}
 {% endblock %}

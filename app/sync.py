@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app import assets as ledger
 from app import matching, sources
 from app.assets import Actor
-from app.collectors.base import CollectorError, Listing, Observed, Part
+from app.collectors.base import CollectorError, Listing, Observed, Part, Refused
 from app.collectors.values import contradict
 from app.config import Settings
 from app.fields import KINDS, MACHINE_KINDS
@@ -85,6 +85,8 @@ def _why_due(db: Session, source: Source, now: dt.datetime) -> str | None:
     last = db.scalar(runs.order_by(SyncRun.id.desc()).limit(1))
     if last is None:
         return "schedule"
+    if sources.waiting_source(db, source):
+        return None
     since = now - last.finished_at
     interval = dt.timedelta(minutes=source.settings["interval_minutes"])
     if last.state == "failed":
@@ -213,6 +215,8 @@ def run(engine: Engine, settings: Settings, run_id: int) -> None:
             current.state, current.error = "failed", message[:2000]
             if isinstance(exc, CollectorError) and exc.ways:
                 sources.remember(db.get_one(Source, current.source_id), exc.ways, _tidy)
+            elif isinstance(exc, Refused):
+                sources.note_refusal(db.get_one(Source, current.source_id), message)
         current.finished_at = utcnow()
         db.commit()
         log.info("sync of %r: %s %s %s", name, current.state, current.counts, current.error)
@@ -639,6 +643,8 @@ def why_waiting(record: SourceRecord) -> str:
     if record.missing_runs == 0:
         if record.source.kind == "ad":
             return "Another domain is read now"
+        if record.source.kind == "unifi":
+            return "Its site is not listed now"
         return "Its pool is not connected"
     if record.asset.kind == "device":
         return "A physical device may only be away"

@@ -10,22 +10,19 @@ import datetime as dt
 import ipaddress
 import json
 import re
-import ssl
-import time
 from collections import defaultdict
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx
 
-from app.collectors import tls
+from app.collectors import web
 from app.collectors.base import CollectorError, Listing, Observed, Part
 from app.collectors.values import real, serial_key, size_text
 from app.collectors.values import text as _text
+from app.collectors.web import Unavailable
 
 API = "/rest/v0"
-_LARGEST_ANSWER = 256 * 1024 * 1024
-_LONGEST_ANSWER = 120  # seconds, for one collection
 
 # Without these the picture is not whole, so nothing may be counted as missing.
 _NEEDED = {
@@ -103,82 +100,42 @@ _ONLY_UPDATES = {"VDI"}
 # ---- talking to Xen Orchestra ----
 
 
-class _Unavailable(Exception):
-    """One collection could not be read; the others may still be."""
-
-
 class Client:
     def __init__(self, url: str, token: str, certificate: str | None = None) -> None:
-        if not re.fullmatch(r"[\x21-\x3a\x3c-\x7e]+", token):
-            # Checked here because the error a bad header gives repeats the header.
-            raise CollectorError("The stored token has characters that no token has.")
         self.url = url
-        self._token = token
-        self._http = httpx.Client(
-            base_url=url + API,
-            headers={"Cookie": f"authenticationToken={token}", "User-Agent": "InfraLedger"},
-            verify=tls.context(certificate),
-            timeout=httpx.Timeout(30, connect=10),
-            # The token must not follow a redirect to another server.
-            follow_redirects=False,
-            trust_env=False,
-        )
+        self._token = web.checked_token(token)
+        cookie = {"Cookie": f"authenticationToken={token}"}
+        self._web = web.Web(url, cookie, certificate)
+        self._http = self._web.http
 
     def __enter__(self) -> Client:
         return self
 
     def __exit__(self, *_: object) -> None:
-        self._http.close()
-
-    def _explain(self, exc: httpx.HTTPError) -> CollectorError:
-        cause: BaseException | None = exc
-        while cause is not None:
-            if isinstance(cause, ssl.SSLCertVerificationError):
-                return tls.NotTrusted(
-                    f"The certificate of {self.url} is not trusted ({cause.verify_message}). "
-                    "An admin can look at it under Test connection and trust it."
-                )
-            cause = cause.__cause__ or cause.__context__
-        if isinstance(exc, httpx.TimeoutException):
-            return CollectorError(f"{self.url} did not answer in time.")
-        return CollectorError(f"{self.url} cannot be reached: {exc}.")
+        self._web.close()
 
     def _get(self, path: str, fields: str = "") -> httpx.Response:
-        """One answer, read whole and within limits."""
-        until = time.monotonic() + _LONGEST_ANSWER
-        try:
-            with self._http.stream("GET", path, params={"fields": fields} if fields else {}) as got:
-                body = bytearray()
-                for chunk in got.iter_bytes():
-                    body += chunk
-                    if len(body) > _LARGEST_ANSWER or time.monotonic() > until:
-                        raise _Unavailable("the answer is too large or too slow")
-        except httpx.HTTPError as exc:
-            raise self._explain(exc) from exc
-        if got.status_code == 401:
+        answer = self._web.get(API + path, {"fields": fields} if fields else {})
+        if answer.status_code == 401:
             raise CollectorError(
                 "Xen Orchestra does not accept the token. It may have expired or been revoked."
             )
-        headers = {k: v for k, v in got.headers.items() if k in ("location", "content-type")}
-        return httpx.Response(got.status_code, headers=headers, content=bytes(body))
+        return answer
 
     def collection(self, name: str, fields: str) -> list[dict[str, Any]]:
         answer = self._get(f"/{name}", fields)
         if answer.status_code == 403:
-            raise _Unavailable("this account may not read it")
+            raise Unavailable("this account may not read it")
         if answer.is_redirect:
-            raise CollectorError(
-                f"{self.url} sends visitors on to {answer.headers.get('location', 'elsewhere')}. "
-                "Use the address it ends up at."
-            )
+            raise self._web.elsewhere(answer)
         if answer.status_code != 200:
-            raise _Unavailable(f"Xen Orchestra answered with error {answer.status_code}")
+            raise Unavailable(f"Xen Orchestra answered with error {answer.status_code}")
         try:
             rows = answer.json()
         except ValueError as exc:
-            raise _Unavailable("the answer is not from Xen Orchestra's REST API") from exc
+            raise Unavailable("the answer is not from Xen Orchestra's REST API") from exc
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-            raise _Unavailable("the answer is not a list")
+            raise Unavailable("the answer is not a list")
         return rows
 
     def token_expires(self) -> dt.datetime | None:
@@ -193,7 +150,7 @@ class Client:
                 # The list has every token of the user, each usable: none leaves this loop.
                 if row.get("id") == self._token:
                     return dt.datetime.fromtimestamp(row["expiration"] / 1000, dt.UTC)
-        except (_Unavailable, KeyError, TypeError, ValueError, OverflowError, OSError):
+        except (Unavailable, KeyError, TypeError, ValueError, OverflowError, OSError):
             pass
         return None
 
@@ -202,7 +159,8 @@ class Client:
         happen, and ("ping", "") in between. Ends when Xen Orchestra closes the stream."""
         try:
             # A ping comes every 30 seconds, so a longer silence means the line is dead.
-            with self._http.stream("GET", "/events", timeout=httpx.Timeout(90, connect=10)) as got:
+            patient = httpx.Timeout(90, connect=10)
+            with self._http.stream("GET", f"{API}/events", timeout=patient) as got:
                 if got.status_code != 200:
                     raise CollectorError(
                         f"Xen Orchestra offers no live changes (error {got.status_code})."
@@ -215,7 +173,7 @@ class Client:
                     elif name == "data":
                         yield from self._event(kind, value)
         except httpx.HTTPError as exc:
-            raise self._explain(exc) from exc
+            raise self._web.explain(exc) from exc
 
     def _event(self, kind: str, data: str) -> Iterator[tuple[str, str]]:
         if kind == "ping":
@@ -242,7 +200,7 @@ class Client:
             raise CollectorError("Xen Orchestra sent an event that cannot be read.")
         for collection, fields in _WATCHED.items():
             answer = self._http.post(
-                f"/events/{connection}/subscriptions",
+                f"{API}/events/{connection}/subscriptions",
                 json={"collection": collection, "fields": fields},
             )
             if answer.status_code != 201:
@@ -264,7 +222,7 @@ def check(client: Client) -> tuple[list[tuple[str, int | None, str]], dt.datetim
     for name, fields in (_NEEDED | _EXTRA).items():
         try:
             found.append((_WORDS[name], len(client.collection(name, fields)), ""))
-        except _Unavailable as exc:
+        except Unavailable as exc:
             found.append((_WORDS[name], None, str(exc)))
     return found, client.token_expires()
 
@@ -279,7 +237,7 @@ def read(client: Client) -> Listing:
     for name, fields in (_NEEDED | _EXTRA).items():
         try:
             rows[name] = client.collection(name, fields)
-        except _Unavailable as exc:
+        except Unavailable as exc:
             rows[name] = []
             failed.add(name)
             listing.problems.append(f"{_WORDS[name]}: {exc}.")
@@ -292,7 +250,7 @@ def read(client: Client) -> Listing:
     pools = {row["id"]: _text(row.get("name_label")) for row in rows["pools"] if row.get("id")}
     try:
         still = {row.get("id") for row in client.collection("pools", _NEEDED["pools"])}
-    except _Unavailable:
+    except Unavailable:
         still = set()
     listing.scopes = {pool for pool in pools if pool in still}
     if not listing.scopes and "pools" not in failed:

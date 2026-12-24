@@ -52,7 +52,7 @@ Then make a new one and type it into the same stored login.
 
 As an admin:
 
-1. **Stored logins > Add a login**, kind **API token**, and paste the token.
+1. **Stored logins > Add a login**, kind **API token or key**, and paste the token.
 2. **Sources > Add a source > Xen Orchestra**, with XO's address and that login.
 3. The next page tries the connection. If XO uses a certificate it made itself,
    its fingerprint is shown. Compare it with the one your browser shows for XO,

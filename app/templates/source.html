@@ -17,6 +17,7 @@
 </div>
 {% endblock %}
 {% block content %}
+{% set lists_only = source.kind == "discovery" %}
 {{ alert_list(problems) }}
 <div class="columns">
   <section class="card">
@@ -48,7 +49,12 @@
       {% if source.kind == "xo" %}
       <dt>Pools</dt><dd>{{ source.status.pools|join(", ") if source.status.pools else "None yet" }}</dd>
       {% if source.status.not_connected %}<dt>Pools it is not connected to</dt><dd>{{ source.status.not_connected|join(", ") }}</dd>{% endif %}
-      {% elif found is not none %}
+      {% elif source.kind == "unifi" %}
+      <dt>Sites</dt><dd>{{ source.status.sites|join(", ") if source.status.sites else "None yet" }}</dd>
+      {% if source.status.internet %}<dt>Internet connections</dt><dd>{{ source.status.internet|join(", ") }}</dd>{% endif %}
+      {% if source.status.version %}<dt>Version of UniFi Network</dt><dd>{{ source.status.version }}</dd>{% endif %}
+      {% if source.status.older == false %}<dt>Not offered for this key</dt><dd>Serial numbers, neighbours, and the port that something is on. <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/unifi.md#two-apis">Why</a></dd>{% endif %}
+      {% elif lists_only %}
       <dt>Devices that answered</dt><dd>{{ found.new|length + found.known|length }}</dd>
       {% if source.status.pinged == false %}<dt>Ping</dt><dd>Not allowed in this container, so only devices with a common open port are found</dd>{% endif %}
       {% elif source.kind == "ad" %}
@@ -59,7 +65,7 @@
       {% else %}
       <dt>Recorded as</dt><dd>{% for asset in described %}<a href="/assets/{{ asset.id }}">{{ asset.name }}</a>{% if asset.status == "retired" %} (retired){% endif %}{% if not loop.last %}, {% endif %}{% else %}Nothing yet{% endfor %}</dd>
       {% endif %}
-      {% if found is none %}<dt>Everything it reports</dt><dd><a href="/changes?who={{ source.name|urlencode }}">What it changed here</a></dd>{% endif %}
+      {% if not lists_only %}<dt>Everything it reports</dt><dd><a href="/changes?who={{ source.name|urlencode }}">What it changed here</a></dd>{% endif %}
     </dl>
   </section>
 </div>
@@ -68,23 +74,23 @@
 {% set admin, editor = caller.may("admin"), caller.may("editor") %}
 {% macro found_table(rows, known) %}
   <table class="table">
-    <thead><tr><th>Address</th><th>Name</th><th>What answers</th><th>Last answered</th><th>{{ "Recorded as" if known else "Record it" }}</th></tr></thead>
+    <thead><tr><th>Address</th><th>Name</th>{% if not lists_only %}<th>MAC address</th><th>Maker</th>{% endif %}<th>{{ "What answers" if lists_only else "Connected" }}</th><th>{{ "Last answered" if lists_only else "Last seen" }}</th><th>{{ "Recorded as" if known else "Record it" }}</th></tr></thead>
     <tbody>
-      {% for record, name, ports, owner in rows %}
-      <tr{% if record.missing_since %} class="gone"{% endif %}>
-        <td class="nowrap">{{ record.external_id }}</td><td class="long">{{ name }}</td><td class="long">{{ ports or "Only ping" }}</td><td class="nowrap">{{ when(record.last_seen_at) }}</td>
-        <td>{% if owner %}<a href="{{ owner[0] }}">{{ owner[1] }}</a>{% else %}
-          {% set prefill = "&name=" ~ ((name or record.external_id)|urlencode) ~ "&address=" ~ record.external_id %}
-          {% if admin %}<a class="btn btn-quiet" href="/sources/new?kind=device{{ prefill }}">As a device</a>{% endif %}
-          {% if editor %}<a class="btn btn-quiet" href="/assets/new?kind=device&name={{ (name or record.external_id)|urlencode }}&ip_address={{ record.external_id }}">By hand</a>{% endif %}{% endif %}</td>
+      {% for one in rows %}
+      {% set called = (one.name or one.address or one.card)|urlencode %}
+      <tr{% if one.record.missing_since %} class="gone"{% endif %}>
+        <td class="nowrap">{{ one.address }}</td><td class="long">{{ one.name }}</td>{% if not lists_only %}<td class="nowrap">{{ one.card }}</td><td class="long">{{ one.maker }}</td>{% endif %}<td class="long">{{ one.ports or "Only ping" }}</td><td class="nowrap">{{ when(one.record.last_seen_at) }}</td>
+        <td>{% if one.owner %}<a href="{{ one.owner[0] }}">{{ one.owner[1] }}</a>{% else %}
+          {% if admin and one.address %}<a class="btn btn-quiet" href="/sources/new?kind=device&amp;name={{ called }}&amp;address={{ one.address }}">As a device</a>{% endif %}
+          {% if editor %}<a class="btn btn-quiet" href="/assets/new?kind=device&amp;name={{ called }}{% if one.address %}&amp;ip_address={{ one.address }}{% endif %}{% if one.card %}&amp;mac_address={{ one.card }}{% endif %}">By hand</a>{% endif %}{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 {% endmacro %}
 <section class="card card-flush">
-  <h2 class="card-title">Found, not recorded yet</h2>
-  {% if found.new %}{{ found_table(found.new, false) }}{% else %}<p class="empty">Everything that answered is recorded already.</p>{% endif %}
+  <h2 class="card-title">{{ "Found, not recorded yet" if lists_only else "Connected clients, not recorded yet" }}</h2>
+  {% if found.new %}{{ found_table(found.new, false) }}{% else %}<p class="empty">Everything that {{ "answered" if lists_only else "is connected" }} is recorded already.</p>{% endif %}
   {% if found.known %}
   <details class="empty">
     <summary>{{ found.known|length }} already recorded</summary>
@@ -94,11 +100,27 @@
 </section>
 {% endif %}
 
+{% if wifi %}
+<section class="card card-flush">
+  <h2 class="card-title">Wi-Fi networks</h2>
+  <table class="table">
+    {% set columns = ("Security", "Network", "Bands", "In use", "Site") %}
+    <thead><tr><th>Name</th>{% for column in columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for one in wifi|sort(attribute="raw.name") %}
+      {% set facts = dict(one.raw.facts) %}
+      <tr><td class="long">{{ one.raw.name }}</td>{% for column in columns %}<td class="long">{{ facts[column] }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
 {% if ways %}
 <section class="card card-flush">
   <h2 class="card-title">Ways it is read</h2>
   <table class="table">
-    <thead><tr><th>Way</th>{% if caller.may("admin") %}<th>Stored login</th>{% endif %}<th>Port</th><th>Trusted host key</th><th>Last answered</th><th>State</th></tr></thead>
+    <thead><tr><th>Way</th>{% if caller.may("admin") %}<th>Stored login</th>{% endif %}<th>Port</th><th>Trusted host key or certificate</th><th>Last answered</th><th>State</th></tr></thead>
     <tbody>
       {% for way in ways %}
       <tr{% if not way.credential_id %} class="gone"{% endif %}>
@@ -162,14 +184,14 @@
   <h2 class="card-title">Latest syncs</h2>
   {% if runs %}
   <table class="table">
-    <thead><tr><th>When</th><th>Why</th><th>Result</th>{% if found is none %}<th>Listed</th><th>Added</th><th>Changed</th><th>Retired</th><th>Put back</th>{% endif %}<th>Message</th></tr></thead>
+    <thead><tr><th>When</th><th>Why</th><th>Result</th>{% if not lists_only %}<th>Listed</th><th>Added</th><th>Changed</th><th>Retired</th><th>Put back</th>{% endif %}<th>Message</th></tr></thead>
     <tbody>
       {% for run in runs %}
       <tr>
         <td class="nowrap">{{ when(run.started_at or run.requested_at) }}</td>
         <td>{{ {"schedule": "On schedule", "event": "Something changed there", "check": "Second look at what is missing"}.get(run.cause, "Asked for by " ~ run.requested_by) }}</td>
         <td>{{ run_badge(run) }}</td>
-        {% if found is none %}{% for key in ("listed", "added", "changed", "retired", "restored") %}<td>{{ run.counts.get(key, "") }}</td>{% endfor %}{% endif %}
+        {% if not lists_only %}{% for key in ("listed", "added", "changed", "retired", "restored") %}<td>{{ run.counts.get(key, "") }}</td>{% endfor %}{% endif %}
         <td class="long">{{ run.error }}</td>
       </tr>
       {% endfor %}

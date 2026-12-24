@@ -30,7 +30,7 @@ def start():
 def read(fake: FakeSsh, **login: str) -> Observed:
     listing = ssh.read(ssh.connect(fake.settings, login or fake.login))
     assert listing.complete, listing.problems
-    (found,) = listing.objects
+    (found,) = [one for one in listing.objects if one.external_id == "self"]
     return found
 
 

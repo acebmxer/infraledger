@@ -9,86 +9,32 @@ from __future__ import annotations
 import datetime as dt
 import json
 import queue
-import ssl
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from app.config import Settings
-from app.tls import certificate
+from tests.fake_web import FakeWeb
 
 TOKEN = "S3cret-xo-token"
 SAMPLE = Path(__file__).parent / "xo_sample.json"
 _TYPES = {"VM": "vms", "host": "hosts", "SR": "srs", "network": "networks", "pool": "pools"}
 
 
-class _Server(ThreadingHTTPServer):
-    def handle_error(self, request: object, client_address: object) -> None:
-        """A client that hangs up is part of the tests."""
-
-
-class FakeXo:
+class FakeXo(FakeWeb):
     def __init__(self, tls_dir: Path | None = None) -> None:
         self.data: dict[str, list[dict]] = json.loads(SAMPLE.read_text())
         # collection: a status code, "cut" (the line drops), "junk", or a function to run first
         self.faults: dict[str, object] = {}
         self.token = TOKEN
         self.expires = dt.datetime.now(dt.UTC) + dt.timedelta(days=180)
-        # Everything anyone asked for, as (method, path).
-        self.asked: list[tuple[str, str]] = []
         self.subscriptions: list[dict] = []
         self._streams: list[queue.Queue] = []
 
-        fake = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args: object) -> None:
-                pass
-
-            def do_GET(self) -> None:
-                fake._get(self)
-
-            def do_POST(self) -> None:
-                fake._post(self)
-
-        self.server = _Server(("127.0.0.1", 0), Handler)
-        self.server.daemon_threads = True
-        scheme = "http"
-        if tls_dir:
-            self.new_certificate(tls_dir)
-            scheme = "https"
-        self.url = f"{scheme}://127.0.0.1:{self.server.server_port}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-
-    def new_certificate(self, folder: Path) -> None:
-        """Self-signed, and for another name than the address it is reached at."""
-        folder.mkdir(exist_ok=True)
-        self._context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        files = certificate(Settings(None, "", keys_dir=folder, hostname="xo.example.com"))
-        self._context.load_cert_chain(*files)
-        plain = getattr(self, "_plain", self.server.socket)
-        self._plain = plain
-        fake = self
-
-        class Socket:
-            """Accepts with whichever certificate is current."""
-
-            def accept(self):
-                conn, address = plain.accept()
-                return fake._context.wrap_socket(
-                    conn, server_side=True, do_handshake_on_connect=False
-                ), address
-
-            def __getattr__(self, name: str):
-                return getattr(plain, name)
-
-        self.server.socket = Socket()
+        super().__init__(tls_dir)
 
     def close(self) -> None:
         self.drop_streams()
-        self.server.shutdown()
-        self.server.server_close()
+        super().close()
 
     # -- playing something out --
 
@@ -113,15 +59,6 @@ class FakeXo:
         self._streams.clear()
 
     # -- answering --
-
-    def _send(self, handler: BaseHTTPRequestHandler, status: int, content: object, **headers):
-        body = content.encode() if isinstance(content, str) else json.dumps(content).encode()
-        handler.send_response(status)
-        for name, value in headers.items():
-            handler.send_header(name, value)
-        handler.send_header("Content-Length", str(len(body)))
-        handler.end_headers()
-        handler.wfile.write(body)
 
     def _known(self, handler: BaseHTTPRequestHandler) -> bool:
         self.asked.append((handler.command, handler.path))

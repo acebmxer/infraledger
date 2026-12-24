@@ -181,7 +181,7 @@ XCP: dict[str, object] = SERVER | {
 class FakeSsh:
     def __init__(self, answers: Mapping[str, object], system: str = "Linux") -> None:
         # By command: what it prints, or (what it prints, its exit status).
-        self.answers = dict(answers)
+        self.answers = {"pools": "", "links": ""} | dict(answers)
         self.system = system
         self.user_key = asyncssh.generate_private_key("ssh-ed25519")
         self.asked: list[str] = []

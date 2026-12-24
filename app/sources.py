@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from types import ModuleType
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from sqlalchemy import ColumnElement, Select, exists, func, or_, select
@@ -17,12 +18,12 @@ from sqlalchemy import delete as sql_delete
 from sqlalchemy.orm import Session, aliased
 
 from app import credentials
-from app.collectors import ad, device, discovery, ldap, ssh, tls, xo
+from app.collectors import ad, device, discovery, ldap, ssh, tls, unifi, xo
 from app.collectors.base import CollectorError, Observed, WayRead
-from app.collectors.ways import WAYS
+from app.collectors.ways import WAYS, Way
 from app.config import Settings
 from app.crypto import DecryptionError
-from app.models import Asset, Credential, Source, SourceRecord, SourceWay, SyncRun
+from app.models import Asset, Credential, Identifier, Source, SourceRecord, SourceWay, SyncRun
 from app.security import utcnow
 
 
@@ -62,6 +63,17 @@ KINDS = {
         ("token",),
         "xen-orchestra.md",
         live=True,
+    ),
+    "unifi": Kind(
+        "UniFi",
+        "Add UniFi",
+        "Every gateway, switch and access point that a UniFi console manages, with its networks, "
+        "Wi-Fi and connected clients.",
+        unifi,
+        ("token",),
+        "unifi.md",
+        # What a device tells itself, over SSH or SNMP, is fuller where both have it.
+        rank=350,
     ),
     "device": Kind(
         "Device",
@@ -162,23 +174,56 @@ def _line(source: Source, way: SourceWay, settings: Settings) -> device.Line:
 
 def waiting_login(way: SourceWay) -> str:
     """Why this login is not tried now, or empty when it can be."""
-    if not way.refusals or way.credential.changed_at > way.refused_at:
+    if not way.refusals:
         return ""
-    if way.refusals < _REFUSALS:
-        if utcnow() - way.refused_at >= _AFTER_REFUSAL:
+    return _waits(way.error, way.refusals, way.refused_at, way.credential)
+
+
+def _waits(error: str, refusals: int, refused_at: dt.datetime, login: Credential) -> str:
+    if login.changed_at > refused_at:
+        return ""
+    if refusals < _REFUSALS:
+        if utcnow() - refused_at >= _AFTER_REFUSAL:
             return ""
         return (
-            f"{way.error} To not get locked out, it is tried again only a day later, or when "
+            f"{error} To not get locked out, it is tried again only a day later, or when "
             "someone changes the login or syncs by hand."
         )
     return (
-        f"{way.error} To not get locked out, it is not tried again by itself. Change the login, "
+        f"{error} To not get locked out, it is not tried again by itself. Change the login, "
         "or sync by hand."
     )
 
 
+def note_refusal(source: Source, error: str) -> None:
+    """A source with one login: it was refused. The next good read clears this."""
+    before = source.status.get("refused") or {"times": 0}
+    source.status = source.status | {
+        "refused": {
+            "times": before["times"] + 1,
+            "at": utcnow().isoformat(),
+            "error": error,
+        }
+    }
+
+
+def forget_refusal(source: Source) -> None:
+    source.status = {key: value for key, value in source.status.items() if key != "refused"}
+
+
+def waiting_source(db: Session, source: Source) -> str:
+    """Why a source with one login is not read by itself now, or empty when it is."""
+    refused = source.status.get("refused")
+    if not refused or source.credential_id is None:
+        return ""
+    login = db.get_one(Credential, source.credential_id)
+    at = dt.datetime.fromisoformat(refused["at"])
+    return _waits(refused["error"], refused["times"], at, login)
+
+
 def try_again(source: Source) -> None:
     """A person asked for it, so logins that were refused are tried too."""
+    forget_refusal(source)
     for way in source.ways:
         way.refusals = 0
 
@@ -228,7 +273,7 @@ def kind_words(source: Source) -> str:
 def address(source: Source) -> str:
     """Where it is, as an admin typed it."""
     given = source.settings
-    if source.kind == "xo":
+    if source.kind in ("xo", "unifi"):
         return given["url"]
     if source.kind == "discovery":
         return given["ranges"]
@@ -242,7 +287,7 @@ def address(source: Source) -> str:
 # ---- settings ----
 
 
-def _check_url(raw: str) -> str:
+def _check_url(raw: str, example: str, schemes: Sequence[str]) -> str:
     raw = raw.strip()
     try:
         parts = urlsplit(raw if "://" in raw else f"https://{raw}")
@@ -251,14 +296,14 @@ def _check_url(raw: str) -> str:
         raise SourceError("The address is not a web address.") from exc
     host = parts.hostname or ""
     if (
-        parts.scheme not in ("http", "https")
+        parts.scheme not in schemes
         or not host
         or not (raw.isascii() and raw.isprintable())
         or " " in raw
     ):
-        raise SourceError("The address must look like https://xo.example.com.")
+        raise SourceError(f"The address must look like {example}.")
     if parts.username is not None or parts.query or parts.fragment or parts.path not in ("", "/"):
-        raise SourceError("The address must be only the server, like https://xo.example.com.")
+        raise SourceError(f"The address must be only the server, like {example}.")
     host = f"[{host}]" if ":" in host else host
     return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
 
@@ -291,7 +336,10 @@ def _check_host(raw: str, port: int) -> tuple[str, int]:
 def _where(source: Source, given: Mapping[str, str]) -> dict[str, object]:
     """How this kind of source is reached, from a submitted form."""
     if source.kind == "xo":
-        return {"url": _check_url(given.get("url", ""))}
+        usual = ("http", "https")
+        return {"url": _check_url(given.get("url", ""), "https://xo.example.com", usual)}
+    if source.kind == "unifi":
+        return {"url": _check_url(given.get("url", ""), "https://192.0.2.1", ("https",))}
     if source.kind == "discovery":
         try:
             found = discovery.parse_ranges(given.get("ranges", ""))
@@ -310,10 +358,28 @@ def _where(source: Source, given: Mapping[str, str]) -> dict[str, object]:
     return {"host": host, "port": port, "secure": secure}
 
 
-def _check_ways(db: Session, given: Mapping[str, str]) -> dict[str, tuple[Credential, int]]:
+def told_device(source: Source | None) -> Observed | None:
+    """What a device is, as far as its ways have told."""
+    told = []
+    for way in sorted(source.ways if source else (), key=lambda way: WAYS[way.way].rank):
+        told += [one for one in device.unpack(way.said) if one.external_id == device.SELF]
+    return device.combine(told) if told else None
+
+
+def fitting_ways(source: Source | None) -> dict[str, Way]:
+    """The ways that this device can offer: all of them while nothing is known about it."""
+    one = told_device(source)
+    return {key: way for key, way in WAYS.items() if device.fits(way, one)}
+
+
+def _check_ways(
+    db: Session, source: Source, given: Mapping[str, str]
+) -> dict[str, tuple[Credential, int]]:
     """The login and port of each way that was filled in."""
     found = {}
-    for key, way in WAYS.items():
+    # Another address can be another device.
+    moved = (source.settings or {}).get("host") != given.get("address", "").strip()
+    for key, way in (WAYS if moved else fitting_ways(source)).items():
         chosen = given.get(f"{key}_credential_id", "")
         if not chosen:
             continue
@@ -360,7 +426,7 @@ def _set_ways(source: Source, chosen: Mapping[str, tuple[Credential, int]], move
         if moved:
             way.said = way.read_at = None
         if moved or way.settings.get("port") != port:
-            way.settings = {"port": port}  # a trusted host key belongs to one address
+            way.settings = {"port": port}  # what was trusted belongs to one address
         if moved or way.credential is not login:
             way.error, way.refusals = "", 0
         way.credential = login
@@ -380,7 +446,7 @@ def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
     login = None
     if kind.logins:
         login = _chosen_login(db, given.get("credential_id", ""), kind.logins)
-    ways = _check_ways(db, given) if source.kind == "device" else {}
+    ways = _check_ways(db, source, given) if source.kind == "device" else {}
     interval = given.get("interval_minutes", "")
     if interval not in map(str, INTERVALS):
         raise SourceError("Choose how often to sync from the list.")
@@ -416,8 +482,11 @@ def create(db: Session, kind: str, given: Mapping[str, str]) -> Source:
 
 
 def update(db: Session, source: Source, given: Mapping[str, str]) -> None:
+    before = address(source), source.credential_id
     with db.no_autoflush:
         _checked(db, source, given)
+    if (address(source), source.credential_id) != before:
+        forget_refusal(source)
     db.flush()
 
 
@@ -439,14 +508,15 @@ def way_of(source: Source, key: str) -> SourceWay | None:
 
 def offer(source: Source, way: SourceWay | None = None) -> Offer:
     """What the server shows now, for one way of a device. No login is sent to it."""
-    if way is not None:
+    if way is not None and WAYS[way.way].proof == "host_key":
         found = ssh.fetch_key(source.settings["host"], way.settings["port"])
         return Offer("host_key", found.line, found.fingerprint, (("Kind of key", found.kind),))
-    if source.kind == "ad":
-        host, port = source.settings["host"], source.settings["port"]
-        cert = tls.fetch(f"ldaps://{f'[{host}]' if ':' in host else host}:{port}")
-    else:
+    if "url" in source.settings:
         cert = tls.fetch(source.settings["url"])
+    else:
+        host = source.settings["host"]
+        port = (way or source).settings["port"]
+        cert = tls.fetch(f"tls://{f'[{host}]' if ':' in host else host}:{port}")
     about = (("For", cert.subject), ("Valid until", cert.expires))
     return Offer("certificate", cert.pem, cert.fingerprint, about)
 
@@ -538,7 +608,7 @@ def _retired(db: Session, source: Source) -> bool:
     states = db.scalars(
         select(Asset.status)
         .join(SourceRecord, SourceRecord.asset_id == Asset.id)
-        .where(SourceRecord.source_id == source.id)
+        .where(SourceRecord.source_id == source.id, Asset.kind.not_in(("network", "storage")))
     ).all()
     return bool(states) and "active" not in states
 
@@ -577,7 +647,8 @@ def problems(db: Session, source: Source) -> list[tuple[str, str]]:
     if last and last.state == "failed":
         # A single device that does not answer is often only switched off.
         old = "warn" if kind.single else "crit"
-        found.append((old, f"The last sync failed. {last.error}"))
+        why = waiting_source(db, source) or last.error
+        found.append((old, f"The last sync failed. {why}"))
     elif last and last.state == "partial":
         found.append(("warn", f"The last sync did not read everything. {last.error}"))
     allowed = dt.timedelta(minutes=max(3 * source.settings["interval_minutes"], 60))
@@ -600,25 +671,68 @@ def problems(db: Session, source: Source) -> list[tuple[str, str]]:
     return found
 
 
+class Found(NamedTuple):
+    """Something that answered, or that a controller sees."""
+
+    record: SourceRecord
+    address: str
+    name: str
+    ports: str
+    # (its page, its name) when it is recorded already
+    owner: tuple[str, str] | None
+    card: str = ""
+    maker: str = ""
+
+
 def found_devices(db: Session, records: Sequence[SourceRecord]) -> dict[str, list]:
-    """What a network discovery found: ``new``, and ``known`` with the asset or the source
-    that already has the address."""
+    """What a network discovery or a controller found: ``new``, and ``known`` with the asset
+    or the source that already has the address. A network card says more than an IP address,
+    which goes from one device to the next."""
     owners: dict[str, tuple[str, str]] = {}
     for source in db.scalars(select(Source).order_by(Source.id)):
         if host := source.settings.get("host"):
             owners[host] = (f"/sources/{source.id}", source.name)
     rows = db.execute(
-        select(Asset.id, Asset.name, Asset.shown["ip_address"].astext).where(
-            Asset.status == "active", Asset.shown.has_key("ip_address")
+        select(
+            Asset.id,
+            Asset.name,
+            Asset.shown["ip_address"].astext,
+            Asset.shown["mac_address"].astext,
+        ).where(
+            Asset.status == "active",
+            or_(Asset.shown.has_key("ip_address"), Asset.shown.has_key("mac_address")),
         )
     )
-    for asset_id, name, addresses in rows:
-        for one in addresses.split(", "):
+    for asset_id, name, *addresses in rows:
+        for one in ", ".join(filter(None, addresses)).split(", "):
             owners[one] = (f"/assets/{asset_id}", name)
+    cards = db.execute(
+        select(Identifier.value, Asset.id, Asset.name)
+        .join(SourceRecord, SourceRecord.id == Identifier.source_record_id)
+        .join(Asset, Asset.id == SourceRecord.asset_id)
+        .where(Identifier.kind == "mac", Asset.status == "active", SourceRecord.gone_at.is_(None))
+    )
+    for card, asset_id, name in cards:
+        owners.setdefault(card, (f"/assets/{asset_id}", name))
     result: dict[str, list] = {"new": [], "known": []}
-    for record in sorted(records, key=lambda row: ipaddress.ip_address(row.external_id)):
+    for record in records:
         facts = dict(record.raw["facts"])
+        card = facts.get("MAC address", "")
+        # A discovery knows a device by its address, and by nothing else.
+        address = facts.get("Address", "") if card else record.external_id
         name = facts.get("Name", "")
-        owner = owners.get(record.external_id) or owners.get(name.lower())
-        result["known" if owner else "new"].append((record, name, facts.get("Ports", ""), owner))
+        owner = owners.get(card) if card else owners.get(address) or owners.get(name.lower())
+        result["known" if owner else "new"].append(
+            Found(
+                record, address, name, facts.get("Ports", ""), owner, card, facts.get("Maker", "")
+            )
+        )
+    for rows in result.values():
+        rows.sort(key=lambda one: (not one.address, _in_order(one.address), one.name.lower()))
     return result
+
+
+def _in_order(address: str) -> tuple[int, int]:
+    """IPv4 before IPv6, and each by number."""
+    found = ipaddress.ip_address(address) if address else ipaddress.ip_address(0)
+    return found.version, int(found)
