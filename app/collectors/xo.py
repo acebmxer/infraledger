@@ -477,7 +477,8 @@ class _Reader:
             "device_type": "Server",
             "manufacturer": maker or board_maker,
             "model": model or board,
-            "serial_number": serial,
+            # Self-built: the mainboard is the model, so its number goes with it.
+            "serial_number": serial or ("" if model else real(bios.get("baseboard-serial-number"))),
             "os": f"{brand} {_text(row.get('version'))}".strip(),
             "firmware": _text(bios.get("bios-version")),
             "memory": size_text(_dict(row.get("memory")).get("size")),

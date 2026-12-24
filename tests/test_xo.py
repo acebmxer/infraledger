@@ -93,7 +93,7 @@ def test_a_host_and_its_hardware_without_placeholders(xo):
     assert host.fields["manufacturer"] == "ASUS"
     # "System Product Name" and "System Serial Number" are what the maker left in.
     assert host.fields["model"] == "ROG STRIX Z690-E GAMING WIFI"
-    assert host.fields["serial_number"] == ""
+    assert host.fields["serial_number"] == "BOARD-0001"  # so the mainboard's own are used
     assert (host.fields["os"], host.fields["memory"]) == ("XCP-ng 8.3.0", "64 GiB")
     assert host.fields["ip_address"].startswith("192.0.2.10, ")
     assert not any(kind == "serial" for kind, _ in host.identifiers)

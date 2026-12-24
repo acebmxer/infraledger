@@ -46,7 +46,8 @@ what changes in it.
 - **SSH.** Linux and FreeBSD machines are read with a normal account: maker,
   model, serial number, processor, memory modules, disks, network cards, system,
   packages, services and containers. The host key has to be trusted by an admin
-  before a login is sent. See [the guide](docs/ssh.md).
+  before a login is sent. The memory is the size of the fitted modules once those can
+  be read (#4). See [the guide](docs/ssh.md).
 - **SNMP.** Switches, printers, access points, power strips and other devices
   are read over SNMPv3 or v2c, with their parts, ports, VLANs and the devices
   their ports are connected to. See [the guide](docs/snmp.md).
@@ -63,7 +64,8 @@ what changes in it.
 - **Xen Orchestra.** Hosts, virtual machines, storage, networks and backup jobs
   are read with a token that can only read, and kept up to date as they change.
   Each source has a page with its last syncs, a "Sync now" button and a
-  connection test, and the front page says when a source needs attention. See
+  connection test, and the front page says when a source needs attention. A
+  self-built host goes by the model and serial number of its mainboard (#5). See
   [the guide](docs/xen-orchestra.md).
 - **Retired by itself.** A virtual machine, storage or network that is deleted
   is marked as retired with the date, also when that happened while InfraLedger

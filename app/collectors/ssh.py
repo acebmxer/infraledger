@@ -656,15 +656,17 @@ class _Computer:
         release = self.answers["release"].pairs()
         return release.get("PRETTY_NAME") or release.get("NAME") or "Linux", ""
 
-    def _memory(self, modules: list[Part]) -> int:
-        """In bytes, as fitted when that is known, else as the system counts it."""
+    def _fitted(self) -> int:
+        """The size of all memory modules, in bytes."""
         fitted = 0
         for title, row in self.sections:
             size = re.match(r"(\d+) (MB|GB)", row.get("Size", ""))
             if title == "Memory Device" and size:
                 fitted += int(size[1]) * (1024 if size[2] == "GB" else 1) * 1024**2
-        if fitted and modules:
-            return fitted
+        return fitted
+
+    def _memory(self) -> int:
+        """In bytes, as the system counts it."""
         if self.host:
             return 0  # only the part that Xen leaves to the host itself
         if not self.linux:
@@ -715,11 +717,14 @@ class _Computer:
         if not v4:
             found.fill_fields.add("ip_address")
         modules = [] if self.virtual else self._modules()
-        memory = self._memory(modules)
+        fitted = self._fitted() if modules else 0
+        memory = fitted or self._memory()
         if memory:
             found.fields["memory"] = size_text(memory)
             # The system's own count moves a little with its kernel.
             found.sizes["memory"] = memory
+            if fitted:
+                found.exact_sizes.add("memory")
         if self.virtual:
             count = len(re.findall(r"^processor\s*:", answers["cpu"].out, re.MULTILINE))
             lines = answers["cpu"].lines

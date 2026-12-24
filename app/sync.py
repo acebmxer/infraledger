@@ -465,7 +465,7 @@ def _cables(
 def _steady_sizes(
     item: Observed, record: SourceRecord, asset: Asset | None, source: Source
 ) -> dict[str, int]:
-    """The sizes to remember. One that hardly moved keeps its earlier value."""
+    """The sizes to remember. An estimate that hardly moved keeps its earlier value."""
     before = record.raw.get("sizes", {})
     kept = {}
     for key, size in item.sizes.items():
@@ -473,7 +473,8 @@ def _steady_sizes(
         stored = asset and next(
             (v.value for v in asset.values if v.field == key and v.source_id == source.id), None
         )
-        if old and stored and abs(size - old) <= old * _SIZE_SLACK:
+        near = old and abs(size - old) <= old * _SIZE_SLACK
+        if near and stored and key not in item.exact_sizes:
             item.fields[key] = stored
             size = old
         kept[key] = size

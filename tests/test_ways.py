@@ -205,9 +205,30 @@ def test_what_was_told_survives_being_kept():
     )
     assert device.unpack(json.loads(json.dumps(device.pack([whole])))) == [whole]
     assert device.unpack(None) == []
+    older = device.pack([whole])
+    del older["objects"][0]["exact_sizes"]
+    assert device.unpack(older) == [whole]
 
 
 # ---- syncing ----
+
+
+def test_the_size_of_the_modules_replaces_what_the_system_counts(two, db, go, pretend):
+    source, _ = two
+    gib = 2**30
+
+    def memory(size: float, words: str, exact: bool) -> str:
+        found = box(memory=words, sizes={"memory": int(size * gib)})
+        found.exact_sizes = {"memory"} if exact else set()
+        pretend(ssh=Pretend(found), snmp=Pretend(box()))
+        go(source)
+        db.expire_all()
+        return shown(db).shown["memory"]
+
+    assert memory(46.3, "46.3 GiB", False) == "46.3 GiB"
+    assert memory(46.5, "46.5 GiB", False) == "46.3 GiB"  # it moves a little by itself
+    assert memory(48, "48 GiB", True) == "48 GiB"
+    assert memory(46.3, "46.3 GiB", False) == "48 GiB"  # an estimate does not undo it
 
 
 def test_two_ways_make_one_record(two, db, go, pretend, viewer):

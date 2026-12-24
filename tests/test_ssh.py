@@ -60,6 +60,7 @@ def test_a_server_with_all_its_hardware(start):
         ("mac", "3c:ec:ef:00:01:01"),
         ("mac", "3c:ec:ef:00:01:02"),
     }
+    assert found.exact_sizes == {"memory"}
     cpu = "Intel(R) Xeon(R) Gold 6130 CPU @ 2.10GHz"
     assert parts(found, "cpu") == [("1", cpu, "", "2 threads"), ("2", cpu, "", "2 threads")]
     module = "Hynix Semiconductor HMA84GR7CJR4N-XN"
@@ -111,6 +112,7 @@ def test_without_the_rights_for_it_the_rest_is_still_read(start):
     found = read(fake)
     assert found.fields["serial_number"] == "" and "serial_number" in found.keep_fields
     assert "memory" in found.keep_parts and parts(found, "memory") == []
+    assert found.sizes and not found.exact_sizes
     assert found.fields["memory"] == "62.6 GiB" and len(parts(found, "disk")) == 3
     checked, _ = ssh.check(ssh.connect(fake.settings, fake.login))
     wrong = [what for what, _, problem in checked if problem]

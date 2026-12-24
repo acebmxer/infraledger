@@ -189,6 +189,7 @@ def combine(told: list[Observed]) -> Observed:
                 found.fields[key] = value
                 if key in one.sizes:
                     found.sizes[key] = one.sizes[key]
+                    found.exact_sizes |= one.exact_sizes & {key}
                 if key in one.fill_fields:
                     found.fill_fields.add(key)
     found.parts = _parts(told)
@@ -466,6 +467,9 @@ def pack(objects: list[Observed]) -> dict[str, Any]:
     return {"objects": [plain(one) for one in objects]}
 
 
+_SETS = ("quiet_ports", "keep_fields", "keep_parts", "keep_links", "fill_fields", "exact_sizes")
+
+
 def unpack(kept: dict[str, Any] | None) -> list[Observed]:
     def pairs(rows: list[list[str]]) -> list[tuple[str, ...]]:
         return [tuple(row) for row in rows]
@@ -484,8 +488,8 @@ def unpack(kept: dict[str, Any] | None) -> list[Observed]:
         row["facts"] = pairs(row["facts"])
         for key in ("links", "identifiers"):
             row[key] = set(pairs(row[key]))
-        for key in ("quiet_ports", "keep_fields", "keep_parts", "keep_links", "fill_fields"):
-            row[key] = set(row[key])
+        for key in _SETS:
+            row[key] = set(row.get(key, ()))  # what was kept by an older version can lack one
         row["installed"] = dt.date.fromisoformat(row["installed"]) if row["installed"] else None
         found.append(Observed(**row))
     return found
