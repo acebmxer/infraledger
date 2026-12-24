@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+{% from "_icons.html" import icon, brand_mark %}
+{% macro navlink(url, name, words, lit) %}
+<a class="navlink{% if lit %} navlink-on{% endif %}" href="{{ url }}"{% if lit %} aria-current="page"{% endif %}>{{ icon(name) }}<span>{{ words }}</span></a>
+{% endmacro %}
+<html lang="en" data-theme="{{ theme }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} — InfraLedger</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+{% if caller %}
+{% set path = request.url.path %}
+{% set here = request.query_params.get("kind", "") if path == "/assets" else (asset.kind if asset else "") %}
+<div class="shell">
+  <aside class="side">
+    <a class="brand" href="/">{{ brand_mark() }}<span class="brand-name">Infra<span class="brand-accent">Ledger</span></span></a>
+    <nav class="nav" aria-label="Main">
+      {{ navlink("/", "overview", "Overview", path == "/") }}
+      {{ navlink("/changes", "changes", "Changes", path == "/changes") }}
+      <p class="nav-heading">Assets</p>
+      {{ navlink("/assets", "all", "All", path == "/assets" and not here) }}
+      {{ navlink("/assets?kind=device", "device", "Physical devices", here == "device") }}
+      {{ navlink("/assets?kind=vm", "vm", "Virtual machines", here == "vm") }}
+      {{ navlink("/assets?kind=network", "network", "Networks", here == "network") }}
+      {{ navlink("/assets?kind=storage", "storage", "Storage", here == "storage") }}
+      {{ navlink("/assets?kind=rack", "rack", "Racks", here == "rack") }}
+      {% if caller.may("admin") %}
+      <p class="nav-heading">Admin</p>
+      {{ navlink("/logins", "logins", "Stored logins", path.startswith("/logins")) }}
+      {{ navlink("/users", "users", "Users", path.startswith("/users")) }}
+      {{ navlink("/activity", "activity", "Activity log", path == "/activity") }}
+      {% endif %}
+    </nav>
+    <div class="side-foot">
+      <a class="navlink{% if path.startswith('/account') %} navlink-on{% endif %}" href="/account">{{ icon("account") }}<span>{{ caller.name }} <span class="dim">({{ caller.user.role }})</span></span></a>
+      <form method="post" action="/logout" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="navlink navlink-button">{{ icon("logout") }}<span>Sign out</span></button>
+      </form>
+      <span class="version">InfraLedger {{ version }}</span>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="strip">
+      <form method="get" action="/assets" class="strip-search" role="search">
+        <label for="search_all" class="sr-only">Search everything recorded</label>
+        <input id="search_all" name="q" type="search" maxlength="200" placeholder="Search everything recorded" autocomplete="off" spellcheck="false">
+        <input type="hidden" name="status" value="all">
+      </form>
+      <span class="strip-gap"></span>
+      <span class="dim">Times in {{ zone }}</span>
+      <form method="post" action="/theme" class="theme-choice" aria-label="Colours">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="next" value="{{ path ~ ('?' ~ request.url.query if request.url.query else '') if request.method == 'GET' else '/' }}">
+        {% for key, words in themes.items() %}
+        <button type="submit" name="theme" value="{{ key }}"{% if theme == key %} class="on" aria-pressed="true"{% else %} aria-pressed="false"{% endif %}>{{ words }}</button>
+        {% endfor %}
+      </form>
+    </header>
+    <main class="wrap">
+      {% block above %}{% endblock %}
+      <div class="head">
+        <h1 class="page-title">{% block heading %}{{ self.title() }}{% endblock %}</h1>
+        {% block buttons %}{% endblock %}
+      </div>
+      {% if error %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endif %}
+      {% if notice %}<p class="alert alert-ok" role="status">{{ notice }}</p>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% else %}
+<main class="alone">
+  <div class="card card-alone">
+    <div class="alone-head">
+      {{ brand_mark("brand-mark-lg") }}
+      <h1>InfraLedger</h1>
+    </div>
+    {% if error %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endif %}
+    {% block alone %}{% endblock %}
+  </div>
+</main>
+{% endif %}
+</body>
+</html>

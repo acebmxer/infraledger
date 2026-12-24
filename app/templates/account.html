@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Your account{% endblock %}
+{% block content %}
+<section class="card">
+  <dl class="facts">
+    <dt>Username</dt><dd>{{ caller.name }}</dd>
+    <dt>Role</dt><dd>{{ caller.user.role }}: {{ roles[caller.user.role] }}</dd>
+  </dl>
+</section>
+<form method="post" action="/account/password" class="card stack form-narrow">
+  <h2 class="card-title">Change your password</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="f_current">Current password</label>
+  <input id="f_current" name="current" type="password" autocomplete="current-password" required>
+  <label for="f_password">New password</label>
+  <input id="f_password" name="password" type="password" autocomplete="new-password" required minlength="{{ min_password }}">
+  <p class="hint">At least {{ min_password }} characters. Other browsers are signed out.</p>
+  <label for="f_again">New password again</label>
+  <input id="f_again" name="password_again" type="password" autocomplete="new-password" required minlength="{{ min_password }}">
+  <button type="submit" class="btn btn-primary">Change</button>
+</form>
+{% endblock %}

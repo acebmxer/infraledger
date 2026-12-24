@@ -9,3 +9,26 @@ InfraLedger is a self-hosted app that documents IT infrastructure and records
 what changes in it.
 
 ## [Unreleased]
+
+### Added
+
+- **Install with one Compose file.** The web pages, a background worker and a
+  PostgreSQL database. The key for stored logins and the database password are
+  made at the first start, HTTPS is on from the start, and the first account
+  needs a setup code from the web container's log, so there is no default
+  password.
+- **Users and roles.** Viewers look, editors add, edit and retire, admins also
+  manage users and stored logins. Sign-ins are limited per address, and an
+  activity log lists sign-ins and every change to users and stored logins.
+- **Assets by hand.** Physical devices, virtual machines, networks, storage and
+  racks, with search, the parts of a device, and links such as "runs on"
+  between them.
+- **Installed and removed dates.** Something that is gone is marked as retired
+  with a date, never deleted, and can be put back, which starts a second period.
+  A date nobody entered is shown as assumed until it is corrected.
+- **History.** Every change to an asset with who made it, the old and new value
+  and the time, on the asset's page and on a Changes page that filters by date
+  and person. The database refuses to alter or delete an entry.
+- **Stored logins** for the coming syncs: username and password, API token, SSH
+  key, SNMPv3 and SNMPv2c. They are encrypted with a key kept outside the
+  database and never shown again. Nothing uses them yet.

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ row.name }}?{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/logins">Stored logins</a></p>{% endblock %}
+{% block content %}
+<form method="post" action="/logins/{{ row.id }}/delete" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p class="lead">The stored login is erased and cannot be brought back. The account on the other system is not touched.</p>
+  <div class="button-row">
+    <button type="submit" class="btn btn-danger">Delete the login</button>
+    <a class="btn" href="/logins">Cancel</a>
+  </div>
+</form>
+{% endblock %}

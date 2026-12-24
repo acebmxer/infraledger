@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit " ~ asset.name if asset else "Add an asset" }}{% endblock %}
+{% block above %}{% if asset %}<p class="breadcrumb"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></p>{% endif %}{% endblock %}
+{% block content %}
+{% set kind = kinds[kind_key] %}
+{% if not asset %}
+<nav class="tabs" aria-label="Kind of asset">
+  {% for key, item in kinds.items() %}<a href="/assets/new?kind={{ key }}"{% if key == kind_key %} class="on" aria-current="page"{% endif %}>{{ item.label }}</a>{% endfor %}
+</nav>
+{% endif %}
+<form method="post" action="{{ '/assets/%d/edit' % asset.id if asset else '/assets/new' }}" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if asset %}<input type="hidden" name="revision" value="{{ asset.revision }}">{% else %}<input type="hidden" name="kind" value="{{ kind_key }}">{% endif %}
+  <div class="form-grid">
+    {% for field in kind.fields %}
+    {% set value = filled.get(field.key, "") %}
+    <div class="field{% if field.type == 'long' %} field-wide{% endif %}">
+      <label for="f_{{ field.key }}">{{ field.label }}</label>
+      {% if field.type == "long" %}
+      <textarea id="f_{{ field.key }}" name="{{ field.key }}" rows="5" maxlength="10000">{{ "\n" ~ value }}</textarea>
+      {% elif field.type == "choice" %}
+      <select id="f_{{ field.key }}" name="{{ field.key }}">
+        <option value=""></option>
+        {% for option in field.options %}<option{% if option == value %} selected{% endif %}>{{ option }}</option>{% endfor %}
+      </select>
+      {% else %}
+      <input id="f_{{ field.key }}" name="{{ field.key }}" type="{{ 'date' if field.type == 'date' else 'text' }}" value="{{ value }}" maxlength="500" autocomplete="off" spellcheck="false"{% if field.type in ("number", "vlan") %} inputmode="numeric"{% endif %}{% if field.key == "name" %} required{% if not asset %} autofocus{% endif %}{% endif %}>
+      {% endif %}
+      {% if field.hint %}<p class="hint">{{ field.hint }}</p>{% endif %}
+    </div>
+    {% endfor %}
+    {% if not asset %}
+    <div class="field">
+      <label for="f_installed_on">Installed on</label>
+      <input id="f_installed_on" name="installed_on" type="date" value="{{ filled.get('installed_on', '') }}" max="{{ today }}">
+      <p class="hint">Left empty: today, marked as assumed.</p>
+    </div>
+    {% endif %}
+  </div>
+  <div class="button-row">
+    <button type="submit" class="btn btn-primary">{{ "Save" if asset else "Add" }}</button>
+    <a class="btn" href="{{ '/assets/%d' % asset.id if asset else '/assets' }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

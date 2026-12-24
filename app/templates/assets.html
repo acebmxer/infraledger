@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_parts.html" import pager, status_badge, kind_badge %}
+{% block title %}{{ kinds[chosen.kind].plural if chosen.kind else "All assets" }}{% endblock %}
+{% block buttons %}{% if caller.may("editor") %}<a class="btn btn-primary" href="/assets/new{% if chosen.kind %}?kind={{ chosen.kind }}{% endif %}">Add {{ "a " ~ kinds[chosen.kind].label|lower if chosen.kind and chosen.kind != "storage" else ("storage" if chosen.kind else "an asset") }}</a>{% endif %}{% endblock %}
+{% block content %}
+<form method="get" action="/assets" class="filters">
+  <input type="hidden" name="kind" value="{{ chosen.kind }}">
+  <label>Search <input type="search" name="q" value="{{ chosen.q }}" maxlength="200" autocomplete="off" spellcheck="false"></label>
+  <label>Show
+    <select name="status">
+      {% for key, words in statuses.items() %}<option value="{{ key }}"{% if key == chosen.status %} selected{% endif %}>{{ words }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit" class="btn">Show</button>
+</form>
+<section class="card card-flush">
+  {% if found.rows %}
+  <table class="table">
+    <thead><tr><th>Name</th>{% if not chosen.kind %}<th>Kind</th>{% endif %}
+      {% if chosen.kind == "network" %}<th>VLAN</th><th>Subnet</th>
+      {% elif chosen.kind == "storage" %}<th>Type</th><th>Capacity</th>
+      {% elif chosen.kind == "rack" %}<th>Units</th><th>Location</th>
+      {% elif chosen.kind == "vm" %}<th>Operating system</th><th>IP address</th>
+      {% else %}<th>Model</th><th>Serial number</th><th>IP address</th>{% endif %}
+      <th>Status</th></tr></thead>
+    <tbody>
+      {% for asset in found.rows %}
+      {% set v = asset.shown %}
+      <tr>
+        <td class="long"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></td>
+        {% if not chosen.kind %}<td>{{ kind_badge(kinds, asset.kind) }}</td>{% endif %}
+        {% if chosen.kind == "network" %}<td>{{ v.vlan }}</td><td>{{ v.subnet }}</td>
+        {% elif chosen.kind == "storage" %}<td>{{ v.storage_type }}</td><td>{{ v.capacity }}</td>
+        {% elif chosen.kind == "rack" %}<td>{{ v.height }}</td><td>{{ v.location }}</td>
+        {% elif chosen.kind == "vm" %}<td>{{ v.os }}</td><td>{{ v.ip_address }}</td>
+        {% else %}<td>{{ [v.manufacturer, v.model]|select|join(" ") }}</td><td class="mono">{{ v.serial_number }}</td><td>{{ v.ip_address }}</td>{% endif %}
+        <td>{{ status_badge(asset) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">{{ "Nothing matches." if chosen.q or chosen.status != "active" else "Nothing is recorded here yet." }}</p>
+  {% endif %}
+</section>
+{{ pager(found, chosen) }}
+{% endblock %}

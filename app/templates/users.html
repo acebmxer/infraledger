@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+{% set filled = filled|default({}) %}
+<section class="card card-flush">
+  <table class="table">
+    <thead><tr><th>Username</th><th>Role</th><th>Sign-in</th><th>New password</th><th></th></tr></thead>
+    <tbody>
+      {% for user in users %}
+      {% set own = user.id == caller.user.id %}
+      <tr>
+        <td class="long">{{ user.username }}{% if own %} <span class="dim">(you)</span>{% endif %}</td>
+        {% if own %}
+        <td>{{ user.role }}</td><td><span class="badge badge-ok">Allowed</span></td><td><a href="/account">On your account page</a></td><td></td>
+        {% else %}
+        <td>
+          <form method="post" action="/users/{{ user.id }}/role" class="line">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <select name="role" aria-label="Role of {{ user.username }}">{% for key in roles %}<option{% if key == user.role %} selected{% endif %}>{{ key }}</option>{% endfor %}</select>
+            <button type="submit" class="btn btn-quiet">Change</button>
+          </form>
+        </td>
+        <td>
+          <form method="post" action="/users/{{ user.id }}/disabled" class="line">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="disabled" value="{{ 'no' if user.disabled else 'yes' }}">
+            {% if user.disabled %}<span class="badge badge-warn">Disabled</span>{% else %}<span class="badge badge-ok">Allowed</span>{% endif %}
+            <button type="submit" class="btn btn-quiet">{{ "Enable" if user.disabled else "Disable" }}</button>
+          </form>
+        </td>
+        <td>
+          <form method="post" action="/users/{{ user.id }}/password" class="line">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="password" name="password" autocomplete="new-password" required minlength="{{ min_password }}" placeholder="New password" aria-label="New password for {{ user.username }}">
+            <input type="password" name="password_again" autocomplete="new-password" required minlength="{{ min_password }}" placeholder="Again" aria-label="New password for {{ user.username }}, again">
+            <button type="submit" class="btn btn-quiet">Set</button>
+          </form>
+        </td>
+        <td class="end"><a href="/users/{{ user.id }}/delete">Delete</a></td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+<form method="post" action="/users" class="card stack form-narrow">
+  <h2 class="card-title">Add a user</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="f_username">Username</label>
+  <input id="f_username" name="username" type="text" value="{{ filled.username }}" maxlength="64" required autocomplete="off" spellcheck="false">
+  <label for="f_role">Role</label>
+  <select id="f_role" name="role">{% for key, words in roles.items() %}<option value="{{ key }}"{% if filled.role == key %} selected{% endif %}>{{ key }}: {{ words }}</option>{% endfor %}</select>
+  <label for="f_password">Password</label>
+  <input id="f_password" name="password" type="password" autocomplete="new-password" required minlength="{{ min_password }}">
+  <p class="hint">At least {{ min_password }} characters.</p>
+  <label for="f_again">Password again</label>
+  <input id="f_again" name="password_again" type="password" autocomplete="new-password" required minlength="{{ min_password }}">
+  <button type="submit" class="btn btn-primary">Add</button>
+</form>
+{% endblock %}

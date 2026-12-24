@@ -1,0 +1,33 @@
+{#- Pieces used on more than one page. -#}
+
+{% macro kind_badge(kinds, kind) %}{{ kinds[kind].label if kind in kinds else kind }}{% endmacro %}
+
+{% macro status_badge(asset) %}
+{%- if asset.status == "active" %}<span class="badge badge-ok">In service</span>{% else %}<span class="badge">Retired</span>{% endif -%}
+{% endmacro %}
+
+{% macro changes_table(changes, change_words, when, with_asset=true) %}
+<table class="table">
+  <thead><tr><th>When</th><th>Who</th>{% if with_asset %}<th>Asset</th>{% endif %}<th>What</th></tr></thead>
+  <tbody>
+    {% for change in changes %}
+    <tr>
+      <td class="nowrap">{{ when(change.at) }}</td>
+      <td class="nowrap">{{ change.actor }}{% if change.actor_kind == "source" %} <span class="dim">(sync)</span>{% endif %}</td>
+      {% if with_asset %}<td><a href="/assets/{{ change.asset_id }}">{{ change.asset.name }}</a></td>{% endif %}
+      <td class="long">{{ change_words(change) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro pager(found, chosen) %}
+{% if found.number > 1 or found.more %}
+<nav class="pager" aria-label="Pages">
+  {% if found.number > 1 %}<a class="btn" href="{{ found.link(found.number - 1, chosen) }}">Previous</a>{% endif %}
+  <span class="dim">Page {{ found.number }}</span>
+  {% if found.more %}<a class="btn" href="{{ found.link(found.number + 1, chosen) }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

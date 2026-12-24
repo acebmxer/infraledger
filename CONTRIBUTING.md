@@ -4,10 +4,24 @@
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install ruff
+.venv/bin/pip install -e ".[dev]"
 ```
 
-The app's own dependencies are added to this section with the first code.
+The tests need a PostgreSQL server. They make a database of their own on it and
+drop it afterwards:
+
+```bash
+docker run -d --name infraledger-test-db -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_USER=infraledger -e POSTGRES_PASSWORD=test postgres:18
+export INFRALEDGER_TEST_DATABASE_URL=postgresql://infraledger:test@localhost/infraledger
+```
+
+To run the whole stack from your copy, see [Try it](README.md#try-it).
+
+**Database changes.** The tables are in `app/models.py`. Every change to them
+needs a new file in `app/migrations/versions/`, numbered after the last one; a
+test fails when the two differ. Never edit a migration that is already on
+`main`: people's databases have run it.
 
 ## Before opening a pull request
 
@@ -16,6 +30,7 @@ The same checks CI runs:
 ```bash
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
+.venv/bin/python -m pytest
 ```
 
 ## Conventions
@@ -52,8 +67,7 @@ workflow** with the `dev` branch selected. It pushes `:beta`, `:X.Y.Z-beta.N`
 and `:dev-<short sha>` to GHCR, then creates a GitHub pre-release
 `vX.Y.Z-beta.N` whose notes are the `[Unreleased]` section of the changelog.
 N counts up per version, and the run stops once `vX.Y.Z` has been released
-until the version in `pyproject.toml` is bumped. It also stops while
-`pyproject.toml` or the `Dockerfile` does not exist yet.
+until the version in `pyproject.toml` is bumped.
 
 ## Conduct and security
 

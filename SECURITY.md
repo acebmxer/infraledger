@@ -7,18 +7,28 @@ and fixes go into the next release rather than being backported.
 
 ## Threat model
 
-InfraLedger is being planned; the points below are what it is designed to do,
-and this section is updated as each part is built.
+**What it holds.** A map of the network and, for the coming syncs, logins to the
+systems on it, which makes it a target worth protecting.
 
-**What it will hold.** Logins for the systems it reads and a detailed map of
-the network, which makes it a target worth protecting. Stored logins are to be
-encrypted with a key kept outside the database, and never shown, logged or
-exported.
+- Stored logins are encrypted (AES-GCM) with a key in a file on its own volume,
+  not in the database. They are never shown again after saving, and never
+  logged. A copy of the database alone does not give them up. Someone who
+  controls the server can read them.
+- Passwords are stored as Argon2id hashes. Sessions are stored as hashes, end
+  after a time without use and after a longest life, and end at once when an
+  account is disabled or gets a new password.
+- Failed sign-ins are limited per address. Behind a reverse proxy, name the
+  proxy in `INFRALEDGER_TRUSTED_PROXIES`, or all visitors share one limit.
+- HTTPS is on by default, with a certificate InfraLedger makes itself or your
+  own. `INFRALEDGER_TLS=off` sends passwords unencrypted.
+- The first account needs a code from the web container's log.
+- The containers run as a normal user without extra rights, on a read-only file
+  system, and the database is not reachable from outside the stack.
 
-**What it will do on other systems.** Read only. It is meant to be given
-accounts that cannot change anything.
+**What it does on other systems.** Nothing yet. The syncs, when they come, only
+read, and are meant to be given accounts that cannot change anything.
 
-**Where it will belong.** On a trusted management network, not exposed to the
+**Where it belongs.** On a trusted management network, not exposed to the
 internet.
 
 ## Reporting a vulnerability

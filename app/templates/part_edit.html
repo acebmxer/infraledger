@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}{{ part_kinds.get(part.kind, part.kind) ~ " " ~ part.name if part else "Add a part" }}{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></p>{% endblock %}
+{% block content %}
+<form method="post" action="/assets/{{ asset.id }}/parts/{{ part.id if part else 'new' }}" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if part %}<p class="lead">For correcting what is written here. If the part itself was swapped, mark it as removed below and add the new one.</p>{% endif %}
+  <div class="form-grid">
+    {% if not part %}
+    <div class="field">
+      <label for="f_kind">Kind of part</label>
+      <select id="f_kind" name="kind" required>
+        <option value=""></option>
+        {% for key, words in part_kinds.items() %}<option value="{{ key }}"{% if filled.get("kind") == key %} selected{% endif %}>{{ words }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    {% for key, words, hint in [("name", "Name", "For example Bay 3 or DIMM A1."), ("model", "Model", ""), ("serial_number", "Serial number", ""), ("details", "Details", "For example size or speed.")] %}
+    <div class="field">
+      <label for="f_{{ key }}">{{ words }}</label>
+      <input id="f_{{ key }}" name="{{ key }}" type="text" value="{{ filled.get(key, '') }}" maxlength="500" autocomplete="off" spellcheck="false"{% if key == "name" %} required{% endif %}>
+      {% if hint %}<p class="hint">{{ hint }}</p>{% endif %}
+    </div>
+    {% endfor %}
+    <div class="field">
+      <label for="f_added_on">Added on</label>
+      <input id="f_added_on" name="added_on" type="date" value="{{ filled.get('added_on', '') }}" max="{{ today }}"{% if part %} required{% endif %}>
+      {% if not part %}<p class="hint">Left empty: today, marked as assumed.</p>{% endif %}
+    </div>
+    {% if part and part.removed_on %}
+    <div class="field">
+      <label for="f_removed_on">Removed on</label>
+      <input id="f_removed_on" name="removed_on" type="date" value="{{ filled.get('removed_on', '') }}" max="{{ today }}" required>
+    </div>
+    {% endif %}
+  </div>
+  <div class="button-row">
+    <button type="submit" class="btn btn-primary">{{ "Save" if part else "Add" }}</button>
+    <a class="btn" href="/assets/{{ asset.id }}">Cancel</a>
+  </div>
+</form>
+{% if part and not part.removed_on %}
+<section class="card">
+  <h2 class="card-title">Mark as removed</h2>
+  <form method="post" action="/assets/{{ asset.id }}/parts/{{ part.id }}/remove" class="line">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Removed on <input type="date" name="removed_on" value="{{ today }}" max="{{ today }}" required></label>
+    <button type="submit" class="btn btn-danger">Mark as removed</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

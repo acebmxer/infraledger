@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_parts.html" import pager %}
+{% block title %}Activity log{% endblock %}
+{% block content %}
+<p class="lead">Sign-ins, and changes to users and stored logins. Changes to assets are under <a href="/changes">Changes</a>.</p>
+<section class="card card-flush">
+  <table class="table">
+    <thead><tr><th>When</th><th>User</th><th>Address</th><th>What</th><th>About</th></tr></thead>
+    <tbody>
+      {% for event in found.rows %}
+      <tr><td class="nowrap">{{ when(event.at) }}</td><td class="long">{{ event.username }}</td><td class="mono">{{ event.ip }}</td><td>{{ event.event }}</td><td class="long">{{ event.detail }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{{ pager(found, chosen) }}
+{% endblock %}

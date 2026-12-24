@@ -1,0 +1,128 @@
+# InfraLedger: web pages, a background worker and a PostgreSQL database.
+#
+# This file alone is a complete install. Save it as docker-compose.yml, run
+#
+#   docker compose up -d
+#   docker compose logs web
+#
+# and open https://<this server>:8443. The log shows the setup code for making
+# the first account. The browser warns about the certificate the first time,
+# because InfraLedger makes its own; see INFRALEDGER_TLS below.
+
+x-app: &app
+  # :latest tracks every release. Pin a version instead to stay on it until you
+  # choose to move: ghcr.io/acebmxer/infraledger:0.1.0
+  image: ghcr.io/acebmxer/infraledger:${INFRALEDGER_TAG:-latest}
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+x-settings: &settings
+  # The names and addresses you open InfraLedger with, commas between, for the
+  # certificate it makes. For example: "infraledger.example.com,192.0.2.10"
+  INFRALEDGER_HOSTNAME: "localhost"
+
+  # self   HTTPS, answered by InfraLedger itself (the default)
+  # proxy  plain HTTP on the same port, for behind a reverse proxy that does
+  #        HTTPS. Also set INFRALEDGER_TRUSTED_PROXIES to the proxy's address, or
+  #        every visitor shares one limit on failed sign-ins.
+  # off    plain HTTP with nothing encrypted, passwords included
+  INFRALEDGER_TLS: "self"
+  # INFRALEDGER_TRUSTED_PROXIES: "172.18.0.1"
+
+  # A certificate of your own for "self": mount both files into web, readable by
+  # user 10001, and name them here.
+  # INFRALEDGER_TLS_CERT: "/tls/fullchain.pem"
+  # INFRALEDGER_TLS_KEY: "/tls/privkey.pem"
+
+  # Dates and times are shown in this zone. For example: "Europe/Amsterdam"
+  INFRALEDGER_TIMEZONE: "UTC"
+
+  # Signed out after this long without use, and after this long in any case.
+  # INFRALEDGER_SESSION_HOURS: "12"
+  # INFRALEDGER_SESSION_MAX_HOURS: "168"
+
+  # Failed sign-ins allowed from one address, and the minutes they count for.
+  # INFRALEDGER_LOGIN_MAX_ATTEMPTS: "5"
+  # INFRALEDGER_LOGIN_LOCKOUT_MINUTES: "15"
+
+services:
+  # Runs for a moment at the first start: makes the key that encrypts stored
+  # logins, and the database password. Later starts leave both as they are.
+  setup:
+    <<: *app
+    command: ["python", "-m", "app.setup_secrets"]
+    network_mode: none
+    volumes:
+      - keys:/keys
+      - dbpass:/dbpass
+
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: infraledger
+      POSTGRES_DB: infraledger
+      POSTGRES_PASSWORD_FILE: /dbpass/password
+    volumes:
+      - db:/var/lib/postgresql
+      - dbpass:/dbpass:ro
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    healthcheck:
+      # Over the network, not the socket: during its first start PostgreSQL
+      # answers on the socket before it is ready.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "infraledger"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # No ports: only the containers in this file can reach the database.
+
+  web:
+    <<: *app
+    restart: unless-stopped
+    environment: *settings
+    ports:
+      # Change the left number to use another port.
+      - "8443:8443"
+    volumes:
+      - keys:/keys
+      - dbpass:/dbpass:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.healthcheck", "web"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 2s
+
+  worker:
+    <<: *app
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    environment: *settings
+    volumes:
+      - keys:/keys:ro
+      - dbpass:/dbpass:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.healthcheck", "worker"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 2s
+
+volumes:
+  # Back up both db and keys: without keys, stored logins cannot be opened.
+  db:
+  keys:
+  dbpass:

@@ -2,12 +2,65 @@
 
 [![CI](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml/badge.svg)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![Status: planning](https://img.shields.io/badge/status-planning-orange.svg)](#roadmap)
+[![Status: in development](https://img.shields.io/badge/status-in%20development-orange.svg)](#roadmap)
 
 A self-hosted app that documents IT infrastructure by itself and records what
 changes in it, for home labs and small or medium businesses.
 
-**Status:** planning. There is no code yet and nothing to install.
+**Status:** in development, not released. What works today: installing it,
+users and roles, records kept by hand, and their history. It does not read
+anything from your systems by itself yet.
+
+## What works now
+
+- Record physical devices, virtual machines, networks, storage and racks by
+  hand, with a device's parts and the links between things.
+- See who changed what and when, for one asset or for everything in a range of
+  dates.
+- Retire something with a removal date, and put it back later. Nothing recorded
+  is deleted.
+- Three roles: viewer, editor and admin.
+- Store the logins the coming syncs will use, encrypted.
+
+## Try it
+
+There is no published image yet, so it is built from this repository. You need
+Docker with the Compose plugin.
+
+1. Get the code and start it:
+
+   ```bash
+   git clone -b dev https://github.com/acebmxer/infraledger.git
+   cd infraledger
+   cp docker-compose.yml.example docker-compose.yml
+   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+   ```
+
+2. Read the setup code from the log:
+
+   ```bash
+   docker compose logs web
+   ```
+
+3. Open `https://localhost:8443`, or the server's own name or address with
+   `:8443`. The browser warns about the certificate, because InfraLedger made it
+   itself. Continue, and make the first account with the setup code.
+
+The settings are in `docker-compose.yml`, each with an explanation: the name in
+the certificate, your own certificate or a reverse proxy, the time zone, and how
+long a sign-in lasts.
+
+**Locked out?** This sets a new password for an account:
+
+```bash
+docker compose exec web python -m app.resetpw USERNAME
+```
+
+**Backups** need two volumes: `db` holds the records and `keys` holds the key
+for the stored logins. Without that key everything else still works, but the
+stored logins have to be typed again. Keep the two copies apart: together they
+give up the logins. The database password is in the `dbpass` volume; the
+database keeps the one it was first started with, so keep that volume too.
 
 ## What it will do
 
@@ -33,7 +86,7 @@ changes in it, for home labs and small or medium businesses.
 
 1. Repository setup: licence, changelog, issue templates, CI. *(done)*
 2. Proof tests: what read-only accounts can really read.
-3. Core: sign-in and roles, manual records, history.
+3. Core: sign-in and roles, manual records, history. *(done)*
 4. Xen Orchestra.
 5. SNMP, SSH and network discovery.
 6. Active Directory.

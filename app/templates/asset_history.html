@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% from "_parts.html" import changes_table, pager %}
+{% block title %}History of {{ asset.name }}{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></p>{% endblock %}
+{% block content %}
+<section class="card card-flush">{{ changes_table(found.rows, change_words, when, with_asset=false) }}</section>
+{{ pager(found, chosen) }}
+{% endblock %}

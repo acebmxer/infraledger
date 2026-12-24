@@ -1,0 +1,25 @@
+# Development override: build the image from source instead of pulling it from
+# GHCR. Use alongside the main compose file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#
+# Its own image name, so a local build never passes for a published one, and no
+# automatic start with the computer.
+
+x-dev: &dev
+  image: infraledger:dev
+  pull_policy: build
+  build:
+    context: .
+
+services:
+  setup:
+    <<: *dev
+  db:
+    restart: "no"
+  web:
+    <<: *dev
+    restart: "no"
+  worker:
+    <<: *dev
+    restart: "no"

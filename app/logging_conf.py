@@ -1,0 +1,12 @@
+"""Logging: one line per event on standard output, for ``docker compose logs``."""
+
+from __future__ import annotations
+
+import logging
+
+
+def configure_logging(level: str) -> None:
+    logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # Alembic announces itself on every look at the schema version, which the worker
+    # does each minute. app/db.py logs a real upgrade.
+    logging.getLogger("alembic").setLevel(logging.WARNING)

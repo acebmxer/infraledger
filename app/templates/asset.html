@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% from "_parts.html" import changes_table, status_badge %}
+{% block title %}{{ asset.name }}{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/assets?kind={{ asset.kind }}">{{ kind.plural }}</a></p>{% endblock %}
+{% block heading %}{{ asset.name }} {{ status_badge(asset) }}{% endblock %}
+{% block buttons %}{% if caller.may("editor") %}<a class="btn btn-primary" href="/assets/{{ asset.id }}/edit">Edit</a>{% endif %}{% endblock %}
+{% block content %}
+{% set editor = caller.may("editor") %}
+<div class="columns">
+  <section class="card">
+    <h2 class="card-title">Details</h2>
+    <dl class="facts">
+      {% for field in kind.fields if asset.shown.get(field.key) %}
+      <dt>{{ field.label }}</dt><dd{% if field.type == "long" %} class="keep-lines"{% endif %}>{{ asset.shown[field.key] }}</dd>
+      {% endfor %}
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2 class="card-title">In service</h2>
+    {% for period in asset.periods|reverse %}
+    <div class="period">
+      <dl class="facts">
+        <dt>Installed</dt><dd>{{ period.installed_on }}{% if period.installed_assumed %} <span class="badge badge-warn">assumed</span>{% endif %}</dd>
+        {% if period.removed_on %}<dt>Removed</dt><dd>{{ period.removed_on }}</dd>{% endif %}
+      </dl>
+      {% if editor %}
+      <details>
+        <summary>Correct {{ "these dates" if period.removed_on else "this date" }}</summary>
+        <form method="post" action="/assets/{{ asset.id }}/dates/{{ period.id }}" class="line">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label>Installed <input type="date" name="installed_on" value="{{ period.installed_on }}" max="{{ today }}" required></label>
+          {% if period.removed_on %}<label>Removed <input type="date" name="removed_on" value="{{ period.removed_on }}" max="{{ today }}" required></label>{% endif %}
+          <button type="submit" class="btn">Save</button>
+        </form>
+      </details>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% if editor %}
+    {% if asset.status == "active" %}
+    <details>
+      <summary>Retire</summary>
+      <p class="hint">For something that is gone. It stays here with its history and can be put back.</p>
+      <form method="post" action="/assets/{{ asset.id }}/retire" class="line">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Removed on <input type="date" name="removed_on" value="{{ today }}" max="{{ today }}" required></label>
+        <button type="submit" class="btn btn-danger">Retire</button>
+      </form>
+    </details>
+    {% else %}
+    <details>
+      <summary>Put back in service</summary>
+      <form method="post" action="/assets/{{ asset.id }}/restore" class="line">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Installed on <input type="date" name="installed_on" value="{{ today }}" max="{{ today }}" required></label>
+        <button type="submit" class="btn">Put back</button>
+      </form>
+    </details>
+    {% endif %}
+    {% endif %}
+  </section>
+</div>
+
+{% if asset.kind == "device" %}
+<section class="card card-flush">
+  <h2 class="card-title">Parts {% if editor %}<a class="btn btn-quiet" href="/assets/{{ asset.id }}/parts/new">Add a part</a>{% endif %}</h2>
+  {% if asset.components %}
+  <table class="table">
+    <thead><tr><th>Part</th><th>Name</th><th>Model</th><th>Serial number</th><th>Details</th><th>Added</th><th>Removed</th>{% if editor %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+      {% for part in asset.components|selectattr("removed_on", "none")|list + asset.components|rejectattr("removed_on", "none")|list %}
+      <tr{% if part.removed_on %} class="gone"{% endif %}>
+        <td>{{ part_kinds.get(part.kind, part.kind) }}</td><td class="long">{{ part.name }}</td><td class="long">{{ part.model }}</td><td class="mono long">{{ part.serial_number }}</td><td class="long">{{ part.details }}</td>
+        <td class="nowrap">{{ part.added_on }}{% if part.added_assumed %} <span class="badge badge-warn">assumed</span>{% endif %}</td><td class="nowrap">{{ part.removed_on or "" }}</td>
+        {% if editor %}<td><a href="/assets/{{ asset.id }}/parts/{{ part.id }}">{{ "Edit" if part.removed_on else "Edit or remove" }}</a></td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No parts recorded.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="card card-flush">
+  <h2 class="card-title">Links {% if editor %}<a class="btn btn-quiet" href="/assets/{{ asset.id }}/links/new">Add a link</a>{% endif %}</h2>
+  {% if links %}
+  <table class="table">
+    <tbody>
+      {% for link, words, other in links %}
+      <tr>
+        <td class="nowrap">{{ words }}</td><td class="long"><a href="/assets/{{ other.id }}">{{ other.name }}</a>{% if other.status == "retired" %} <span class="badge">Retired</span>{% endif %}</td>
+        {% if editor %}<td class="end">{% if not link.source_id %}
+          <form method="post" action="/assets/{{ asset.id }}/links/{{ link.id }}/remove" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button type="submit" class="btn btn-quiet">Remove</button>
+          </form>{% endif %}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">Not linked to anything.</p>
+  {% endif %}
+</section>
+
+<section class="card card-flush">
+  <h2 class="card-title">History</h2>
+  {{ changes_table(history, change_words, when, with_asset=false) }}
+  {% if more_history %}<p class="empty"><a href="/assets/{{ asset.id }}/history">Show the whole history</a></p>{% endif %}
+</section>
+{% endblock %}

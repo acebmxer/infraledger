@@ -1,0 +1,352 @@
+"""The database tables.
+
+An asset is one real thing. What it shows is worked out from ``asset_values``:
+one row per field and origin, where the origin is a source (a sync) or, with no
+source, a person. A person's value always wins and a sync never touches it.
+``Asset.shown`` keeps the outcome so lists and searches need no recalculation;
+only app/assets.py writes it.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from typing import Any
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Index,
+    MetaData,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    # Named constraints, so a later migration can refer to them.
+    metadata = MetaData(
+        naming_convention={
+            "ix": "ix_%(column_0_label)s",
+            "uq": "uq_%(table_name)s_%(column_0_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
+            "fk": "fk_%(table_name)s_%(column_0_name)s",
+            "pk": "pk_%(table_name)s",
+        }
+    )
+    type_annotation_map = {
+        dt.datetime: DateTime(timezone=True),
+        dt.date: Date,
+        dict[str, Any]: JSONB,
+    }
+
+
+def _id() -> Mapped[int]:
+    return mapped_column(BigInteger, Identity(always=True), primary_key=True)
+
+
+def _now() -> Mapped[dt.datetime]:
+    return mapped_column(server_default=func.now())
+
+
+# ---- people ----
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("role IN ('viewer', 'editor', 'admin')", name="role"),
+        Index("uq_users_username_lower", text("lower(username)"), unique=True),
+    )
+
+    id: Mapped[int] = _id()
+    username: Mapped[str]
+    password_hash: Mapped[str]
+    role: Mapped[str]
+    disabled: Mapped[bool] = mapped_column(server_default=text("false"))
+    created_at: Mapped[dt.datetime] = _now()
+
+
+class UserSession(Base):
+    __tablename__ = "sessions"
+
+    # The SHA-256 of the cookie, so a copy of the database holds no usable session.
+    token_hash: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[dt.datetime]
+    expires_at: Mapped[dt.datetime]
+
+    user: Mapped[User] = relationship()
+
+
+class LoginAttempt(Base):
+    __tablename__ = "login_attempts"
+
+    id: Mapped[int] = _id()
+    ip: Mapped[str] = mapped_column(index=True)
+    attempted_at: Mapped[dt.datetime] = _now()
+
+
+class AuditEvent(Base):
+    """Sign-ins and changes to users and stored logins. Asset edits are in ``changes``."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = _id()
+    at: Mapped[dt.datetime] = _now()
+    # A name, not a link: the entry outlives the account.
+    username: Mapped[str]
+    ip: Mapped[str]
+    event: Mapped[str]
+    detail: Mapped[str] = mapped_column(server_default="")
+
+
+# ---- where data comes from ----
+
+
+class Credential(Base):
+    """A stored login. ``public`` may be shown; ``secret`` is encrypted (app/credentials.py)."""
+
+    __tablename__ = "credentials"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+    kind: Mapped[str]
+    public: Mapped[dict[str, Any]]
+    secret: Mapped[str]
+    created_at: Mapped[dt.datetime] = _now()
+    changed_at: Mapped[dt.datetime] = _now()
+    changed_by: Mapped[str]
+
+
+class Source(Base):
+    """One configured connection: one Xen Orchestra, one switch, one domain."""
+
+    __tablename__ = "sources"
+
+    id: Mapped[int] = _id()
+    name: Mapped[str] = mapped_column(unique=True)
+    kind: Mapped[str]
+    # When two sources disagree on a field, the lowest rank is shown.
+    rank: Mapped[int] = mapped_column(server_default="100")
+    settings: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    credential_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("credentials.id", ondelete="RESTRICT")
+    )
+    enabled: Mapped[bool] = mapped_column(server_default=text("true"))
+    created_at: Mapped[dt.datetime] = _now()
+    last_success_at: Mapped[dt.datetime | None]
+
+
+class SyncRun(Base):
+    __tablename__ = "sync_runs"
+    __table_args__ = (
+        CheckConstraint("state IN ('queued', 'running', 'ok', 'partial', 'failed')", name="state"),
+        # One sync per source at a time.
+        Index(
+            "uq_sync_runs_running",
+            "source_id",
+            unique=True,
+            postgresql_where=text("state = 'running'"),
+        ),
+    )
+
+    id: Mapped[int] = _id()
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"), index=True)
+    state: Mapped[str] = mapped_column(server_default="queued")
+    # Empty when the schedule started it.
+    requested_by: Mapped[str] = mapped_column(server_default="")
+    requested_at: Mapped[dt.datetime] = _now()
+    started_at: Mapped[dt.datetime | None]
+    finished_at: Mapped[dt.datetime | None]
+    # Whether the source's whole list was read. Only then can something count as gone.
+    complete: Mapped[bool] = mapped_column(server_default=text("false"))
+    counts: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    error: Mapped[str] = mapped_column(server_default="")
+
+
+# ---- what is recorded ----
+
+
+class Asset(Base):
+    __tablename__ = "assets"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'retired')", name="status"),
+        Index("ix_assets_status_kind", "status", "kind"),
+    )
+
+    id: Mapped[int] = _id()
+    kind: Mapped[str]
+    status: Mapped[str] = mapped_column(server_default="active")
+    name: Mapped[str]
+    shown: Mapped[dict[str, Any]]
+    # Every shown value in lower case, one per line, for the search box.
+    search_text: Mapped[str]
+    # Goes up with every edit, so a form filled in from an older view is noticed.
+    revision: Mapped[int] = mapped_column(server_default="1")
+    created_at: Mapped[dt.datetime] = _now()
+    changed_at: Mapped[dt.datetime] = _now()
+
+    periods: Mapped[list[LifecyclePeriod]] = relationship(
+        order_by="LifecyclePeriod.id", back_populates="asset"
+    )
+    components: Mapped[list[Component]] = relationship(
+        order_by="Component.kind, Component.name, Component.id", back_populates="asset"
+    )
+    values: Mapped[list[AssetValue]] = relationship(cascade="all, delete-orphan")
+
+
+class AssetValue(Base):
+    __tablename__ = "asset_values"
+    __table_args__ = (
+        UniqueConstraint(
+            "asset_id",
+            "field",
+            "source_id",
+            name="uq_asset_values_origin",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
+
+    id: Mapped[int] = _id()
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"))
+    field: Mapped[str]
+    # No source: a person's value.
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("sources.id"), index=True)
+    value: Mapped[str]
+
+    source: Mapped[Source | None] = relationship()
+
+
+class LifecyclePeriod(Base):
+    """One stretch in service. An asset removed and put back has two."""
+
+    __tablename__ = "lifecycle_periods"
+    __table_args__ = (
+        CheckConstraint("removed_on IS NULL OR removed_on >= installed_on", name="order"),
+        Index(
+            "uq_lifecycle_periods_open",
+            "asset_id",
+            unique=True,
+            postgresql_where=text("removed_on IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = _id()
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    installed_on: Mapped[dt.date]
+    # True while the date is only when InfraLedger first saw it.
+    installed_assumed: Mapped[bool]
+    removed_on: Mapped[dt.date | None]
+
+    asset: Mapped[Asset] = relationship(back_populates="periods")
+
+
+class Component(Base):
+    """A part of a device, with its own dates, so a swapped disk shows in history."""
+
+    __tablename__ = "components"
+    __table_args__ = (
+        CheckConstraint("removed_on IS NULL OR removed_on >= added_on", name="order"),
+    )
+
+    id: Mapped[int] = _id()
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("sources.id"), index=True)
+    kind: Mapped[str]
+    name: Mapped[str]
+    model: Mapped[str] = mapped_column(server_default="")
+    serial_number: Mapped[str] = mapped_column(server_default="")
+    details: Mapped[str] = mapped_column(server_default="")
+    added_on: Mapped[dt.date]
+    added_assumed: Mapped[bool]
+    removed_on: Mapped[dt.date | None]
+
+    asset: Mapped[Asset] = relationship(back_populates="components")
+
+
+class Relationship(Base):
+    __tablename__ = "relationships"
+    __table_args__ = (
+        CheckConstraint("from_id <> to_id", name="not_itself"),
+        UniqueConstraint(
+            "from_id",
+            "to_id",
+            "kind",
+            "source_id",
+            name="uq_relationships_link",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
+
+    id: Mapped[int] = _id()
+    from_id: Mapped[int] = mapped_column(ForeignKey("assets.id"))
+    to_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    kind: Mapped[str]
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("sources.id"), index=True)
+
+    from_asset: Mapped[Asset] = relationship(foreign_keys=[from_id])
+    to_asset: Mapped[Asset] = relationship(foreign_keys=[to_id])
+
+
+class SourceRecord(Base):
+    """What one source says about one object, as it said it."""
+
+    __tablename__ = "source_records"
+    __table_args__ = (
+        UniqueConstraint("source_id", "external_id", name="uq_source_records_object"),
+    )
+
+    id: Mapped[int] = _id()
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+    external_id: Mapped[str]
+    asset_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id"), index=True)
+    raw: Mapped[dict[str, Any]]
+    first_seen_at: Mapped[dt.datetime] = _now()
+    last_seen_at: Mapped[dt.datetime] = _now()
+
+
+class Identifier(Base):
+    """A serial number, UUID or MAC address a source reported, for recognising a device."""
+
+    __tablename__ = "identifiers"
+    __table_args__ = (
+        UniqueConstraint("source_record_id", "kind", "value", name="uq_identifiers_value"),
+        Index("ix_identifiers_kind_value", "kind", "value"),
+    )
+
+    id: Mapped[int] = _id()
+    source_record_id: Mapped[int] = mapped_column(
+        ForeignKey("source_records.id", ondelete="CASCADE")
+    )
+    kind: Mapped[str]
+    value: Mapped[str]
+
+
+class Change(Base):
+    """The history. The database itself refuses to alter or delete a row."""
+
+    __tablename__ = "changes"
+    __table_args__ = (CheckConstraint("actor_kind IN ('user', 'source')", name="actor_kind"),)
+
+    id: Mapped[int] = _id()
+    at: Mapped[dt.datetime] = mapped_column(server_default=func.now(), index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    action: Mapped[str]
+    # What changed, in words: a field's label, a part or a link.
+    subject: Mapped[str] = mapped_column(server_default="")
+    old_value: Mapped[str] = mapped_column(server_default="")
+    new_value: Mapped[str] = mapped_column(server_default="")
+    actor_kind: Mapped[str]
+    # A name, not a link: the entry outlives the account.
+    actor: Mapped[str]
+    sync_run_id: Mapped[int | None] = mapped_column(ForeignKey("sync_runs.id"))
+
+    asset: Mapped[Asset] = relationship()
