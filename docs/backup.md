@@ -32,7 +32,7 @@ file private as well.
 The commands ask nothing, so a scheduled job can run them. Each run replaces the files of the
 one before: copy them to another computer, and keep more than one.
 
-The password of the database and the certificate that InfraLedger made for itself are not in
+The passwords of the database and the certificate that InfraLedger made for itself are not in
 the backup. A new server makes its own. If you use a certificate of your own, keep a copy of
 its files.
 
@@ -59,10 +59,11 @@ refuses to start and says so.
    ```bash
    docker compose exec -T db dropdb -U infraledger --maintenance-db=postgres --if-exists --force infraledger
    docker compose exec -T db createdb -U infraledger --maintenance-db=postgres infraledger
-   docker compose exec -T db pg_restore -U infraledger -d infraledger --single-transaction < backup/infraledger.dump
+   docker compose exec -T db pg_restore -U infraledger -d infraledger --no-privileges --single-transaction < backup/infraledger.dump
    ```
 
-   The last one says nothing when it worked. When it gives an error, nothing was filled in: do
+   The last one says nothing when it worked. `--no-privileges` leaves out who may do what in the
+   database: that is set again at the start in step 6, also for a backup of an older version. When it gives an error, nothing was filled in: do
    this step again with another copy of the file.
 5. Put the key back. Without the file, skip this step:
 

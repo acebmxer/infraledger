@@ -19,10 +19,26 @@ post() { # address, then name=value pairs; prints the status code
 }
 token() { get /account | sed -n 's/.*name="csrf" value="\([0-9a-f]*\)".*/\1/p' | head -n 1; }
 
+as_app() { # one statement, with the account that the app has in the database
+  docker compose exec -T web python -c '
+import sys
+from app.config import load_settings
+from app.db import make_engine
+with make_engine(load_settings().database_url).begin() as conn:
+    conn.exec_driver_sql(sys.argv[1])' "$1" 2>/dev/null
+}
+
 for service in web worker; do
   uid=$(docker compose exec -T "$service" id -u)
   [ "$uid" != 0 ] || fail "$service runs as root"
+  ! docker compose exec -T "$service" test -e /dbpass/password \
+    || fail "$service has the main password of the database"
+  ! docker compose exec -T "$service" touch /keys/x 2>/dev/null \
+    || fail "$service can write beside the key"
 done
+! docker compose exec -T db touch /x 2>/dev/null || fail "the database can write in its image"
+docker compose exec -T db grep -q "NoNewPrivs:.*1" /proc/1/status \
+  || fail "the database can gain rights"
 [ -z "$(docker compose port db 5432 2>/dev/null | grep -v ':0$')" ] || fail "the database is published"
 
 code=$(docker compose logs web | sed -n 's/.*setup code: \([0-9a-f]*\).*/\1/p' | tail -n 1)
@@ -59,7 +75,7 @@ docker compose down -v
 docker compose up -d --wait db
 docker compose exec -T db dropdb -U infraledger --maintenance-db=postgres --if-exists --force infraledger
 docker compose exec -T db createdb -U infraledger --maintenance-db=postgres infraledger
-docker compose exec -T db pg_restore -U infraledger -d infraledger --single-transaction \
+docker compose exec -T db pg_restore -U infraledger -d infraledger --no-privileges --single-transaction \
   < "$backup/infraledger.dump"
 docker compose run --rm -T setup sh -c 'rm -f /keys/new; umask 277; cat > /keys/new && test -s /keys/new && mv -f /keys/new /keys/secret.key' \
   < "$backup/secret.key"
@@ -72,4 +88,10 @@ echo "$logins" | grep -q smoke || fail "the stored login is not in the restored 
 ! echo "$logins" | grep -q "Cannot be opened" || fail "the restored key does not open the stored login"
 ! docker compose exec -T db psql -U infraledger -c "DELETE FROM changes" 2>/dev/null \
   || fail "the history can be deleted after a restore"
+as_app "SELECT 1" || fail "the app has no account in the restored database"
+for statement in "UPDATE changes SET actor = 'x'" "UPDATE assets SET kind = 'ad_user'" \
+  "ALTER TABLE changes DISABLE TRIGGER changes_append_only" \
+  "CREATE TEMPORARY TABLE assets (id bigint, kind text)"; do
+  ! as_app "$statement" || fail "the app may do this after a restore: $statement"
+done
 echo "installed, used, restarted and restored"

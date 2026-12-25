@@ -162,7 +162,7 @@ class FakeTruenas:
     def new_certificate(self, folder: Path) -> None:
         folder.mkdir(exist_ok=True)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        files = certificate(Settings(None, "", keys_dir=folder, hostname="truenas.example.com"))
+        files = certificate(Settings(None, "", cert_dir=folder, hostname="truenas.example.com"))
         context.load_cert_chain(*files)
         self.certificate = Path(files[0]).read_text()
         self._context = context

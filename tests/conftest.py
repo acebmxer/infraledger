@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from app import credentials, sources, sync
 from app.collectors.base import Listing, Observed
 from app.config import Settings, database_url
-from app.db import make_engine, upgrade_schema
+from app.db import allow_app, make_engine, upgrade_schema
 from app.main import create_app
 from app.models import Base, Source, SyncRun, User, UserSession
 from app.security import hash_password, utcnow
@@ -60,20 +60,36 @@ def make_database() -> Iterator[Callable[[], URL]]:
 
 
 @pytest.fixture(scope="session")
-def _engine(make_database: Callable[[], URL]) -> Iterator[Engine]:
-    engine = make_engine(make_database())
-    upgrade_schema(engine)
-    yield engine
-    engine.dispose()
+def _engines(make_database: Callable[[], URL]) -> Iterator[tuple[Engine, Engine]]:
+    """The test database as its owner, and as the account that the app gets in an install."""
+    owner = make_engine(make_database())
+    upgrade_schema(owner)
+    # An account belongs to the whole server: one of its own for every run.
+    name, password = f"infraledger_app_{secrets.token_hex(6)}", secrets.token_hex(16)
+    allow_app(owner, password, name)
+    app = make_engine(owner.url.set(username=name, password=password))
+    yield owner, app
+    app.dispose()
+    with owner.begin() as conn:
+        conn.execute(text(f"DROP OWNED BY {name}"))
+        conn.execute(text(f"DROP ROLE {name}"))
+    owner.dispose()
 
 
 @pytest.fixture
-def engine(_engine: Engine) -> Engine:
-    """The test database, upgraded and empty."""
+def owner(_engines: tuple[Engine, Engine], engine: Engine) -> Engine:
+    """The same database for who may do everything there, as an upgrade does."""
+    return _engines[0]
+
+
+@pytest.fixture
+def engine(_engines: tuple[Engine, Engine]) -> Engine:
+    """The test database, upgraded and empty, with the rights that the app has."""
+    owner, app = _engines
     tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
-    with _engine.begin() as conn:
+    with owner.begin() as conn:
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
-    return _engine
+    return app
 
 
 @pytest.fixture
@@ -87,7 +103,7 @@ def settings(engine: Engine, tmp_path: Path) -> Settings:
     return Settings(
         database_url=engine.url,
         secret_key="test-secret-key-not-for-production",
-        keys_dir=tmp_path,
+        cert_dir=tmp_path,
         tls="off",
     )
 

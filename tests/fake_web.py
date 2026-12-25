@@ -59,7 +59,7 @@ class FakeWeb:
         """Self-signed, and for another name than the address it is reached at."""
         folder.mkdir(exist_ok=True)
         self._context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        files = certificate(Settings(None, "", keys_dir=folder, hostname="web.example.com"))
+        files = certificate(Settings(None, "", cert_dir=folder, hostname="web.example.com"))
         self._context.load_cert_chain(*files)
         plain = getattr(self, "_plain", self.server.socket)
         self._plain = plain

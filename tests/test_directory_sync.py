@@ -454,20 +454,21 @@ def test_a_source_is_added_and_changed_on_its_form(db, admin, directory):
 
 
 @pytest.fixture
-def aged(go, db, domain, directory):
+def aged(go, db, domain, directory, owner):
     """Bob was deleted, and all that happened so far is more than 100 days old."""
     domain.leave(f"CN=Engineers,{STAFF}", f"CN=Alice,{STAFF}")
     go()
     domain.join(f"CN=Engineers,{STAFF}", f"CN=Alice,{STAFF}")
     domain.drop(f"CN=Bob,{STAFF}")
     go(), go()
-    with db.begin_nested():
-        db.execute(text("ALTER TABLE changes DISABLE TRIGGER changes_append_only"))
-        db.execute(text("UPDATE changes SET at = at - interval '100 days'"))
-        db.execute(text("ALTER TABLE changes ENABLE TRIGGER changes_append_only"))
-        db.execute(text("UPDATE lifecycle_periods SET installed_on = installed_on - 400"))
-        db.execute(text("UPDATE lifecycle_periods SET removed_on = removed_on - 100"))
     db.commit()
+    with owner.begin() as conn:
+        conn.execute(text("ALTER TABLE changes DISABLE TRIGGER changes_append_only"))
+        conn.execute(text("UPDATE changes SET at = at - interval '100 days'"))
+        conn.execute(text("ALTER TABLE changes ENABLE TRIGGER changes_append_only"))
+        conn.execute(text("UPDATE lifecycle_periods SET installed_on = installed_on - 400"))
+        conn.execute(text("UPDATE lifecycle_periods SET removed_on = removed_on - 100"))
+    db.expire_all()
     domain.set(f"CN=Alice,{STAFF}", title="Manager")
     go()
 
@@ -499,7 +500,7 @@ def test_old_history_of_people_goes_and_all_else_stays(aged, go, db, settings, d
     assert go().counts["added"] == 0
 
 
-def test_the_history_itself_still_refuses(aged, db):
+def test_the_history_itself_still_refuses(aged, db, owner):
     alice = asset(db, "Alice").id
     group = asset(db, "Engineers").id
     for allowed, statement in (
@@ -507,10 +508,10 @@ def test_the_history_itself_still_refuses(aged, db):
         (True, f"UPDATE changes SET actor = 'x' WHERE asset_id = {alice}"),
         (True, f"DELETE FROM changes WHERE asset_id = {group} AND action = 'created'"),
     ):
-        with pytest.raises(DBAPIError, match="cannot be altered"), db.begin_nested():
+        with pytest.raises(DBAPIError, match="cannot be altered"), owner.begin() as conn:
             if allowed:
-                db.execute(text("SELECT set_config('infraledger.forget', 'on', true)"))
-            db.execute(text(statement))
+                conn.execute(text("SELECT set_config('infraledger.forget', 'on', true)"))
+            conn.execute(text(statement))
 
 
 def test_a_group_policy_part_reads_as_a_setting(go, db):
@@ -522,7 +523,7 @@ def test_a_group_policy_part_reads_as_a_setting(go, db):
 # ---- what earlier versions let through ----
 
 
-def test_an_update_takes_stored_passwords_out_of_policies(db, engine, make):
+def test_an_update_takes_stored_passwords_out_of_policies(db, owner, make):
     source = make("ad.example.test", "ad")
     policy = Asset(kind="ad_gpo", name="P", shown={"name": "P"}, search_text="p")
     db.add(policy)
@@ -573,7 +574,7 @@ def test_an_update_takes_stored_passwords_out_of_policies(db, engine, make):
             )
     db.commit()
     revision = ScriptDirectory.from_config(alembic_config()).get_revision("0013")
-    with engine.begin() as conn:
+    with owner.begin() as conn:
         revision.module.clean(conn)
     db.expire_all()
     parts = {part.name: part.details for part in db.scalars(select(Component))}
@@ -588,5 +589,5 @@ def test_an_update_takes_stored_passwords_out_of_policies(db, engine, make):
     assert "Geheim" not in told + str(parts) and told.count("48151623") == 2
     assert "90210777" not in told + str(parts) and "48,15" not in told
     # And nothing else can alter them again.
-    with pytest.raises(DBAPIError), engine.begin() as conn:
+    with pytest.raises(DBAPIError), owner.begin() as conn:
         conn.execute(text("UPDATE changes SET new_value = 'x'"))

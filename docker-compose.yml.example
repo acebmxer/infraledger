@@ -8,6 +8,9 @@
 # and open https://<this server>:8443. The log shows the setup code for making
 # the first account. The browser warns about the certificate the first time,
 # because InfraLedger makes its own; see INFRALEDGER_TLS below.
+#
+# This file needs InfraLedger 0.2.0 or newer. To move an older install to it, see
+# docs/updating.md in the repository.
 
 # Docker keeps the whole log of a container otherwise.
 x-logging: &logging
@@ -18,7 +21,7 @@ x-logging: &logging
 
 x-app: &app
   # :latest tracks every release. Pin a version instead to stay on it until you
-  # choose to move: ghcr.io/acebmxer/infraledger:0.1.0
+  # choose to move: ghcr.io/acebmxer/infraledger:0.2.0
   image: ghcr.io/acebmxer/infraledger:${INFRALEDGER_TAG:-latest}
   logging: *logging
   read_only: true
@@ -65,8 +68,8 @@ x-settings: &settings
   # INFRALEDGER_LOGIN_LOCKOUT_MINUTES: "15"
 
 services:
-  # Runs for a moment at the first start: makes the key that encrypts stored
-  # logins, and the database password. Later starts leave both as they are.
+  # Runs for a moment at every start: makes the key that encrypts stored logins,
+  # and the passwords for the database. Those that are there stay as they are.
   setup:
     <<: *app
     command: ["python", "-m", "app.setup_secrets"]
@@ -74,11 +77,28 @@ services:
     volumes:
       - keys:/keys
       - dbpass:/dbpass
+      - apppass:/apppass
+      - cert:/cert
 
   db:
     image: postgres:18
     logging: *logging
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+    cap_drop:
+      - ALL
+    # It starts as root to take over its files, and then goes on as a normal user.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_USER: infraledger
       POSTGRES_DB: infraledger
@@ -98,10 +118,26 @@ services:
       retries: 20
     # No ports: only the containers in this file can reach the database.
 
+  # Runs for a moment at every start: brings the database up to date. web and
+  # worker do not get its main password: they have an account there that cannot
+  # change the history.
+  upgrade:
+    <<: *app
+    command: ["python", "-m", "app.upgrade"]
+    environment: *settings
+    volumes:
+      - dbpass:/dbpass:ro
+      - apppass:/apppass:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
   web:
     <<: *app
     restart: unless-stopped
-    environment: *settings
+    environment:
+      <<: *settings
+      INFRALEDGER_CERT_DIR: "/cert"
     ports:
       # Change the left number to use another port. Behind a reverse proxy on this
       # server, use "127.0.0.1:8443:8443" instead. Otherwise others can go past the
@@ -109,11 +145,12 @@ services:
       # container, remove "ports" and put it in a network with web.
       - "8443:8443"
     volumes:
-      - keys:/keys
-      - dbpass:/dbpass:ro
+      - keys:/keys:ro
+      - apppass:/apppass:ro
+      - cert:/cert
     depends_on:
-      db:
-        condition: service_healthy
+      upgrade:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-m", "app.healthcheck", "web"]
       interval: 30s
@@ -128,10 +165,10 @@ services:
     environment: *settings
     volumes:
       - keys:/keys:ro
-      - dbpass:/dbpass:ro
+      - apppass:/apppass:ro
     depends_on:
-      db:
-        condition: service_healthy
+      upgrade:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-m", "app.healthcheck", "worker"]
       interval: 30s
@@ -145,3 +182,5 @@ volumes:
   db:
   keys:
   dbpass:
+  apppass:
+  cert:

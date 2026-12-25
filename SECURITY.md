@@ -39,8 +39,16 @@ systems on it, which makes it a target worth protecting.
 - HTTPS is on by default, with a certificate InfraLedger makes itself or your
   own. `INFRALEDGER_TLS=off` sends passwords unencrypted.
 - The first account needs a code from the web container's log.
-- The containers run as a normal user without extra rights, on a read-only file
-  system, and the database is not reachable from outside the stack.
+- The containers run without extra rights, on a read-only file system, and the database is not
+  reachable from outside the stack. InfraLedger itself runs as a normal user. PostgreSQL starts as
+  root with only the rights to take over its files, and goes on as a normal user.
+- The web pages and the worker have an account in the database that can read and write rows, but
+  not change a line of the history or turn off what protects it. The history of people from Active
+  Directory can be deleted with it, because an admin can choose to forget them. The main password
+  of the database is only in containers that run for a moment at a start, and in that of the
+  database. The key for the stored logins cannot be replaced from the web pages.
+- An install that still has a `docker-compose.yml` from before 0.2.0 does not have the last point,
+  nor these limits for PostgreSQL. [Take over the new one](docs/updating.md#take-over-the-new-docker-composeyml).
 
 **What it does on other systems.** It only reads. Give it accounts that cannot
 change anything, so that a stolen login cannot either. The guides for

@@ -58,12 +58,12 @@ RUN rm -rf /usr/local/lib/python3*/site-packages/pip \
 COPY --from=build /opt/venv /opt/venv
 COPY app/ ./app/
 
-# Non-root throughout. The two folders are where the volumes go; a new volume
-# takes over their owner, so the setup container can write its secrets there.
+# Non-root throughout. The folders are where the volumes go; a new volume takes
+# over their owner, so the setup container can write its secrets there.
 RUN useradd --system --uid 10001 infraledger \
-    && mkdir /keys /dbpass \
-    && chown infraledger:infraledger /keys /dbpass \
-    && chmod 700 /keys
+    && mkdir /keys /dbpass /apppass /cert \
+    && chown infraledger:infraledger /keys /dbpass /apppass /cert \
+    && chmod 700 /keys /apppass /cert
 USER infraledger
 
 # The name of a published version (0.2.0, or 0.2.0-beta.1), given by release.yml and beta.yml.

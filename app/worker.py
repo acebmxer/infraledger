@@ -38,7 +38,7 @@ log = logging.getLogger("infraledger.worker")
 
 
 def one_round(engine: Engine, settings: Settings) -> bool:
-    """The housekeeping. False while the web container still has to upgrade the database."""
+    """The housekeeping. False while the database still has to be upgraded."""
     if current_revision(engine) != newest_revision():
         return False
     with Session(engine) as db:

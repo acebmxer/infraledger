@@ -17,9 +17,22 @@ services:
     <<: *dev
   db:
     restart: "no"
+  # Whole, and web waits for it: this file may be used with a docker-compose.yml
+  # from before 0.2.0, which does not have it yet.
+  upgrade:
+    <<: *dev
+    command: ["python", "-m", "app.upgrade"]
+    volumes:
+      - dbpass:/dbpass:ro
+    depends_on:
+      db:
+        condition: service_healthy
   web:
     <<: *dev
     restart: "no"
+    depends_on:
+      upgrade:
+        condition: service_completed_successfully
   worker:
     <<: *dev
     restart: "no"

@@ -11,7 +11,12 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.engine import URL, make_url
 
 SECRET_KEY_FILE = "secret.key"
+CERT_FILE = "tls.crt"
+KEY_FILE = "tls.key"
 DB_PASSWORD_FILE = "password"
+# What the web pages and the worker sign in to the database as. It can read and write rows, and
+# nothing else; app/upgrade.py makes it.
+APP_ACCOUNT = "infraledger_app"
 
 # self   HTTPS answered by the app itself, with its own certificate or a given one
 # proxy  plain HTTP behind a reverse proxy that does HTTPS
@@ -28,7 +33,8 @@ class Settings:
     # Left out of repr so neither can reach a log through a printed Settings.
     database_url: URL = field(repr=False)
     secret_key: str = field(repr=False)
-    keys_dir: Path = Path("/keys")
+    # Where the certificate goes that InfraLedger makes for itself.
+    cert_dir: Path = Path("/keys")
     tls: str = "self"
     tls_cert: Path | None = None
     tls_key: Path | None = None
@@ -70,19 +76,42 @@ def _read_secret(path: Path, what: str) -> str:
     return value
 
 
-def database_url(env: Mapping[str, str]) -> URL:
-    """INFRALEDGER_DATABASE_URL if set, else the Compose stack's own database."""
+def app_password(env: Mapping[str, str]) -> str:
+    """The password of APP_ACCOUNT, or empty where that is not used: with a database of one's
+    own, and with a docker-compose.yml from before 0.2.0, which has no volume for it."""
+    if env.get("INFRALEDGER_DATABASE_URL", "").strip():
+        return ""
+    path = Path(env.get("INFRALEDGER_APP_PASSWORD_DIR", "/apppass")) / DB_PASSWORD_FILE
+    return _read_secret(path, "password of the app's database account") if path.exists() else ""
+
+
+def database_url(env: Mapping[str, str], *, main: bool = False) -> URL:
+    """INFRALEDGER_DATABASE_URL if set, else the Compose stack's own database. ``main``: as the
+    account that owns everything in it, also where the app has one of its own."""
     given = env.get("INFRALEDGER_DATABASE_URL", "").strip()
     if given:
         return make_url(given).set(drivername="postgresql+psycopg")
-    folder = Path(env.get("INFRALEDGER_DB_PASSWORD_DIR", "/dbpass"))
+    username, password = APP_ACCOUNT, "" if main else app_password(env)
+    if not password:
+        folder = Path(env.get("INFRALEDGER_DB_PASSWORD_DIR", "/dbpass"))
+        username = "infraledger"
+        password = _read_secret(folder / DB_PASSWORD_FILE, "database password")
     return URL.create(
         "postgresql+psycopg",
-        username="infraledger",
-        password=_read_secret(folder / DB_PASSWORD_FILE, "database password"),
+        username=username,
+        password=password,
         host=env.get("INFRALEDGER_DB_HOST", "db"),
         database="infraledger",
     )
+
+
+def log_level(env: Mapping[str, str]) -> str:
+    level = env.get("INFRALEDGER_LOG_LEVEL", "").strip().upper() or "INFO"
+    if level not in ("DEBUG", "INFO", "WARNING", "ERROR"):
+        raise ConfigError(
+            f"INFRALEDGER_LOG_LEVEL must be debug, info, warning or error, not {level!r}"
+        )
+    return level
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -102,17 +131,12 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     except (KeyError, ValueError, OSError) as exc:
         raise ConfigError(f"INFRALEDGER_TIMEZONE is not a known time zone: {zone!r}") from exc
 
-    level = env.get("INFRALEDGER_LOG_LEVEL", "").strip().upper() or "INFO"
-    if level not in ("DEBUG", "INFO", "WARNING", "ERROR"):
-        raise ConfigError(
-            f"INFRALEDGER_LOG_LEVEL must be debug, info, warning or error, not {level!r}"
-        )
-
+    level = log_level(env)
     keys_dir = Path(env.get("INFRALEDGER_KEYS_DIR", "/keys"))
     return Settings(
         database_url=database_url(env),
         secret_key=_read_secret(keys_dir / SECRET_KEY_FILE, "secret key"),
-        keys_dir=keys_dir,
+        cert_dir=Path(env.get("INFRALEDGER_CERT_DIR", "").strip() or keys_dir),
         tls=tls,
         tls_cert=Path(cert) if cert else None,
         tls_key=Path(key) if key else None,

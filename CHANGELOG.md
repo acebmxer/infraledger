@@ -74,6 +74,12 @@ what changes in it.
   another login or another address. It asks the same before making a new admin, changing a role,
   setting someone else's password or turning off their MFA. A right password then counts for 10
   minutes in that browser, so adding many devices asks once (#33).
+- **A new `docker-compose.yml` that protects the database better.** The web pages and the worker get
+  an account in the database that cannot change the history or turn off its protection, in place of
+  the main one. The database runs without extra rights on a read-only file system, and the web pages
+  can no longer replace the key for the stored logins. An install that keeps its own file works as
+  before, without this: [take over the new file](docs/updating.md#take-over-the-new-docker-composeyml).
+  Restoring a backup now needs `--no-privileges`, as [the guide](docs/backup.md) says (#31).
 - **No old TLS, whatever the system allows.** Connections to devices use TLS 1.2 or newer. InfraLedger
   now sees to that itself, in place of leaving it to Python. Nothing changes for devices that could
   be read before.

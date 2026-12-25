@@ -8,7 +8,7 @@ import re
 from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import DBAPIError
 
 from app import assets as ledger
@@ -291,11 +291,12 @@ def test_changes_page_filters_by_time(editor, db):
     assert editor.get("/changes?until=9999-12-31&until_time=23:59").status_code == 200
 
 
-def test_changes_page_filters_by_asset(editor, viewer, db):
+def test_changes_page_filters_by_asset(editor, viewer, db, owner):
     one, ten = add(editor, name="web1"), add(editor, name="web10")
     add(editor, name="100%_Sure")
-    db.get_one(Asset, add(editor, name="web")).kind = "ad_user"
-    db.commit()
+    person = add(editor, name="web")
+    with owner.begin() as conn:
+        conn.execute(update(Asset).where(Asset.id == person).values(kind="ad_user"))
 
     def shown(name, who=editor):
         page = who.get("/changes", params={"asset": name}).text
@@ -377,9 +378,9 @@ def test_changes_page_filters_by_day_and_person(editor, admin):
 
 
 @pytest.mark.parametrize("statement", ["UPDATE changes SET actor = 'x'", "DELETE FROM changes"])
-def test_the_database_refuses_to_rewrite_history(editor, engine, statement):
+def test_the_database_refuses_to_rewrite_history(editor, owner, statement):
     add(editor)
-    with pytest.raises(DBAPIError, match="cannot be altered"), engine.begin() as conn:
+    with pytest.raises(DBAPIError, match="cannot be altered"), owner.begin() as conn:
         conn.execute(text(statement))
 
 
