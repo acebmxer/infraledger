@@ -178,8 +178,8 @@ shows its release notes. For that, InfraLedger asks GitHub for the list of relea
 which can be turned off there. See [the guide](docs/updating.md).
 
 To stay on one version instead, put it in a file `.env` beside `docker-compose.yml`, such as
-`INFRALEDGER_TAG=0.1.0`. With `INFRALEDGER_TAG=beta` you get the newest beta, to try what comes
-next.
+`INFRALEDGER_TAG=0.1.0`. With `INFRALEDGER_TAG=beta` you always get the newest version:
+a beta when there is one to try, and the full release when that comes out.
 
 **Building it yourself** from the newest code, instead of step 1:
 

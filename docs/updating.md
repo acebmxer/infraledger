@@ -31,8 +31,8 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build --w
 commands get. Change it before you run them.
 
 - `INFRALEDGER_TAG=latest`, or no such line: the newest full release.
-- `INFRALEDGER_TAG=beta`: the newest beta. A full release does not come to those who follow the
-  betas, so change this to `latest` when you want to move to it.
+- `INFRALEDGER_TAG=beta`: the newest version, betas included. When a full release comes out that
+  is newer than the last beta, you get that, and later the next beta. You can leave this as it is.
 - `INFRALEDGER_TAG=0.1.0`, for example: always that version, until you change it.
 
 Go from a beta only to a version that is newer, not back to an older one.
@@ -47,7 +47,8 @@ On the page **Updates**, an admin can choose:
 
 - **Look for a new version once a day.** When this is off, InfraLedger does not contact GitHub.
 - **Include beta versions.** Betas are for trying what comes next, and can have more mistakes in
-  them. Without this you only hear of full releases. It starts turned on if you run a beta.
+  them. Without this you only hear of full releases. Until you choose, it is on while you run a
+  beta and off while you run a full release, so turn it on yourself if you follow the betas.
 
 Without internet access nothing breaks. The page then says that the last check did not work, and
 the next one is a day later. If the machine reaches the internet through a proxy, set

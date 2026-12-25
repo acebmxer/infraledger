@@ -22,6 +22,9 @@ what changes in it.
 
 ### Fixed
 
+- **Those who follow the betas also get the full releases.** With `INFRALEDGER_TAG=beta`, an
+  update now brings the newest version: a beta when it is newer than the last full release, and
+  the full release when that comes out. Before, it stayed on the last beta (#16).
 - **A trusted certificate stays trusted after its end date.** A device that keeps using a
   certificate that has ended, such as a Cisco Nexus with its own one that is valid for 24 hours,
   was no longer read over HTTPS or LDAPS, and trusting the certificate again did not help. Now the

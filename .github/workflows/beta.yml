@@ -6,7 +6,8 @@ run-name: ${{ inputs.description || 'Publish beta' }}
 # with the `dev` branch selected. It builds the image from `dev`, pushes it to
 # GHCR, and announces it as a GitHub pre-release:
 #
-#   :beta                 the beta channel; moves with every beta
+#   :beta                 the beta channel; moves with every beta, and to a full
+#                         release that is newer (release.yml)
 #   :X.Y.Z-beta.N         this beta
 #   :dev-<short sha>      the exact commit
 #   vX.Y.Z-beta.N         GitHub pre-release (never "latest")

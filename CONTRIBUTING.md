@@ -78,7 +78,8 @@ numbers and users in samples, tests and screenshots with made-up ones.
 Work happens on `dev` and reaches `main` through a pull request. The changelog
 version section is part of the branch the pull request carries. The tag is
 created on `main` after the merge, by publishing a release on GitHub, and that
-starts the image build.
+starts the image build. It moves `:latest`, and also `:beta` unless a newer
+version or a beta of one is already out.
 
 To publish a beta, open **Actions > Publish beta (dev channel) > Run
 workflow** with the `dev` branch selected. It pushes `:beta`, `:X.Y.Z-beta.N`
