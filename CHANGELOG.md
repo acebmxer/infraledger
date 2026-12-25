@@ -66,6 +66,9 @@ what changes in it.
   that a network discovery finds, could keep InfraLedger busy for hours, and a connection test
   could stop its pages. Such answers are now read as quickly as any other. An answer over the web
   may have 64 MB in place of 256 MB, and one of a printer 4 MB (GHSA-v8qw-g4r8-29pc).
+- **No tokens of devices in the log.** With `INFRALEDGER_LOG_LEVEL=debug`, the log held the headers
+  of every answer over the web, and with them the token or cookie of a sign-in to a device. They
+  are left out now. Do not share a debug log from before (#32).
 - **A link on another site can no longer start a connection test.** When it was not opened from the
   pages of a source, the test asks first. Without HTTPS a browser does not tell where someone came
   from, so there it always asks (GHSA-4vxf-mp93-f5pp).
