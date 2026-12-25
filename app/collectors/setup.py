@@ -75,14 +75,17 @@ def services(out: str) -> list[Part] | None:
 # ---- disks at startup ----
 
 MOUNTS = "cat /etc/fstab"
+# These name a file that has it.
+_SECRET_FILE = re.compile(r"cred(ential)?s?|.*file", re.IGNORECASE)
 _SECRET = re.compile(r"pass|secret|(?<!no)key(?!file)", re.IGNORECASE)
+_LONGEST_ADDRESS = 1000
 _LOGIN_IN_ADDRESS = re.compile(r"(?<=[/@:])([^/@:\s]+):[^/@\s]+@|^([^/@:\s]+):[^/@\s]+@")
 
 
 def _option(words: str) -> str:
     """An option of /etc/fstab without the password that it can hold."""
     name, sign, value = words.partition("=")
-    if sign and _SECRET.search(name) and not value.startswith("/"):
+    if sign and _SECRET.search(name) and not _SECRET_FILE.fullmatch(name):
         return f"{name}=(hidden)"
     if sign and name in ("user", "username") and "%" in value:
         return f"{name}={value.partition('%')[0]}%(hidden)"
@@ -91,6 +94,8 @@ def _option(words: str) -> str:
 
 def _without_login(address: str) -> str:
     """nas:/export stays as it is, and //name:password@nas/share loses the password."""
+    if len(address) > _LONGEST_ADDRESS:
+        return "(too long to show)"
     return _LOGIN_IN_ADDRESS.sub(lambda hit: f"{hit[1] or hit[2]}:(hidden)@", address)
 
 

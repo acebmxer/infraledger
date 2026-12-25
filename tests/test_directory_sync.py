@@ -6,13 +6,15 @@ from __future__ import annotations
 import datetime as dt
 
 import pytest
+from alembic.script import ScriptDirectory
 from sqlalchemy import select, text, update
 from sqlalchemy.exc import DBAPIError
 
 from app import assets as ledger
 from app import credentials, matching, sources, sync
 from app.assets import Actor, AssetError
-from app.collectors import ad
+from app.collectors import ad, ad_policy
+from app.db import alembic_config
 from app.models import Asset, AssetPair, Change, Component, Join, SourceRecord, SyncRun
 from app.security import utcnow
 from tests.fake_ad import DN, FakeDirectory, example, registry
@@ -515,3 +517,76 @@ def test_a_group_policy_part_reads_as_a_setting(go, db):
     go()
     part = db.scalar(select(Component).where(Component.kind == "record"))
     assert ledger.component_words(part).startswith("DNS record ")
+
+
+# ---- what earlier versions let through ----
+
+
+def test_an_update_takes_stored_passwords_out_of_policies(db, engine, make):
+    source = make("ad.example.test", "ad")
+    policy = Asset(kind="ad_gpo", name="P", shown={"name": "P"}, search_text="p")
+    db.add(policy)
+    db.flush()
+    snmp = "Services\\SNMP\\Parameters\\ValidCommunities\\"
+    area = "Computer, registry"
+    stored = [
+        ("Soft\\DefaultPassword", "48151623"),
+        ("Soft\\PasswordLength", "14"),
+        ("Soft\\Level", "48151623"),
+        ("Minimum password length", "1000"),
+        ("Policies\\SNMP\\Parameters\\ValidCommunities\\1", "Geheim"),
+        (f"{snmp}Geheim", "4"),
+        (f"{snmp}Geheim2", "8"),
+        (f"{snmp}90210777", "4"),
+        (f"{snmp}Geheim3", "Removed from the registry"),
+        (f"{snmp}*", "Everything else in this key is removed"),
+        ("Soft\\Secret", "48,15,16,23,"),
+    ]
+    for name, value in stored:
+        db.add(
+            Component(
+                asset_id=policy.id,
+                source_id=source.id,
+                external_id=f"{area}|{name}",
+                kind="setting",
+                name=name,
+                model=area,
+                details=value,
+                added_on=dt.date(2026, 1, 1),
+                added_assumed=True,
+            )
+        )
+        for action, subject, old, new in (
+            ("part added", f"Setting {name}", "", f"{area}, {value}"),
+            ("changed", f"Setting {name}: value", value, "other"),
+        ):
+            db.add(
+                Change(
+                    asset_id=policy.id,
+                    action=action,
+                    subject=subject,
+                    old_value=old,
+                    new_value=new,
+                    actor_kind="source",
+                    actor="ad",
+                )
+            )
+    db.commit()
+    revision = ScriptDirectory.from_config(alembic_config()).get_revision("0013")
+    with engine.begin() as conn:
+        revision.module.clean(conn)
+    db.expire_all()
+    parts = {part.name: part.details for part in db.scalars(select(Component))}
+    assert parts["Soft\\DefaultPassword"] == ad_policy.HIDDEN and parts["Soft\\Level"] == "48151623"
+    assert parts["Soft\\PasswordLength"] == "14" and parts["Minimum password length"] == "1000"
+    assert len({part.external_id for part in db.scalars(select(Component))}) == len(stored)
+    assert parts["Soft\\Secret"] == ad_policy.HIDDEN
+    assert parts[f"{snmp}*"] == "Everything else in this key is removed"
+    assert parts[f"{snmp}(not shown) (4)"] == "Removed from the registry"
+    changes = db.scalars(select(Change)).all()
+    told = str([(one.subject, one.old_value, one.new_value) for one in changes])
+    assert "Geheim" not in told + str(parts) and told.count("48151623") == 2
+    assert "90210777" not in told + str(parts) and "48,15" not in told
+    # And nothing else can alter them again.
+    with pytest.raises(DBAPIError), engine.begin() as conn:
+        conn.execute(text("UPDATE changes SET new_value = 'x'"))

@@ -84,8 +84,8 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   says what to do first, and what exactly is sent.
 - What a system reports is treated as untrusted text. Passwords that a storage
   connection contains are not stored. In group policies, a value whose name sounds
-  like a password and the parameters of scripts are left out, but a password under
-  another name is not recognised.
+  like a password, the communities of SNMP and the parameters of scripts are left out,
+  but a password under another name is not recognised.
 - User accounts from Active Directory are shown to editors and admins only. A
   policy that names an account shows that name to viewers too.
 - Everyone who can sign in can [export](docs/exports.md) what they can see to a file,

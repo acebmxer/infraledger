@@ -131,9 +131,10 @@ action, what is filled in, and whom it is for when it has item-level targeting. 
 longer than 400 characters is cut off.
 
 A policy is no place for a password, but some have one. A registry setting whose name
-sounds like a password is recorded without its value, and a script or program without its
-parameters. Of a password in Preferences, only that there is one is recorded. A password
-under a name that does not sound like one is not recognised.
+sounds like a password is recorded without its value, unless its type in the registry is a
+number. SNMP communities are left out, and so are the parameters of a script or program. Of
+a password in Preferences, only that there is one is recorded. A password under a name that
+does not sound like one is not recognised.
 
 ## Good to know
 

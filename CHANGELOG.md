@@ -55,6 +55,14 @@ what changes in it.
   page of the computer now also says when it last started. See
   [the guide](docs/ssh.md#software-and-restarts).
 
+### Security
+
+- **Passwords and SNMP communities in group policies.** A password of only digits, an SNMP
+  community, and a password stored as bytes were recorded and shown to everyone who can sign in.
+  They are left out now, and the update also takes them out of the assets and the history. This
+  cannot be undone. Backups and exports from before still have them, so change such passwords and
+  communities (GHSA-rxhw-hfgv-hqw4).
+
 ### Changed
 
 - **The image is built from a fixed list of packages.** Every Python package in it now has an exact

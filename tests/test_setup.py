@@ -120,6 +120,7 @@ def test_a_service_that_is_blocked_for_now():
         ("https://eva:Geheim@nas/a /a davfs defaults", "https://eva:(hidden)@nas/a", "davfs"),
         ("nas:/a /a nfs4 defaults", "nas:/a", "nfs4"),
         ("10.0.0.1:6789:/ /a ceph name=eva,secret=Geheim", "10.0.0.1:6789:/", None),
+        ("//nas/a /a cifs password=/Geheim,rw", "//nas/a", "cifs, password=(hidden), rw"),
         ("/dev/sdb /a ext4 credentials=/root/.nas,passno=1", "/dev/sdb", None),
     ],
 )

@@ -20,7 +20,12 @@ from xml.etree.ElementTree import Element
 
 HIDDEN = "Set, but not shown: it may be a password"
 SOUNDS_SECRET = re.compile(r"passw|pwd|secret|credential|passphrase|psk|apikey|token", re.I)
+# The keys of the registry with the communities of SNMP, which are its passwords.
+COMMUNITIES = re.compile(r"\\SNMP\\Parameters\\ValidCommunities$", re.I)
+_TRAPS = re.compile(r"(\\SNMP\\Parameters\\TrapConfiguration\\)[^\\]+", re.I)
+NOT_SHOWN = "(not shown)"
 
+_NUMBERS = ("REG_DWORD", "REG_QWORD")
 _ACTIONS = {"C": "Create", "R": "Replace", "U": "Update", "D": "Delete"}
 _KINDS = {
     "Drive": "Drive",
@@ -119,14 +124,23 @@ def _items(parent: Element, conditions: list[str], off: bool) -> Iterator[tuple[
                 yield f"{name}: {reg.get('id') or reg.get('name', '')}", _value(reg)
 
 
+def shown_at(key: str, name: str, number: bool) -> str:
+    """Where a value is in the registry, without a community of SNMP. A policy numbers those,
+    and the service itself has each as the name of a number, or of a key for its traps."""
+    if name and number and COMMUNITIES.search(key):
+        name = NOT_SHOWN
+    return "\\".join(filter(None, (_TRAPS.sub(rf"\1{NOT_SHOWN}", key), name)))
+
+
 def _name(item: Element, given: Element) -> str:
     own = item.get("name", "")
     match item.tag:
         case "Drive":
             own = given.get("letter") or own.rstrip(":")
         case "Registry":
-            path = (given.get("hive"), given.get("key"), given.get("name"))
-            own = "\\".join(filter(None, path))
+            number = given.get("type", "") in _NUMBERS or given.get("action") == "D"
+            path = shown_at(given.get("key", ""), given.get("name", ""), number)
+            own = "\\".join(filter(None, (given.get("hive"), path)))
         case "Ini":
             place = f"{given.get('path', '')} [{given.get('section', '')}]"
             own = f"{place} {given.get('property', '')}".strip()
@@ -163,7 +177,7 @@ def _value(given: Element) -> str:
     if kind == "REG_MULTI_SZ":
         lines = [one.text or "" for one in given.iter("Value")]
         value = ", ".join(filter(None, lines)) or value
-    if kind in ("REG_DWORD", "REG_QWORD"):
+    if kind in _NUMBERS:
         # Numbers say how passwords are handled; text may be one.
         try:
             return str(int(value, 16))
@@ -171,6 +185,8 @@ def _value(given: Element) -> str:
             pass
     if not value:
         return "Empty"
+    if COMMUNITIES.search(given.get("key", "")):
+        return HIDDEN
     called = " ".join(given.get(key, "") for key in ("id", "name", "property", "variableName"))
     return HIDDEN if SOUNDS_SECRET.search(called) else value
 

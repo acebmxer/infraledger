@@ -24,7 +24,7 @@ from smbprotocol.exceptions import SMBException
 from spnego.exceptions import SpnegoError
 
 from app.collectors import ad_preferences
-from app.collectors.ad_preferences import HIDDEN, SOUNDS_SECRET
+from app.collectors.ad_preferences import COMMUNITIES, HIDDEN, NOT_SHOWN, SOUNDS_SECRET
 from app.collectors.base import CollectorError
 
 NOT_DECODED = "Present, not decoded"
@@ -303,7 +303,7 @@ def _security(raw: bytes, name_of: Names) -> Iterator[Setting]:
                 case "registry values":
                     kind, _, data = value.partition(",")
                     data = data.strip('"') or "Empty"
-                    yield Setting(area, name, _guarded(name, data) if kind != "3" else data)
+                    yield Setting(area, *_guarded(name, data, int(kind) if kind.isdigit() else 0))
                 case "group membership":
                     who, _, how = name.rpartition("__")
                     words = "Members of" if how.lower() == "members" else "Groups that hold"
@@ -329,12 +329,15 @@ def _audit(raw: bytes) -> Iterator[Setting]:
 _TEXT, _EXPANDED, _NUMBER, _LINES, _LONG_NUMBER = 1, 2, 4, 7, 11
 
 
-def _guarded(name: str, value: str) -> str:
-    """Numbers and switches say how passwords are handled; text may be one."""
-    last = name.replace("/", "\\").rpartition("\\")[2]
-    if SOUNDS_SECRET.search(last) and not value.isdigit() and value != "Empty":
-        return HIDDEN
-    return value
+def _guarded(name: str, value: str, kind: int) -> tuple[str, str]:
+    """What may be told of a value: its name and itself. ``kind``: its type in the registry.
+    Numbers and switches say how passwords are handled; text may be one, also of digits."""
+    key, _, last = name.rpartition("\\")
+    number = kind in (_NUMBER, _LONG_NUMBER)
+    secret = SOUNDS_SECRET.search(last.rpartition("/")[2]) or COMMUNITIES.search(key)
+    if secret and not number and value != "Empty":
+        value = HIDDEN
+    return ad_preferences.shown_at(key, last, number), value
 
 
 def _registry_value(kind: int, data: bytes) -> str:
@@ -390,19 +393,25 @@ def _registry(raw: bytes, side: str) -> Iterator[Setting]:
         area = f"{side}, registry"
         if not gone:
             full = f"{key}\\{name}" if name else key
-            yield Setting(area, full, _guarded(full, _registry_value(kind, data)))
+            yield Setting(area, *_guarded(full, _registry_value(kind, data), kind))
         elif gone[1].lower() in ("del.", "soft."):
             full = f"{key}\\{name[gone.end() :]}"
+            removed = ad_preferences.shown_at(key, name[gone.end() :], True)
             if gone[1].lower() == "del.":
-                yield Setting(area, full, "Removed from the registry")
+                yield Setting(area, removed, "Removed from the registry")
             else:
-                value = _guarded(full, _registry_value(kind, data))
+                full, value = _guarded(full, _registry_value(kind, data), kind)
                 yield Setting(area, full, f"{value}, only when nothing is set yet")
         elif gone[1].lower() == "delvals":
-            yield Setting(area, f"{key}\\*", "Everything else in this key is removed")
+            everything = ad_preferences.shown_at(key, "*", False)
+            yield Setting(area, everything, "Everything else in this key is removed")
         elif gone[1].lower() != "securekey":
             names = data.decode("utf-16-le", "replace").rstrip("\0")
-            yield Setting(area, f"{key}\\{names}", "Removed from the registry")
+            if gone[1].lower() == "deletekeys":
+                removed = ad_preferences.shown_at(f"{key}\\{names}", "", False)
+            else:
+                removed = ad_preferences.shown_at(key, names, True)
+            yield Setting(area, removed, "Removed from the registry")
 
 
 # ---- scripts ----
@@ -472,7 +481,14 @@ def settings(
         for guid, words in _IN_DIRECTORY.items():
             if f"[{{{guid}}}" in text.lower():
                 found.append(Setting(f"{side}, other", words, NOT_DECODED))
-    once = {(one.area, one.name): one for one in found}
+    once: dict[tuple[str, str], Setting] = {}
+    for one in found:
+        name, number = one.name, 1
+        # Two communities of SNMP have the same name here, and are not the same.
+        while NOT_SHOWN in name and (one.area, name) in once:
+            number += 1
+            name = f"{one.name} ({number})"
+        once[one.area, name] = Setting(one.area, name, one.value)
     return [
         Setting(one.area, one.name[:_LONGEST], one.value[:_LONGEST]) for one in once.values()
     ], damaged
