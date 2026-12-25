@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml/badge.svg)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![Status: in development](https://img.shields.io/badge/status-in%20development-orange.svg)](#roadmap)
+[![Status: in development](https://img.shields.io/badge/status-in%20development-orange.svg)](https://github.com/acebmxer/infraledger/releases)
 [![Last commit](https://img.shields.io/github/last-commit/acebmxer/infraledger)](https://github.com/acebmxer/infraledger/commits)
 [![Issues](https://img.shields.io/github/issues/acebmxer/infraledger)](https://github.com/acebmxer/infraledger/issues)
 [![Stars](https://img.shields.io/github/stars/acebmxer/infraledger)](https://github.com/acebmxer/infraledger/stargazers)
@@ -205,19 +205,6 @@ moving to another server.
 - Change anything on the systems it reads.
 - Monitor systems or send alerts.
 - Cover cloud services.
-
-## Roadmap
-
-1. Repository setup: licence, changelog, issue templates, CI. *(done)*
-2. Proof tests: what read-only accounts can really read. *(done)*
-3. Core: sign-in and roles, manual records, history. *(done)*
-4. Xen Orchestra. *(done)*
-5. SNMP, SSH and network discovery. *(done)*
-6. Active Directory. *(done)*
-7. Excel and PDF exports. *(done)*
-8. Rack view and network map. *(done)*
-9. Vendor APIs. *(done)*
-10. First public release.
 
 ## Contributing
 
