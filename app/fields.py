@@ -319,12 +319,18 @@ COMPONENT_KINDS = {
 
 # Parts that only a sync reports. What is in them has other names than for hardware.
 LISTED_PARTS = {"setting": "Setting", "record": "DNS record", "trust": "Trust"}
+LISTED_PARTS |= {"account": "Local account"}
 # What a list of them is called, and its columns for a part's name, model and details.
 LISTED_HEADS = {
     "setting": ("Settings", "Setting", "Area", "Value"),
     "record": ("DNS records", "Name", "Type", "Value"),
     "trust": ("Trusts", "Domain", "Type", "Direction"),
+    "account": ("Local accounts", "Account", "Rights", "Details"),
 }
+# These describe people, as PRIVATE_KINDS do.
+PRIVATE_PARTS = ("account",)
+# The first list of these is what was there already, so it is not written to the history.
+QUIET_AT_FIRST = ("account",)
 
 RACK = "rack"
 # The kind of asset that has a place in a rack.

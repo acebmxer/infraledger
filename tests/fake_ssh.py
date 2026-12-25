@@ -58,6 +58,16 @@ SERVER: dict[str, object] = {
         'NAME="zram0" TYPE="disk" SIZE="8589934592" MODEL="" SERIAL="" ROTA="0" TRAN=""\n'
     ),
     "packages": "openssh-server 1:10.0p1-7\nbash 5.2.37-2\n",
+    "accounts": (
+        "root:x:0:0:root:/root:/bin/bash\n"
+        "daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"
+        "nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n"
+        "reader:x:1000:1000::/home/reader:/bin/sh\n"
+        "marieke:x:1001:1001:Marieke:/home/marieke:/bin/bash\n"
+        "==\n"
+        "root:x:0:\ndaemon:x:1:\nsudo:x:27:marieke\ndocker:x:990:marieke,reader\n"
+        "nogroup:x:65534:\nreader:x:1000:\nmarieke:x:1001:\n"
+    ),
     "dmidecode": """# dmidecode 3.6
 Getting SMBIOS data from sysfs.
 

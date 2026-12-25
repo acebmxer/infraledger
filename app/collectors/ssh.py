@@ -94,6 +94,8 @@ _LEASES = (
     "/var/db/dhcpd/dhcpd.leases /var/lib/kea/kea-leases4.csv /var/db/kea/kea-leases4.csv; "
     'do [ -r "$f" ] && echo "== $f" && cat "$f"; done; true'
 )
+# Only what every user may read: no passwords, nor whether an account is locked.
+_ACCOUNTS = _Command("accounts", "Local accounts", "cat /etc/passwd && echo == && cat /etc/group")
 _LINUX = (
     _Command("release", "Operating system", "cat /etc/os-release"),
     _Command("kernel", "Kernel", "uname -r"),
@@ -141,6 +143,7 @@ _LINUX = (
     _Command("pools", "Storage pools", _POOLS),
     _Command("leases", "DHCP leases", _LEASES),
     _Command("packages", "Packages", _PACKAGES),
+    _ACCOUNTS,
 )
 _FREEBSD = (
     _Command("release", "Operating system", "freebsd-version -u; cat /etc/version 2>/dev/null"),
@@ -155,6 +158,7 @@ _FREEBSD = (
     _Command("pools", "Storage pools", _POOLS),
     _Command("leases", "DHCP leases", _LEASES),
     _Command("packages", "Packages", _PACKAGES),
+    _ACCOUNTS,
 )
 # Must stay word for word what docs/ssh.md allows for sudo.
 _DMIDECODE = _Command("dmidecode", "Serial numbers and memory modules", "dmidecode", root=True)
@@ -257,8 +261,10 @@ class Client:
                 answers = _Answers(self.where, name)
                 for command in _LINUX if name == "Linux" else _FREEBSD:
                     answers.given[command.key] = found = await self._run(line, command.line)
-                    # What a DHCP server gave out is about other devices, and not needed.
-                    recorder.note(command.line, found.out if command.key != "leases" else "")
+                    # What a DHCP server gave out is about other devices, and accounts are
+                    # about people. Neither is needed.
+                    private = command.key in ("leases", "accounts")
+                    recorder.note(command.line, "" if private else found.out)
                 answers.given["dmidecode"] = await self._as_root(line, _DMIDECODE.line)
                 recorder.note(_DMIDECODE.line, answers["dmidecode"].out)
                 for disk in answers.disk_names():
@@ -421,6 +427,7 @@ def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
         answer = answers[command.key]
         count = len(answer.lines) if command.key == "packages" else int(bool(answer.lines))
         count = len(answers.disks()) if command.key == "disks" else count
+        count = len(_accounts(answer)) if command.key == "accounts" else count
         there = bool(answer.lines)
         found.append((command.what, count if there else None, "" if there else "no answer"))
     computer = _Computer(answers)
@@ -513,6 +520,48 @@ def _package(line: str) -> tuple[str, str]:
     if not version and (joined := re.fullmatch(r"(.+?)-(\d[^-]*-r\d+)", name)):
         return joined[1], joined[2]  # as Alpine writes them
     return name, version
+
+
+# Who is in one of these may usually do everything, with sudo or on a NAS.
+_ADMINS = {"wheel", "sudo", "admin", "administrators", "builtin_administrators"}
+# Below this are the accounts of the system and its services, and above it one for nobody.
+_FIRST_PERSON = 1000
+_NOBODY = {65533, 65534}
+
+
+def _accounts(answer: _Answer) -> list[Part]:
+    """The accounts that the computer itself keeps, or none when not all of it was read."""
+    users, _, groups = answer.out.partition("\n==\n")
+    if answer.status or not groups.strip():
+        return []
+    names: dict[str, str] = {}
+    member_of: dict[str, set[str]] = {}
+    for line in groups.splitlines():
+        cells = line.strip().split(":")
+        if len(cells) == 4 and cells[2].isdigit():
+            names.setdefault(cells[2], cells[0])
+            for user in filter(None, cells[3].split(",")):
+                member_of.setdefault(user.strip(), set()).add(cells[0])
+    found: dict[str, Part] = {}
+    for line in users.splitlines():
+        cells = line.strip().split(":")
+        # A line that starts with + stands for accounts that are kept elsewhere.
+        if len(cells) != 7 or not cells[2].isdigit() or cells[0].startswith(("+", "-", "#")):
+            continue
+        name, number, shell = cells[0], int(cells[2]), cells[6]
+        within = member_of.get(name, set()) | ({names[cells[3]]} if cells[3] in names else set())
+        if number == 0 or within & _ADMINS:
+            rights = "Administrator"
+        elif number < _FIRST_PERSON or number in _NOBODY:
+            rights = "System"
+        else:
+            rights = "Normal"
+        # Most accounts have a group of their own, with the same name.
+        others = ", ".join(sorted(within - {name}))
+        about = [f"ID {number}", f"shell {shell}" if shell else "", f"groups {others}"]
+        details = ", ".join(filter(None, about if others else about[:2]))
+        found.setdefault(name, Part(f"account:{name}", "account", name, rights, details=details))
+    return list(found.values())
 
 
 class _Computer:
@@ -904,6 +953,10 @@ class _Computer:
                     )
                 )
         found.parts += [Part(f"port:{n}", "port", n, details=a) for n, a, _, _ in cards]
+        accounts = _accounts(answers["accounts"])
+        found.parts += accounts
+        if not accounts:
+            found.keep_parts.add("account")
         self._describe(found, v4 + v6, cards)
         return found
 

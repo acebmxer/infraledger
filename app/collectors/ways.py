@@ -112,6 +112,7 @@ WAYS = {
             "ports": "",
             "addresses": "",
             "packages": "",
+            "accounts": "",
         },
         proof="host_key",
     ),

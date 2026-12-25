@@ -23,6 +23,7 @@ from app.fields import (
     HAND_LINKS,
     KINDS,
     LINK_KINDS,
+    LISTED_HEADS,
     LISTED_PARTS,
     MACHINE_ACCOUNT,
     MACHINE_KINDS,
@@ -32,7 +33,9 @@ from app.fields import (
     MOST_UNITS,
     PANELS,
     PRIVATE_KINDS,
+    PRIVATE_PARTS,
     PRIVATE_SUBJECTS,
+    QUIET_AT_FIRST,
     RACK,
     RACKED,
     SIDES,
@@ -125,10 +128,16 @@ def of_kind(kind: str) -> ColumnElement[bool]:
     return or_(Asset.kind == kind, account.exists())
 
 
+def names_people() -> ColumnElement[bool]:
+    """For a query of the history: the entries of something else that name a person."""
+    parts = (Change.subject.startswith(f"{LISTED_PARTS[kind]} ") for kind in PRIVATE_PARTS)
+    return or_(Change.subject.in_(PRIVATE_SUBJECTS), *parts)
+
+
 def without_people() -> ColumnElement[bool]:
     """For a query of the history: only what anyone who is signed in may see."""
     private = select(Asset.id).where(Asset.kind.in_(PRIVATE_KINDS))
-    return Change.asset_id.not_in(private) & Change.subject.not_in(PRIVATE_SUBJECTS)
+    return Change.asset_id.not_in(private) & ~names_people()
 
 
 def accounts_of(db: Session, asset_ids: Iterable[int] | Select) -> dict[int, dict[str, str]]:
@@ -950,6 +959,16 @@ def sync_values(
     return _settle(db, asset, before, actor)
 
 
+def _part_label(kind: str, field: str) -> str:
+    """What a detail of a part is called in the history."""
+    if kind in PRIVATE_PARTS:
+        _, _, model, details = LISTED_HEADS[kind]
+        return {"model": model, "details": details}.get(field, _PART_FIELDS[field]).lower()
+    if field == "details" and kind in LISTED_PARTS:
+        return "value"
+    return _PART_FIELDS[field].lower()
+
+
 def _part_about(part: Component | Part) -> str:
     return ", ".join(value for value in (part.model, part.serial_number, part.details) if value)
 
@@ -975,9 +994,12 @@ def sync_parts(
         if row.removed_on is None and ranks.get(row.source_id, ranks[source.id]) < ranks[source.id]
     }
 
+    listed_before = {row.kind for row in asset.components if row.source_id == source.id}
+    quiet = better | {kind for kind in QUIET_AT_FIRST if kind not in listed_before}
+
     def record(kind: str, *what: str) -> None:
-        # Another source already tells the history of parts of this kind.
-        if kind not in better:
+        # Another source already tells the history of parts of this kind, or it starts now.
+        if kind not in quiet:
             _record(db, asset, actor, *what)
 
     here = {
@@ -1031,11 +1053,11 @@ def sync_parts(
             changed = True
             continue
         words = component_words(row)
-        for field, label in _PART_FIELDS.items():
+        for field in _PART_FIELDS:
             old, new = getattr(row, field), getattr(part, field)
             if old != new:
-                label = "value" if field == "details" and row.kind in LISTED_PARTS else label
-                record(row.kind, "changed", f"{words}: {label.lower()}", old, new)
+                label = _part_label(row.kind, field)
+                record(row.kind, "changed", f"{words}: {label}", old, new)
                 setattr(row, field, new)
                 changed = True
     for row in gone:
@@ -1050,8 +1072,9 @@ def _ranks(asset: Asset) -> dict[int, tuple[int, int]]:
     return {v.source_id: (v.source.rank, v.source_id) for v in asset.values if v.source}
 
 
-def parts_to_show(asset: Asset) -> tuple[list[Component], dict[str, set[int]]]:
+def parts_to_show(asset: Asset, *, people: bool) -> tuple[list[Component], dict[str, set[int]]]:
     """An asset's parts, those in place first, and which sources were left out per kind.
+    ``people``: with what only editors and admins see.
 
     Two sources that both see the network ports see the same ones, so of each kind only
     the best-ranked source's are shown, with those that a person added.
@@ -1059,13 +1082,14 @@ def parts_to_show(asset: Asset) -> tuple[list[Component], dict[str, set[int]]]:
     ranks = _ranks(asset)
     worst = (2**31, 0)
     leaders: dict[str, tuple[bool, tuple[int, int], int]] = {}
-    for part in asset.components:
+    parts = [part for part in asset.components if people or part.kind not in PRIVATE_PARTS]
+    for part in parts:
         if part.source_id is not None:
             rank = (part.removed_on is not None, ranks.get(part.source_id, worst), part.source_id)
             leaders[part.kind] = min(leaders.get(part.kind, rank), rank)
     shown: list[Component] = []
     left_out: dict[str, set[int]] = {}
-    for part in asset.components:
+    for part in parts:
         if part.source_id is None or part.source_id == leaders[part.kind][2]:
             shown.append(part)
         elif part.removed_on is None:

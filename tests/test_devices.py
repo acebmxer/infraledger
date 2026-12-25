@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import re
+from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import sources, sync
 from app.collectors import discovery
-from app.models import Asset, AuditEvent, Credential, Source, SourceRecord
+from app.dependencies import change_words
+from app.exports import collect, excel
+from app.exports.collect import Choice
+from app.models import Asset, AuditEvent, Change, Component, Credential, Source, SourceRecord
 from tests.fake_snmp import COMMUNITY, FakeSnmp
 from tests.fake_ssh import SERVER, XCP, FakeSsh
 
@@ -92,6 +96,88 @@ def test_a_computer_over_ssh(admin, db, work, computer):
     assert db.scalar(select(Asset)).status == "active"
     events = db.scalars(select(AuditEvent.event)).all()
     assert "source host key trusted" in events
+
+
+@pytest.fixture
+def read_again(admin, db, work, computer):
+    """Reads the computer, with these accounts if they are given."""
+    login = add_login(admin, db, "password", username="reader", password="S3cret-password")
+    given = {"kind": "device", "name": "db01", "address": "127.0.0.1", "interval_minutes": "1440"}
+    given |= {"ssh_credential_id": login, "ssh_port": str(computer.port)}
+    admin.submit("/sources/new", **given)
+    shown = re.search(r'name="fingerprint" value="([^"]+)"', admin.get("/sources/1/test").text)[1]
+    admin.submit("/sources/1/trust", way="ssh", fingerprint=shown)
+
+    def run(accounts: object = SERVER["accounts"]) -> Asset:
+        computer.answers["accounts"] = accounts
+        admin.submit("/sources/1/sync")
+        work()
+        return db.scalar(select(Asset).where(Asset.kind == "device"))
+
+    return run
+
+
+def told(db) -> list[str]:
+    """The history of accounts, in words, the oldest first."""
+    rows = db.scalars(select(Change).order_by(Change.id))
+    return [change_words(row) for row in rows if row.subject.startswith("Local account")]
+
+
+def test_what_changes_in_the_accounts_of_a_computer(db, read_again):
+    accounts = SERVER["accounts"]
+    read_again()
+    assert told(db) == []
+    read_again(accounts.replace("docker:x:990:marieke,reader", "docker:x:990:marieke"))
+    without = "\n".join(line for line in accounts.splitlines() if not line.startswith("marieke"))
+    without = without.replace("sudo:x:27:marieke", "sudo:x:27:reader").replace("marieke,", "")
+    read_again(without)
+    # Not all of it could be read: nobody seems to be gone.
+    read_again(("", 1))
+    read_again(without.replace("\n==", "\npiet:x:1002:1002::/home/piet:/bin/bash\n=="))
+    day = db.scalar(select(Component.removed_on).where(Component.name == "marieke"))
+    shell = "ID 1000, shell /bin/sh"
+    assert told(db) == [
+        f"Local account reader: details: {shell}, groups docker → {shell}",
+        "Local account reader: rights: Normal → Administrator",
+        f"Local account reader: details: {shell} → {shell}, groups docker, sudo",
+        f"Local account marieke removed on {day}",
+        "Local account piet added (Normal, ID 1002, shell /bin/bash)",
+    ]
+
+
+def test_accounts_of_a_computer_that_was_recorded_before_they_were_read(db, read_again):
+    read_again(("", 1))
+    assert db.scalar(select(Component.id).where(Component.kind == "account")) is None
+    read_again()
+    # They were there already: only what changes from now on is news.
+    assert told(db) == []
+    assert db.scalar(select(func.count()).where(Component.kind == "account")) == 5
+    read_again(SERVER["accounts"].replace("sudo:x:27:marieke", "sudo:x:27:"))
+    assert "Local account marieke: rights: Administrator → Normal" in told(db)
+
+
+def test_viewers_see_no_accounts_of_a_computer(admin, viewer, db, read_again):
+    read_again()
+    asset = read_again(SERVER["accounts"].replace("sudo:x:27:marieke", "sudo:x:27:"))
+    pages = (f"/assets/{asset.id}", f"/assets/{asset.id}/history", "/changes", "/")
+    for url in pages:
+        assert "marieke" in admin.get(url).text, url
+        answer = viewer.get(url)
+        assert answer.status_code == 200 and "marieke" not in answer.text, url
+    page = admin.get(pages[0]).text
+    assert "Local accounts (5)" in page and "Only editors and admins" not in page
+    # Not once more among the hardware.
+    assert '<td class="long details">ID ' not in page
+    assert "Only editors and admins see the accounts" in viewer.get(pages[0]).text
+    for people in (True, False):
+        for what in (f"asset:{asset.id}", "changes", "all"):
+            choice = Choice(what=what, status="all", history=True)
+            found = collect.read(
+                db, choice, made_by="x", people=people, zone=ZoneInfo("UTC"), most=10_000
+            )
+            sheets = str(excel.sheets(found))
+            assert ("marieke" in sheets) is people, what
+            assert ("Local accounts" in sheets) is (people and what != "changes"), what
 
 
 def test_moving_a_source_to_another_address_asks_for_trust_again(admin, db, computer):

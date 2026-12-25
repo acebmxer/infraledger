@@ -198,6 +198,43 @@ def test_a_command_that_fails_keeps_what_was_known(start):
     assert "disk" in listing.objects[0].keep_parts
 
 
+# ---- accounts ----
+
+
+def test_the_accounts_and_who_of_them_is_an_administrator(start):
+    fake = start(SERVER)
+    assert parts(read(fake), "account") == [
+        ("root", "Administrator", "", "ID 0, shell /bin/bash"),
+        ("daemon", "System", "", "ID 1, shell /usr/sbin/nologin"),
+        ("nobody", "System", "", "ID 65534, shell /usr/sbin/nologin, groups nogroup"),
+        ("reader", "Normal", "", "ID 1000, shell /bin/sh, groups docker"),
+        ("marieke", "Administrator", "", "ID 1001, shell /bin/bash, groups docker, sudo"),
+    ]
+    checked, _ = ssh.check(ssh.connect(fake.settings, fake.login))
+    assert ("Local accounts", 5, "") in checked
+
+
+def test_an_administrator_by_a_second_account_with_number_0_or_by_the_own_group(start):
+    words = (
+        "root:*:0:0:Charlie:/root:/bin/sh\ntoor:*:0:0::/root:\n"
+        "# a remark\n+::::::\nshort:x:5\nanna:*:1001:10::/home/anna:/bin/sh\n"
+        "sync:x:5:0:sync:/sbin:/bin/sync\n==\nroot:*:0:\nwheel:*:10:\n"
+    )
+    found = parts(read(start(TRUENAS | {"accounts": words}, "FreeBSD")), "account")
+    assert found == [
+        ("root", "Administrator", "", "ID 0, shell /bin/sh"),
+        ("toor", "Administrator", "", "ID 0, groups root"),
+        ("anna", "Administrator", "", "ID 1001, shell /bin/sh, groups wheel"),
+        ("sync", "System", "", "ID 5, shell /bin/sync, groups root"),
+    ]
+
+
+@pytest.mark.parametrize("answer", [("", 1), "root:x:0:0::/root:/bin/sh\n", "a:x:1:1::/:\n==\n"])
+def test_accounts_that_were_not_all_read_stay_as_they_were(start, answer):
+    found = read(start(SERVER | {"accounts": answer}))
+    assert parts(found, "account") == [] and "account" in found.keep_parts
+
+
 # ---- signing in ----
 
 

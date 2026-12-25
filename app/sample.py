@@ -21,6 +21,7 @@ from app.collectors import snmp
 from app.collectors.base import Observed
 from app.collectors.products import PRODUCTS
 from app.collectors.recorder import Exchange
+from app.fields import PRIVATE_PARTS
 
 _REMOVED = "(removed)"
 _LONGEST_ANSWER = 200_000
@@ -303,7 +304,8 @@ class Cleaner:
                 self.keep(one.fields.get(key, ""))
             for part in one.parts:
                 # That of the disk of a virtual machine is the file it is in.
-                if "\\" not in part.model and not part.model.startswith("/"):
+                file = "\\" in part.model or part.model.startswith("/")
+                if not file and part.kind not in PRIVATE_PARTS:
                     self.keep(part.model)
             for table in one.tables:
                 if table.title == "Packages":

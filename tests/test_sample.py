@@ -163,7 +163,8 @@ def test_a_computer_over_ssh():
         words = recorded(ssh, ssh.connect(computer.settings, computer.login))
     finally:
         computer.close()
-    for mine in ("db01", "192.0.2.", "7ABC123", "S4EMNX0M1", "1234ABCD", "ef:00:01:01", "4c4c4544"):
+    theirs = ("db01", "192.0.2.", "7ABC123", "S4EMNX0M1", "1234ABCD", "ef:00:01:01", "4c4c4544")
+    for mine in (*theirs, "marieke"):
         assert mine not in words
     assert PASSWORD not in words and "PRIVATE KEY" not in words
     for kept in ('PRETTY_NAME="Debian GNU/Linux 13 (trixie)"', 'NAME="sda" TYPE="disk"', "R640"):

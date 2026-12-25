@@ -449,6 +449,7 @@ DETAILS = {
     "seen": Detail("MAC addresses seen", _table("MAC addresses seen")),
     "temperatures": Detail("Temperatures", _table("Temperatures")),
     "packages": Detail("Packages", _table("Packages"), _computer),
+    "accounts": Detail("Local accounts", _part("account")),
 }
 
 

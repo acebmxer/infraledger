@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app import __version__, updates
 from app.config import Settings
-from app.fields import KINDS, PRIVATE_KINDS, Kind
+from app.fields import KINDS, LISTED_PARTS, PRIVATE_KINDS, Kind
 from app.models import Change, Source, User
 from app.security import SESSION_COOKIE, csrf_token, session_user, today
 from app.users import role_allows
@@ -242,6 +242,7 @@ def page(
 def change_words(change: Change) -> str:
     """One history entry as a sentence, without who and when."""
     old, new = change.old_value or "empty", change.new_value or "empty"
+    account = change.subject.startswith(f"{LISTED_PARTS['account']} ")
     match change.action:
         case "created":
             return f"Added as {new}"
@@ -253,7 +254,11 @@ def change_words(change: Change) -> str:
             return f"{change.subject}: {old} → {new}"
         case "part added":
             detail = f" ({change.new_value})" if change.new_value else ""
+            if account:
+                return f"{change.subject} added{detail}"
             return f"Part added: {change.subject}{detail}"
+        case "part removed" if account:
+            return f"{change.subject} removed on {new}"
         case "part removed":
             return f"Part removed: {change.subject}, on {new}"
         case "link added":

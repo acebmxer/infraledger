@@ -45,7 +45,8 @@ Excel file. The report says so where it leaves one out.
 
 - An export is a map of the network. InfraLedger cannot take it back once it is saved.
 - Stored logins are never in it.
-- User accounts from Active Directory are only in the files that editors and admins make.
+- User accounts, from Active Directory and of computers, are only in the files that editors
+  and admins make.
   A group policy that names an account shows that name in every file.
 - Setting a time after which people are forgotten does not change files made before.
 - Text from devices cannot run as a formula in Excel. If you save the sheets as CSV, that

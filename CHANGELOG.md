@@ -25,6 +25,10 @@ what changes in it.
   everyone with **Times in …** at the top of every page, without a restart. `INFRALEDGER_TIMEZONE`
   keeps working until a time zone is chosen there. Dates that were saved without a time stay as
   they are (#17).
+- **The local accounts of Linux and FreeBSD computers.** The page of a computer that is read over
+  SSH lists its user accounts, with who is an administrator. The history tells when an account is
+  added or removed, and when its rights, groups or shell change, from the first read with this
+  version on. Only editors and admins see them (#18). See [the guide](docs/ssh.md#local-accounts).
 
 ### Fixed
 

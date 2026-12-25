@@ -1,8 +1,8 @@
 # Computers over SSH
 
 InfraLedger signs in to a computer with SSH and reads its hardware, disks, ZFS pools,
-network ports, addresses, [networks](devices.md#networks), operating system and installed
-packages. It runs a fixed list of commands that only read, and changes nothing.
+network ports, addresses, [networks](devices.md#networks), operating system, installed
+packages and [local accounts](#local-accounts). It runs a fixed list of commands that only read, and changes nothing.
 
 Tested with Debian 13, Fedora 45, Alpine 3.25 and TrueNAS 27.0.1. Made for XCP-ng hosts,
 Synology and FreeBSD too, but not yet tried on real ones. Reading ZFS pools over SSH is
@@ -99,6 +99,23 @@ As an admin:
    Nothing is sent to a computer before its key is trusted. If it ever shows
    another one, reading stops until an admin has looked at it.
 4. The page then lists what can be read, and what would give the rest.
+
+## Local accounts
+
+The page of a computer lists the user accounts that it keeps itself, each with its rights,
+number, shell and groups. The history tells when one was added or removed, and when its
+rights, groups or shell changed. The accounts that are there at the first read are not
+written to the history.
+
+- **Administrator** is root, any other account with number 0, and whoever is in the group
+  `wheel`, `sudo`, `admin` or `administrators`. **System** accounts belong to the system
+  and its services. The others are **Normal**.
+- Rights that a rule for `sudo` gives to one account by name are not seen: only root may
+  read those rules. The same goes for whether an account is locked, and passwords are
+  never read.
+- Accounts of a domain or another directory are not in this list. For Active Directory,
+  see [its guide](active-directory.md).
+- Only editors and admins see the accounts, also in the history and in exports.
 
 ## Good to know
 

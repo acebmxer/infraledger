@@ -115,7 +115,7 @@ class Contents:
         return asset.shown.get(key) or self.accounts.get(asset.id, {}).get(label, "")
 
     def parts(self, asset: Asset) -> list[Component]:
-        shown, _ = ledger.parts_to_show(asset)
+        shown, _ = ledger.parts_to_show(asset, people=self.people)
         return [part for part in shown if self.everything_ever or part.removed_on is None]
 
     def about(self) -> list[tuple[str, str]]:

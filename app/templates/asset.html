@@ -49,7 +49,7 @@
 </section>
 {% endmacro %}
 {% macro parts_section() %}
-{% if asset.kind in with_parts and (asset.kind == "device" or asset.components or editor) %}
+{% if asset.kind in with_parts and (asset.kind == "device" or parts or editor) %}
 <section class="card card-flush">
   <h2 class="card-title">Parts {% if editor %}<a class="btn btn-quiet" href="/assets/{{ asset.id }}/parts/new">Add a part</a>{% endif %}</h2>
   {% if parts %}
@@ -247,6 +247,12 @@
 </section>
 {% endfor %}
 {% for kind, rows in listed %}{{ listed_section(kind, rows) }}{% endfor %}
+{% if accounts_hidden %}
+<section class="card card-flush">
+  <h2 class="card-title">Local accounts</h2>
+  <p class="empty">Only editors and admins see the accounts on this computer.</p>
+</section>
+{% endif %}
 
 <section class="card card-flush">
   <h2 class="card-title">History</h2>
