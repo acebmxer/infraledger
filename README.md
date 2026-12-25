@@ -74,6 +74,8 @@ to Excel and PDF.
 Taken with a made-up company: none of the names, addresses and serial numbers are
 real.
 
+![A slide show of nine pages in the dark theme, in the order of the menu: the overview, the racks, the network map, a network discovery, the export, a server, a switch, the storage and a group policy](docs/images/slideshow.gif)
+
 | | |
 | --- | --- |
 | ![A server's page in the light theme, with the source of every value beside it](docs/images/asset-light.png) | ![The parts of a server, with a disk that was replaced greyed out at the bottom](docs/images/parts-history-dark.png) |
