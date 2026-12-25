@@ -14,6 +14,8 @@
 [![Ruff](https://img.shields.io/badge/ruff-clean-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![Trivy](https://img.shields.io/badge/trivy-scanned-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 
+**Website:** [infraledger.pozzatech.com](https://infraledger.pozzatech.com/)
+
 A self-hosted app that documents IT infrastructure by itself and records what
 changes in it, for home labs and small or medium businesses.
 
