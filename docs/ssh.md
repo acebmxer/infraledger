@@ -2,7 +2,8 @@
 
 InfraLedger signs in to a computer with SSH and reads its hardware, disks, ZFS pools,
 network ports, addresses, [networks](devices.md#networks), operating system, installed
-packages and [local accounts](#local-accounts). It runs a fixed list of commands that only read, and changes nothing.
+packages, [local accounts](#local-accounts) and [how it is set up](#services-startup-disks-jobs-and-network-settings).
+It runs a fixed list of commands that only read, and changes nothing.
 
 Tested with Debian 13, Fedora 45, Alpine 3.25 and TrueNAS 27.0.1. Made for XCP-ng hosts,
 Synology and FreeBSD too, but not yet tried on real ones. Reading ZFS pools over SSH is
@@ -52,16 +53,17 @@ chmod 600 /home/infraledger/.ssh/authorized_keys
 On Alpine, `adduser -D infraledger` and then `passwd -u infraledger` replace the
 first command. On a NAS, make the user on its own web pages.
 
-## 3. Allow two programs, for serial numbers and the health of disks
+## 3. Allow three programs, for what only root may read
 
 This step can be left out. Everything else is read without it, but the serial
-number of the computer, its memory modules and the health of its disks are for
-root alone. A rule for `sudo` allows exactly the two commands that read them.
+number of the computer, its memory modules, the health of its disks and its
+[security settings](#security-settings) are for root alone. A rule for `sudo` allows
+exactly the three commands that read them.
 
 A self-built computer often has no serial number of its own. It then gets the model and
 serial number of its mainboard.
 
-Install both programs, for example with `apt install sudo dmidecode smartmontools`.
+Install the programs, for example with `apt install sudo dmidecode smartmontools`.
 Then run `visudo -f /etc/sudoers.d/infraledger` as root and paste this:
 
 ```
@@ -69,12 +71,20 @@ Cmnd_Alias INFRALEDGER = /usr/sbin/dmidecode "", \
   /usr/sbin/smartctl --json\=c -n standby -i -H -A /dev/sd[a-z], \
   /usr/sbin/smartctl --json\=c -n standby -i -H -A /dev/sd[a-z][a-z], \
   /usr/sbin/smartctl --json\=c -n standby -i -H -A /dev/nvme[0-9], \
-  /usr/sbin/smartctl --json\=c -n standby -i -H -A /dev/nvme[0-9][0-9]
+  /usr/sbin/smartctl --json\=c -n standby -i -H -A /dev/nvme[0-9][0-9], \
+  /usr/bin/grep -rI . /etc/sudoers /etc/sudoers.d /etc/ssh/sshd_config \
+  /etc/ssh/sshd_config.d /etc/default/ufw /etc/ufw /etc/firewalld \
+  /etc/firewalld/firewalld.conf /etc/iptables /etc/nftables.conf /etc/nftables \
+  /etc/sysconfig/iptables /etc/sysconfig/ip6tables /etc/sysconfig/nftables.conf
 infraledger ALL=(root) NOPASSWD: INFRALEDGER
 ```
 
 Keep it word for word. The `""` matters: with options, `dmidecode` can write files.
-A `*` in the names of the disks would let other options through as well.
+A `*` in the names of the disks would let other options through as well. The last command
+prints the files that are named in it, and no others: not the private keys in `/etc/ssh`.
+If the rule is from an older version, replace it with this one to have those settings read.
+
+On Alpine, `grep` is in `/bin`.
 
 On FreeBSD the programs are in `/usr/local/sbin`, and the disks are named
 `/dev/ada[0-9]` and `/dev/da[0-9]`.
@@ -110,12 +120,74 @@ written to the history.
 - **Administrator** is root, any other account with number 0, and whoever is in the group
   `wheel`, `sudo`, `admin` or `administrators`. **System** accounts belong to the system
   and its services. The others are **Normal**.
-- Rights that a rule for `sudo` gives to one account by name are not seen: only root may
-  read those rules. The same goes for whether an account is locked, and passwords are
-  never read.
+- Rights that a rule for `sudo` gives to one account by name are not in this list, but
+  under [security settings](#security-settings). Whether an account is locked is not seen,
+  and passwords are never read.
 - Accounts of a domain or another directory are not in this list. For Active Directory,
-  see [its guide](active-directory.md).
+  see [its guide](active-directory.md), and for Windows computers [that of
+  WinRM](windows.md#accounts-services-and-scheduled-tasks).
 - Only editors and admins see the accounts, also in the history and in exports.
+
+## Services, startup disks, jobs and network settings
+
+When something stops working, the question is what was changed before that. The page of a
+computer lists these, and the history tells when one was added, removed or changed. As with
+accounts, what is there at the first read is not written to the history. A change is seen at
+the next read, so its time is that of the read.
+
+- **Services**, and whether each starts by itself: **Automatic**, **When needed** (something
+  else starts it), **Off** or **Blocked** (masked). Whether one runs at this moment is not
+  looked at.
+- **Disks at startup**: the disks and shares in `/etc/fstab`, with their options.
+- **Scheduled jobs**: the timers of systemd, and what cron runs for the system. A simple time
+  is written in words, and any other as cron or systemd writes it. Jobs of a single user are
+  not seen: only root may read those.
+- **Network settings**: the name servers, search domains, gateways and other routes. What
+  Docker and other programs make for themselves is left out, and so are routes that a routing
+  program keeps.
+
+Passwords are not kept. In `/etc/fstab` they are replaced by `(hidden)`. Of a job only the
+program is shown and not its options, as those can hold a password. The three letters or
+digits behind **with options** or **version** only serve to notice that the options, or the
+script itself, changed.
+
+Services are read from systemd, OpenRC and FreeBSD. The FreeBSD part is not yet tried on a
+real computer.
+
+## Security settings
+
+With the rule from [step 3](#3-allow-three-programs-for-what-only-root-may-read), the page of a
+Linux computer also lists these, and the history tells when a line was added, removed or
+changed:
+
+- **SSH settings**: how the computer can be signed in to, from `sshd_config`. What applies only
+  to some users has them behind its name.
+- **Firewall rules** of ufw, firewalld, nftables and iptables. Of firewalld, only what differs
+  from the lists it comes with.
+- **Sudo rules**: who may do what as root.
+
+They are read from the files in `/etc`, so a rule that was added by hand and not saved is not
+seen, and neither are those that Docker adds by itself. A setting that is left at its default is
+not in a file, and so not in the list.
+
+Without the rule, a list is still shown when every user may read all of its files. On Debian
+that is so for SSH. Only editors and admins see the settings of SSH and sudo, because they can
+name people. This is not read from FreeBSD.
+
+## Software and restarts
+
+The history also tells, from one read to the next:
+
+- **Packages** that were installed, updated or removed, as one line for each read. It names
+  them when there are up to three. Otherwise it gives the numbers, and **Show which** opens
+  the names and versions, up to 500.
+- **Restarts**, with the moment the computer started. Of several restarts between two reads,
+  only the last one is seen.
+- **Another kernel**, from the moment the computer runs it. That is after the restart, and not
+  when its package was installed.
+
+No logs are read, so it does not tell who did it or why. A container has no restarts and no
+kernel of its own, so these are not recorded for one.
 
 ## Good to know
 
@@ -126,8 +198,6 @@ written to the history.
 - A wifi card often uses a made-up MAC address, for privacy, and gets another one every few
   minutes. InfraLedger records the one it was made with, and shows the one in use beside it,
   without a history. This needs `ip` of iproute2 5.6 or newer on the computer.
-- Updated packages are shown as they are now. They are not written to the history,
-  because there would be hundreds of lines a week.
 - A computer that gives out addresses with dnsmasq, Pi-hole, ISC DHCP or Kea shows them
   on its page, where the user may read the file they are in.
 - When the computer does not answer, nothing about it changes.

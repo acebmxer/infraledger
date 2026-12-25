@@ -29,6 +29,31 @@ what changes in it.
   SSH lists its user accounts, with who is an administrator. The history tells when an account is
   added or removed, and when its rights, groups or shell change, from the first read with this
   version on. Only editors and admins see them (#18). See [the guide](docs/ssh.md#local-accounts).
+- **What was changed on a computer before a problem.** The page of a computer that is read over SSH
+  now also lists its services and whether each starts by itself (#21), the disks and shares it
+  connects at startup (#24), its scheduled jobs (#25), and its name servers, gateways and routes
+  (#26). The history tells when one of these is added, removed or changed. Passwords in them are not
+  kept. See [the guide](docs/ssh.md#services-startup-disks-jobs-and-network-settings).
+- **SSH, firewall and sudo settings of Linux computers.** They are listed on the page of the
+  computer, and the history tells when a line was added, removed or changed (#27). Most of these
+  files can only be read by root, so this needs a longer rule for `sudo` than before: replace the
+  old one with that of [step 3 of the guide](docs/ssh.md#3-allow-three-programs-for-what-only-root-may-read).
+  Without it, all else is still read. Only editors and admins see the settings of SSH and sudo.
+- **Accounts, services and scheduled tasks of Windows computers.** The page of a computer that is
+  read over WinRM lists its local accounts, with who is an administrator, its services and
+  whether each starts by itself, and its scheduled tasks with when each runs. The history tells
+  when one is added, removed or changed (#28). Services and tasks need a login with
+  administrator rights, accounts do not. See
+  [the guide](docs/windows.md#accounts-services-and-scheduled-tasks).
+- **Find what changed on one computer, or in one hour.** The page **Changes** can now show one
+  asset, one kind of change such as services, software or restarts, and a time as well as a date.
+  **Export** on that page follows the same choice (#23).
+- **Software, restarts and kernels in the history.** For computers that are read over SSH or WinRM,
+  and for a Synology, the history now tells which software was installed, updated or removed since
+  the read before, as one line that opens to the names and versions (#20). It also tells when the
+  computer was restarted, and when it got another kernel or version of Windows (#22). For Linux, the
+  page of the computer now also says when it last started. See
+  [the guide](docs/ssh.md#software-and-restarts).
 
 ### Fixed
 

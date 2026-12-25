@@ -10,7 +10,7 @@
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml.example)
 [![Platform: Linux](https://img.shields.io/badge/platform-linux-333333?logo=linux&logoColor=white)](#try-it)
-[![Tests](https://img.shields.io/badge/tests-1323%20unit-informational)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-1415%20unit-informational)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/badge/ruff-clean-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![Trivy](https://img.shields.io/badge/trivy-scanned-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 
@@ -55,8 +55,18 @@ tried on a real device yet: the [guide](docs) of each says what it was tested wi
   and NAS units, apart for each device.
 - List the storage of hypervisors, and the ZFS pools and volumes of NAS units and servers,
   each with the device that it is on.
-- List the [local accounts](docs/ssh.md#local-accounts) of Linux and FreeBSD computers, and
-  record when one is added, removed or gets other rights.
+- List the [local accounts](docs/ssh.md#local-accounts) of Linux, FreeBSD and
+  [Windows](docs/windows.md#accounts-services-and-scheduled-tasks) computers, and record when one
+  is added, removed or gets other rights.
+- Record changes to the
+  [services, startup disks, scheduled jobs and network settings](docs/ssh.md#services-startup-disks-jobs-and-network-settings)
+  of those computers, to see what was changed before a problem. Of Windows, the services and
+  scheduled tasks.
+- Record changes to the [SSH, firewall and sudo settings](docs/ssh.md#security-settings) of
+  Linux computers.
+- Record which [software](docs/ssh.md#software-and-restarts) was installed, updated or removed on
+  a computer, when it was restarted, and when it got another kernel.
+- Look up what changed on one computer, of one kind, or between two times.
 - Read the users, groups, computers, organisational units, group policies and DNS
   of an [Active Directory](docs/active-directory.md) domain.
 - Find devices that are not recorded yet, by searching address ranges or only from what

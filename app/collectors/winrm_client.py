@@ -38,6 +38,7 @@ _SEALED = "application/HTTP-SPNEGO-session-encrypted"
 _ENUMERATION = "http://schemas.xmlsoap.org/ws/2004/09/enumeration"
 _WMI = "http://schemas.microsoft.com/wbem/wsman/1/wmi"
 _NIL = "{http://www.w3.org/2001/XMLSchema-instance}nil"
+_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
 # The start and the end of a message that is encrypted.
 _PART = re.compile(
     rb"--Encrypted Boundary\r\n\s*Content-Type: *" + _SEALED.encode() + rb"\r\n"
@@ -217,8 +218,11 @@ class Session:
             _explain(fault)
         return found
 
-    def query(self, words: str, place: str = CIMV2) -> list[Row]:
-        """The rows of a query, each with its values by name."""
+    def query(self, words: str, place: str = CIMV2, private: bool = False) -> list[Any]:
+        """The rows of a query, each with its values by name (Row).
+
+        ``private``: nothing of the answer may be in a sample. What is made of several values
+        is then a dictionary of its own, so that what may not be kept can be left out."""
         kind = f"{_WMI}/{place}/*"
         body = (
             "<n:Enumerate><w:OptimizeEnumeration/><w:MaxElements>200</w:MaxElements>"
@@ -226,20 +230,20 @@ class Session:
             f"{escape(words)}</w:Filter>"
             "</n:Enumerate>"
         )
-        rows: list[Row] = []
+        rows: list[Any] = []
         answer = self._ask(self._envelope("Enumerate", kind, body))
         while True:
             context, done = "", False
             for one in answer.iter():
                 name = _local(one.tag)
                 if name == "Items":
-                    rows += map(_row, one)
+                    rows += map(_nested if private else _row, one)
                 elif name == "EnumerationContext":
                     context = (one.text or "").strip()
                 elif name == "EndOfSequence":
                     done = True
             if done or not context:
-                recorder.note(words, rows)
+                recorder.note(words, [] if private else rows)
                 return rows
             if len(rows) > _MOST_ROWS:
                 raise Unavailable("there are too many")
@@ -275,6 +279,26 @@ def _row(item: Element) -> Row:
         # A date is one level deeper.
         value = "".join(one.itertext()).strip()
         name = _local(one.tag)
+        if name in found:
+            before = found[name]
+            found[name] = [*(before if isinstance(before, list) else [before]), value]
+        else:
+            found[name] = value
+    return found
+
+
+def _nested(item: Element) -> Any:
+    """Text, or for what has values of its own a dictionary, with what kind of thing it is
+    under "type"."""
+    if not len(item):
+        return (item.text or "").strip()
+    kind = item.get(_TYPE, "").rpartition(":")[2].removesuffix("_Type")
+    found: dict[str, Any] = {"type": kind} if kind else {}
+    for one in item:
+        if one.get(_NIL) == "true":
+            continue
+        # What a reference leads to is told by names of its own.
+        name, value = one.get("Name") or _local(one.tag), _nested(one)
         if name in found:
             before = found[name]
             found[name] = [*(before if isinstance(before, list) else [before]), value]

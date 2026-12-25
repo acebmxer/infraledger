@@ -18,7 +18,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from app.collectors import cli_systems
+from app.collectors import cli_systems, security
 from app.collectors.api_systems import System
 from app.collectors.base import (
     CollectorError,
@@ -168,7 +168,9 @@ def _filled(now: Observed, before: Observed) -> Observed:
             fields[key] = before.fields[key]
     kinds = {part.kind for part in now.parts}
     kept = [part for part in before.parts if part.kind in now.keep_parts - kinds]
-    return replace(now, fields=fields, parts=[*now.parts, *kept])
+    told = {table.title for table in now.tables}
+    lists = [table for table in before.tables if table.title in now.keep_tables - told]
+    return replace(now, fields=fields, parts=[*now.parts, *kept], tables=[*now.tables, *lists])
 
 
 def _more(first: Observed, other: Observed) -> Observed:
@@ -225,6 +227,11 @@ def combine(told: list[Observed]) -> Observed:
         found.keep_fields |= {key for key in one.keep_fields if key not in found.fields}
         found.keep_parts |= one.keep_parts - kinds
         found.keep_links |= one.keep_links
+        found.listed_parts |= one.listed_parts
+        found.keep_tables |= one.keep_tables
+        found.noted = one.noted | found.noted
+        if one.started and not found.started:
+            found.started, found.boot_id = one.started, one.boot_id
         found.links |= one.links
         found.quiet_ports |= one.quiet_ports
         found.identifiers |= {
@@ -450,6 +457,15 @@ DETAILS = {
     "temperatures": Detail("Temperatures", _table("Temperatures")),
     "packages": Detail("Packages", _table("Packages"), _computer),
     "accounts": Detail("Local accounts", _part("account")),
+    "services": Detail("Services", _part("service")),
+    "mounts": Detail("Disks at startup", _part("mount")),
+    "jobs": Detail("Scheduled jobs", _part("job")),
+    "network": Detail("Network settings", _part("network")),
+    "security": Detail(
+        "SSH, firewall and sudo settings",
+        lambda one: any(part.kind in security.KINDS for part in one.parts),
+        refused=lambda one: bool(one.keep_parts & set(security.KINDS)),
+    ),
 }
 
 
@@ -577,7 +593,7 @@ def pack(objects: list[Observed]) -> dict[str, Any]:
 
 
 _SETS = ("quiet_ports", "keep_fields", "keep_parts", "keep_links", "fill_fields", "exact_sizes")
-_SETS += ("adds_parts",)
+_SETS += ("adds_parts", "listed_parts", "keep_tables")
 
 
 def unpack(kept: dict[str, Any] | None) -> list[Observed]:
@@ -601,5 +617,6 @@ def unpack(kept: dict[str, Any] | None) -> list[Observed]:
         for key in _SETS:
             row[key] = set(row.get(key, ()))  # what was kept by an older version can lack one
         row["installed"] = dt.date.fromisoformat(row["installed"]) if row["installed"] else None
+        row["started"] = dt.datetime.fromisoformat(row["started"]) if row.get("started") else None
         found.append(Observed(**row))
     return found

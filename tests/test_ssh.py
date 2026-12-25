@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from app.collectors import ssh
+from app.collectors import security, ssh
 from app.collectors.base import CollectorError, Observed
 from app.collectors.tls import NotTrusted
 from tests.fake_ssh import PASSWORD, SERVER, SYNOLOGY, TRUENAS, VM, XCP, FakeSsh
@@ -126,6 +126,7 @@ def test_without_the_rights_for_it_the_rest_is_still_read(start):
     checked, _ = ssh.check(ssh.connect(fake.settings, fake.login))
     wrong = [what for what, _, problem in checked if problem]
     assert "Serial numbers and memory modules" in wrong and "Health of disks" in wrong
+    assert "SSH, firewall and sudo settings" in wrong
 
 
 def test_a_virtual_machine_goes_by_the_id_its_host_gave_it(start):
@@ -258,6 +259,23 @@ def test_accounts_that_were_not_all_read_stay_as_they_were(start, answer):
     assert parts(found, "account") == [] and "account" in found.keep_parts
 
 
+# ---- its last start ----
+
+
+def test_when_it_started(start):
+    found = read(start(SERVER))
+    assert found.started.isoformat() == "2025-12-17T19:33:20+00:00"
+    assert found.boot_id == "5f0c1d2e-0000-4000-8000-000000000001"
+    assert dict(found.facts)["Last started"] == "2025-12-17 20:33"
+    assert found.noted == {"Kernel": "6.12.48+deb13-amd64"}
+    # Without an ID of the start, only the moment counts.
+    found = read(start(TRUENAS | {"boot": "\n1766000000\n2025-12-17 20:33\n"}, "FreeBSD"))
+    assert found.started and found.boot_id == ""
+    # A container knows only that of the computer it runs on.
+    inside = read(start(SERVER | {"inside": "lxc\ncontainer\n"}))
+    assert not (inside.started or inside.boot_id or inside.noted)
+
+
 # ---- signing in ----
 
 
@@ -326,7 +344,13 @@ def test_a_command_that_hangs_or_floods_is_cut_off(start, monkeypatch):
 def test_the_guide_allows_exactly_what_is_run():
     guide = (Path(__file__).parents[1] / "docs" / "ssh.md").read_text()
     rule = re.search(r"Cmnd_Alias INFRALEDGER = (.*?)\n\S", guide, re.DOTALL)[1]
-    allowed = [line.strip().replace("\\=", "=") for line in rule.replace("\\\n", "").split(",")]
+    lines = re.sub(r"\s*\\\n\s*", " ", rule).split(",")
+    allowed = [line.strip().replace("\\=", "=") for line in lines]
+    # A folder in it opens all that is below, and the private keys are in this one.
+    assert allowed.pop() == f"/usr/bin/{security.COMMAND}"
+    assert "/etc/ssh" not in security.COMMAND.split()
+    # sudo would read these as a pattern, or as the end of the command.
+    assert not re.search(r"[*?\[\]\\,:=!]", security.COMMAND)
     assert allowed[0] == f'/usr/sbin/{ssh._DMIDECODE.line} ""'
     start = "/usr/sbin/" + ssh._SMART.format("")
     assert len(allowed) > 3 and all(line.startswith(start) for line in allowed[1:])

@@ -83,6 +83,7 @@ tr { break-inside: avoid; }
 {% if not single %}<h3>{{ asset.name }}{% if asset.retired %} <span class="retired">Retired</span>{% endif %}</h3>{% elif asset.retired %}<p><span class="retired">Retired</span></p>{% endif %}
 {{ facts(asset.facts) }}
 {% for table in asset.tables %}{{ grid(table) }}{% endfor %}
+{% if asset.left_out %}<p class="note">Too long for here, and in the Excel export: {{ asset.left_out }}.</p>{% endif %}
 {% if asset.links %}
 <h4>Links</h4>
 <table class="facts"><colgroup><col class="label"><col><col class="label"><col></colgroup>{% for words, names in asset.links %}<tr><th>{{ words }}</th><td colspan="3">{{ names }}</td></tr>{% endfor %}</table>

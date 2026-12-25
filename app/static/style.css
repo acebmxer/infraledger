@@ -273,7 +273,7 @@ legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
 .field-wide { grid-column: 1 / -1; }
 .filters, .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .line { margin: 0; gap: 8px; }
-.filters label, .line label { display: inline-flex; align-items: center; gap: 6px; }
+.moment, .filters label, .line label { display: inline-flex; align-items: center; gap: 6px; }
 
 input, select, textarea {
   height: 30px;
@@ -480,6 +480,8 @@ form:has(#kind option:not([value="patch"]):checked) .only-patch { display: none;
 .cols-choose { --n: 5; --cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 4fr) minmax(0, 3fr) 7em; }
 .cols-listed { --n: 4; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 5fr) 8.5em; }
 .cols-listed-gone { --n: 5; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 5fr) 8.5em 8.5em; }
+.cols-listed-short { --n: 3; --cols: minmax(0, 3fr) minmax(0, 2fr) 8.5em; }
+.cols-listed-short-gone { --n: 4; --cols: minmax(0, 3fr) minmax(0, 2fr) 8.5em 8.5em; }
 .cols-setting { --n: 4; --cols: minmax(0, 3fr) minmax(0, 6fr) minmax(0, 3fr) 8.5em; }
 .cols-setting-gone { --n: 5; --cols: minmax(0, 3fr) minmax(0, 6fr) minmax(0, 3fr) 8.5em 8.5em; }
 .cols-parts { --n: 7; --cols: 10em minmax(0, 2fr) minmax(0, 5fr) minmax(0, 3fr) minmax(0, 4fr) 14em 8.5em; }

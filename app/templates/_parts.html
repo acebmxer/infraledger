@@ -46,10 +46,38 @@
       <td class="nowrap">{{ when(change.at) }}</td>
       <td class="nowrap">{{ change.actor }}{% if change.actor_kind == "source" %} <span class="dim">(sync)</span>{% endif %}</td>
       {% if with_asset %}<td class="long"><a href="/assets/{{ change.asset_id }}">{{ change.asset.name }}</a></td>{% endif %}
-      <td class="long">{{ change_words(change) }}</td>
+      <td class="long">{{ change_words(change) }}
+        {%- if change.action == "software" and change.new_value.count("\n") > 3 %}
+        <details><summary>Show which</summary><div class="keep-lines">{{ change.new_value.partition("\n")[2] }}</div></details>
+        {%- endif %}</td>
     </tr>
     {% endfor %}
 {{ table_close(changes, head) }}
+{% endmacro %}
+
+{#- What the list of changes can be limited to: here and for an export of it. -#}
+{% macro change_dates(chosen) %}
+<span class="moment"><label>From <input type="date" name="since" value="{{ chosen.since }}"></label>
+<input type="time" name="since_time" value="{{ chosen.since_time }}" aria-label="From, time"></span>
+<span class="moment"><label>To <input type="date" name="until" value="{{ chosen.until }}"></label>
+<input type="time" name="until_time" value="{{ chosen.until_time }}" aria-label="To, time"></span>
+{% endmacro %}
+
+{% macro change_choice(chosen, people, kinds, names) %}
+<label>Asset <input name="asset" value="{{ chosen.asset }}" list="changed" maxlength="500" placeholder="All" autocomplete="off" spellcheck="false"></label>
+<datalist id="changed">{% for name in names %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+<label>What
+  <select name="kind">
+    <option value="">All changes</option>
+    {% for key, words in kinds.items() %}<option value="{{ key }}"{% if key == chosen.kind %} selected{% endif %}>{{ words }}</option>{% endfor %}
+  </select>
+</label>
+<label>Who
+  <select name="who">
+    <option value="">Everyone</option>
+    {% for name in people %}<option{% if name == chosen.who %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+</label>
 {% endmacro %}
 
 {% macro run_badge(run) %}

@@ -9,7 +9,7 @@ from collections.abc import Mapping
 
 import asyncssh
 
-from app.collectors import ssh
+from app.collectors import security, ssh
 
 PASSWORD = "S3cret-password"
 _LINES = {
@@ -58,6 +58,7 @@ SERVER: dict[str, object] = {
         'NAME="zram0" TYPE="disk" SIZE="8589934592" MODEL="" SERIAL="" ROTA="0" TRAN=""\n'
     ),
     "packages": "openssh-server 1:10.0p1-7\nbash 5.2.37-2\n",
+    "boot": "5f0c1d2e-0000-4000-8000-000000000001\n1766000000\n2025-12-17 20:33\n",
     "accounts": (
         "root:x:0:0:root:/root:/bin/bash\n"
         "daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"
@@ -67,6 +68,57 @@ SERVER: dict[str, object] = {
         "==\n"
         "root:x:0:\ndaemon:x:1:\nsudo:x:27:marieke\ndocker:x:990:marieke,reader\n"
         "nogroup:x:65534:\nreader:x:1000:\nmarieke:x:1001:\n"
+    ),
+    "services": (
+        "cron.service enabled enabled\ndbus-org.freedesktop.timesync1.service alias -\n"
+        "postgresql@.service indirect enabled\nrsync.service disabled enabled\n"
+        "ssh.service enabled enabled\nsystemd-fsck@.service static -\n"
+        "telnet.service masked enabled\npostgresql@17-main.service enabled\n"
+    ),
+    "mounts": (
+        "# /etc/fstab: static file system information.\n"
+        "UUID=0a1b2c3d-0000-4000-8000-000000000001 / ext4 errors=remount-ro 0 1\n"
+        "UUID=0a1b2c3d-0000-4000-8000-000000000002 none swap sw 0 0\n"
+        "nas.example.com:/backup /mnt/backup\\040disk nfs defaults,ro,_netdev 0 0\n"
+        "//nas.example.com/data /mnt/data cifs username=db,password=Geheim-1,vers=3.1.1 0 0\n"
+    ),
+    "timers": (
+        "Id=fstrim.timer\nUnitFileState=enabled\nUnit=fstrim.service\n"
+        "TimersCalendar={ OnCalendar=Mon *-*-* 00:00:00 ; next_elapse=Mon 2026-12-28 00:00:00 }\n\n"
+        "Id=systemd-tmpfiles-clean.timer\nUnitFileState=static\n"
+        "Unit=systemd-tmpfiles-clean.service\n"
+        "TimersMonotonic={ OnUnitActiveUSec=1d ; next_elapse=1w 1d }\n"
+        "TimersMonotonic={ OnBootUSec=15min ; next_elapse=15min }\n\n"
+        "Id=dpkg-db-backup.timer\nUnitFileState=disabled\nUnit=dpkg-db-backup.service\n"
+        "TimersCalendar={ OnCalendar=*-*-* 00:00:00 ; next_elapse=n/a }\n"
+    ),
+    "cron": (
+        "== /etc/crontab\nSHELL=/bin/sh\n"
+        "17 * * * * root cd / && run-parts --report /etc/cron.hourly\n\n"
+        "== /etc/cron.d/backup\n# at night\n"
+        "30 2 * * * backup /usr/local/bin/dump --password=Geheim-2 all\n\n"
+        "=- /etc/cron.daily/logrotate 1786309482 377\n"
+    ),
+    "network": (
+        "# made by hand\nnameserver 192.0.2.53\nnameserver 192.0.2.54\n"
+        "search example.com\n\n==\n"
+        "default via 192.0.2.1 dev eno1 proto static \n"
+        "172.17.0.0/16 dev docker0 proto kernel scope link src 172.17.0.1 linkdown \n"
+        "192.0.2.0/24 dev eno1 proto kernel scope link src 192.0.2.20 \n"
+        "198.51.100.0/24 via 192.0.2.2 dev eno1 \n"
+    ),
+    "security": (
+        "/etc/sudoers:# a remark\n/etc/sudoers:Defaults\tenv_reset\n"
+        "/etc/sudoers:root\tALL=(ALL:ALL) ALL\n/etc/sudoers:%sudo\tALL=(ALL:ALL) ALL\n"
+        "/etc/sudoers:@includedir /etc/sudoers.d\n"
+        "/etc/sudoers.d/backup:marieke ALL=(root) NOPASSWD: /usr/local/bin/dump, \\\n"
+        "/etc/sudoers.d/backup:  /usr/bin/rsync\n"
+        "/etc/ssh/sshd_config:#PermitRootLogin yes\n/etc/ssh/sshd_config:PermitRootLogin no\n"
+        "/etc/ssh/sshd_config:AllowUsers marieke reader\n"
+        '/etc/default/ufw:DEFAULT_INPUT_POLICY="DROP"\n/etc/ufw/ufw.conf:ENABLED=yes\n'
+        "/etc/ufw/user.rules:### tuple ### allow tcp 5432 0.0.0.0/0 any 192.0.2.0/24 in\n"
+        "/etc/ufw/user.rules:-A ufw-user-input -p tcp --dport 5432 -s 192.0.2.0/24 -j ACCEPT\n",
+        2,
     ),
     "dmidecode": """# dmidecode 3.6
 Getting SMBIOS data from sysfs.
@@ -233,6 +285,8 @@ class FakeSsh:
     def _find(self, command: str) -> str | None:
         if "uname -s" in command:
             return "system"
+        if security.COMMAND in command:
+            return "readable" if "2>&1" in command else "security"
         if "dmidecode" in command:
             return "dmidecode"
         if "smartctl" in command:
@@ -247,7 +301,7 @@ class FakeSsh:
         key = self._find(process.command or "")
         self.asked.append(key or f"UNKNOWN {process.command}")
         found = f"{self.system}\n" if key == "system" else self.answers.get(key)
-        if key and key.startswith(("smart", "dmidecode")) and not self.root:
+        if key and key.startswith(("smart", "dmidecode", "security")) and not self.root:
             found = ("", 1)
         if callable(found):
             found = await found(process)

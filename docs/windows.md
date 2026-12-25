@@ -88,8 +88,8 @@ Windows has no right to only read those. The members of this group, **Hyper-V Ad
 may also change virtual machines. InfraLedger never does, but someone who steals the login
 could.
 
-**With an administrator** instead, it also reads the installed programs, updates, services and
-the health of disks. Such a login can do anything on that computer, so decide whether that is worth
+**With an administrator** instead, it also reads the installed programs, updates, services,
+scheduled tasks and the health of disks. Such a login can do anything on that computer, so decide whether that is worth
 it.
 
 ## 2. Add it to InfraLedger
@@ -118,9 +118,36 @@ Set-NetFirewallRule -Name 'WINRM-HTTP-In-TCP*' -RemoteAddress 192.0.2.8
 - **Tables** on the device's page: drives with their free space, the state of the ports, roles of a
   server, shared folders, and with administrator rights the installed programs (under **Packages**),
   updates and services.
+- **Accounts, services and scheduled tasks**, see [below](#accounts-services-and-scheduled-tasks).
+- **In the history**: when the computer was restarted, when it got another version of Windows, and
+  with administrator rights which programs and updates were installed or removed. See
+  [software and restarts](ssh.md#software-and-restarts).
 - **Virtual machines** of Hyper-V, each an asset of its own that runs on this computer:
   processors, memory, disks, network cards with their switch and VLAN, and notes. While one
   runs, also its system and addresses.
+
+## Accounts, services and scheduled tasks
+
+The page of a computer lists these, and the history tells when one was added, removed or
+changed. What is there at the first read is not written to the history. A change is seen at the
+next read, so its time is that of the read.
+
+- **Accounts** that the computer keeps itself, with who is an administrator, who may sign in with
+  Remote Desktop, and which are turned off. Accounts and groups of a domain are listed when they
+  have one of those rights here. Only someone who is in one of the two groups directly is seen,
+  not who is in a group inside it. Passwords are never read. Only editors and admins see the
+  accounts, also in the history and in exports. A domain controller has no accounts of its own:
+  for those, see [Active Directory](active-directory.md).
+- **Services**, with whether each starts by itself, and the account it runs as. This needs
+  administrator rights.
+- **Scheduled tasks**, with when each runs, as whom, and which program or script. This needs
+  administrator rights. The options of a program are not kept, as those can hold a password. The
+  three letters or digits behind **with options** only serve to notice that they changed.
+
+Windows changes some things by itself, and those are left out: the tasks of its own updates and
+licence, the time of day of its other tasks, and the copies of services that it makes for each
+person who signs in. The lists of services and tasks also show the name of the account that each
+runs as, to everyone who may see the computer.
 
 ## Is it safe on port 5985?
 

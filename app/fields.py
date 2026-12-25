@@ -319,18 +319,35 @@ COMPONENT_KINDS = {
 
 # Parts that only a sync reports. What is in them has other names than for hardware.
 LISTED_PARTS = {"setting": "Setting", "record": "DNS record", "trust": "Trust"}
-LISTED_PARTS |= {"account": "Local account"}
+LISTED_PARTS |= {
+    "account": "Local account",
+    "service": "Service",
+    "mount": "Disk at startup",
+    "job": "Scheduled job",
+    "network": "Network setting",
+    "ssh": "SSH setting",
+    "firewall": "Firewall rule",
+    "sudo": "Sudo rule",
+}
 # What a list of them is called, and its columns for a part's name, model and details.
 LISTED_HEADS = {
     "setting": ("Settings", "Setting", "Area", "Value"),
     "record": ("DNS records", "Name", "Type", "Value"),
     "trust": ("Trusts", "Domain", "Type", "Direction"),
     "account": ("Local accounts", "Account", "Rights", "Details"),
+    "service": ("Services", "Service", "Start", "Runs as"),
+    "mount": ("Disks at startup", "Connected at", "Disk or share", "Type and options"),
+    "job": ("Scheduled jobs", "Job", "When", "Runs"),
+    "network": ("Network settings", "Setting", "Port", "Value"),
+    "ssh": ("SSH settings", "Setting", "Value", "File"),
+    "firewall": ("Firewall rules", "Rule", "Where", "File"),
+    "sudo": ("Sudo rules", "Who", "May", "File"),
 }
-# These describe people, as PRIVATE_KINDS do.
-PRIVATE_PARTS = ("account",)
-# The first list of these is what was there already, so it is not written to the history.
-QUIET_AT_FIRST = ("account",)
+# These name people, as PRIVATE_KINDS do. Settings of SSH can say who may sign in.
+PRIVATE_PARTS = ("account", "ssh", "sudo")
+# How a computer is set up. The first list of these is what was there already, so it is not
+# written to the history.
+SETUP_PARTS = ("account", "service", "mount", "job", "network", "ssh", "firewall", "sudo")
 
 RACK = "rack"
 # The kind of asset that has a place in a rack.
@@ -383,6 +400,14 @@ def parse_date(raw: str, label: str) -> dt.date:
         return dt.date.fromisoformat(raw.strip())
     except ValueError as exc:
         raise FieldError(f"{label} is not a date.") from exc
+
+
+def parse_time(raw: str, label: str) -> dt.time:
+    """Hours and minutes."""
+    try:
+        return dt.time.fromisoformat(raw.strip()).replace(second=0, microsecond=0, tzinfo=None)
+    except ValueError as exc:
+        raise FieldError(f"{label} is not a time.") from exc
 
 
 def parse_units(raw: str, label: str, most: int = MOST_UNITS) -> int:

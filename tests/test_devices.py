@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from app import sources, sync
 from app.collectors import discovery
 from app.dependencies import change_words
-from app.exports import collect, excel
+from app.exports import collect, excel, pdf
 from app.exports.collect import Choice
 from app.models import Asset, AuditEvent, Change, Component, Credential, Source, SourceRecord
 from tests.fake_snmp import COMMUNITY, FakeSnmp
@@ -134,7 +134,8 @@ def test_what_changes_in_the_accounts_of_a_computer(db, read_again):
     # Not all of it could be read: nobody seems to be gone.
     read_again(("", 1))
     read_again(without.replace("\n==", "\npiet:x:1002:1002::/home/piet:/bin/bash\n=="))
-    day = db.scalar(select(Component.removed_on).where(Component.name == "marieke"))
+    gone = select(Component.removed_on).where(Component.name == "marieke")
+    day = db.scalar(gone.where(Component.kind == "account"))
     shell = "ID 1000, shell /bin/sh"
     assert told(db) == [
         f"Local account reader: details: {shell}, groups docker → {shell}",
@@ -168,7 +169,7 @@ def test_viewers_see_no_accounts_of_a_computer(admin, viewer, db, read_again):
     assert "Local accounts (5)" in page and "Only editors and admins" not in page
     # Not once more among the hardware.
     assert '<td class="long details">ID ' not in page
-    assert "Only editors and admins see the accounts" in viewer.get(pages[0]).text
+    assert "Only editors and admins see these" in viewer.get(pages[0]).text
     for people in (True, False):
         for what in (f"asset:{asset.id}", "changes", "all"):
             choice = Choice(what=what, status="all", history=True)
@@ -178,6 +179,142 @@ def test_viewers_see_no_accounts_of_a_computer(admin, viewer, db, read_again):
             sheets = str(excel.sheets(found))
             assert ("marieke" in sheets) is people, what
             assert ("Local accounts" in sheets) is (people and what != "changes"), what
+
+
+def set_up(db) -> list[str]:
+    """The history of how a computer is set up, in words, the oldest first."""
+    kinds = ("Service ", "Disk at startup ", "Scheduled job ", "Network setting ")
+    rows = db.scalars(select(Change).order_by(Change.id))
+    return [change_words(row) for row in rows if row.subject.startswith(kinds)]
+
+
+def test_what_changes_in_how_a_computer_is_set_up(viewer, db, read_again, computer):
+    computer.answers["mounts"] = "# nothing yet\n"
+    read_again()
+    assert set_up(db) == []
+
+    def change(key: str, old: str, new: str) -> None:
+        assert old in computer.answers[key]
+        computer.answers[key] = computer.answers[key].replace(old, new)
+
+    change("services", "ssh.service enabled", "ssh.service disabled")
+    change("services", "rsync.service disabled enabled\n", "")
+    # The first one ever, in a list that was empty and not unread.
+    change("mounts", "# nothing yet\n", "/dev/sdb1 /data ext4 defaults 0 2\n")
+    change("cron", "30 2", "0 4")
+    change("network", "nameserver 192.0.2.54\n", "")
+    change("network", "via 192.0.2.1 ", "via 192.0.2.254 ")
+    asset = read_again()
+    day = db.scalar(select(Component.removed_on).where(Component.name == "rsync"))
+    news = [
+        "Disk at startup /data added (/dev/sdb1, ext4)",
+        "Network setting Gateway: value: 192.0.2.1 → 192.0.2.254",
+        "Network setting Name servers: value: 192.0.2.53, 192.0.2.54 → 192.0.2.53",
+        "Scheduled job /etc/cron.d/backup: when: every day at 02:30 → every day at 04:00",
+        f"Service rsync removed on {day}",
+        "Service ssh: start: Automatic → Off",
+    ]
+    assert sorted(set_up(db)) == news
+    # Unread is not gone.
+    computer.answers |= {key: ("", 1) for key in ("services", "mounts", "cron", "network")}
+    read_again()
+    assert sorted(set_up(db)) == news
+    page = viewer.get(f"/assets/{asset.id}").text
+    for title in ("Services (6)", "Disks at startup (1)", "Scheduled jobs (6)"):
+        assert title in page
+    assert "Network settings (4)" in page and "Show all" not in page
+    # Nobody runs a service on Linux as far as is read, so there is no empty column for it.
+    assert "<th>Runs as</th>" not in page
+
+
+def test_what_changes_in_the_security_settings(admin, viewer, db, read_again, computer):
+    out, status = SERVER["security"]
+    asset = read_again()
+
+    def news() -> list[str]:
+        rows = db.scalars(select(Change).order_by(Change.id))
+        kinds = ("SSH setting ", "Firewall rule ", "Sudo rule ")
+        return sorted(change_words(row) for row in rows if row.subject.startswith(kinds))
+
+    assert news() == []
+    out = out.replace("PermitRootLogin no", "PermitRootLogin yes")
+    out = out.replace("marieke ALL=(root) NOPASSWD:", "marieke ALL=(root)")
+    out = out.replace(
+        "allow tcp 5432 0.0.0.0/0 any 192.0.2.0/24", "allow tcp 22 0.0.0.0/0 any ::/0"
+    )
+    computer.answers["security"] = (out, status)
+    read_again()
+    day = db.scalar(select(Component.removed_on).where(Component.name.contains("5432")))
+    commands = "/usr/local/bin/dump, /usr/bin/rsync"
+    told_all = [
+        "Firewall rule allow tcp port 22 added (ufw in, /etc/ufw/user.rules)",
+        f"Firewall rule allow tcp port 5432 from 192.0.2.0/24 removed on {day}",
+        "SSH setting PermitRootLogin: value: no → yes",
+        f"Sudo rule marieke: may: ALL=(root) NOPASSWD: {commands} → ALL=(root) {commands}",
+    ]
+    assert news() == told_all
+    # Without the rights for it, the last ones that were read stay.
+    computer.root = False
+    read_again()
+    assert news() == told_all
+    # Who may sign in and do what is for editors; what the firewall lets in is not about people.
+    for url in (f"/assets/{asset.id}", f"/assets/{asset.id}/history", "/changes"):
+        assert "Sudo rule marieke" in admin.get(url).text, url
+        page = viewer.get(url).text
+        assert "marieke" not in page and "PermitRootLogin" not in page, url
+        assert "Firewall rule allow tcp port 22 added" in page, url
+    page = viewer.get(f"/assets/{asset.id}").text
+    assert page.count("Only editors and admins see these.") == 3
+    assert "Firewall rules (3)" in page and "Sudo rules (4)" not in page
+    assert "Sudo rules (4)" in admin.get(f"/assets/{asset.id}").text
+
+
+def test_software_and_restarts_in_the_history(admin, db, read_again, computer):
+    def news() -> list[str]:
+        wanted = ("software", "restarted", "changed")
+        rows = db.scalars(select(Change).where(Change.action.in_(wanted)).order_by(Change.id))
+        return [change_words(row) for row in rows]
+
+    read_again()
+    read_again()
+    assert news() == []
+    computer.answers["packages"] = "openssh-server 1:10.0p1-8\nhtop 3.4.1-5\n"
+    computer.answers["boot"] = (
+        "5f0c1d2e-0000-4000-8000-000000000002\n1766600000\n2025-12-24 19:13\n"
+    )
+    computer.answers["kernel"] = "6.12.57+deb13-amd64\n"
+    asset = read_again()
+    first = [
+        "Restarted, running since 2025-12-24 18:13 UTC",
+        "Kernel: 6.12.48+deb13-amd64 → 6.12.57+deb13-amd64",
+        "Packages: openssh-server 1:10.0p1-7 → 1:10.0p1-8; htop 3.4.1-5 added; "
+        "bash 5.2.37-2 removed",
+    ]
+    assert news() == first
+    # What cannot be told for once is not gone, and is compared with later.
+    computer.answers |= {key: ("", 1) for key in ("packages", "boot", "kernel")}
+    read_again()
+    assert news() == first and "Packages (2)" in admin.get(f"/assets/{asset.id}").text
+    many = "".join(f"lib{n} 1.0\n" for n in range(600))
+    computer.answers["packages"] = "openssh-server 1:10.0p1-8\n<b>x 1\n" + many
+    read_again()
+    assert news()[3:] == ["Packages: 601 added, 1 removed"]
+    for url in (f"/assets/{asset.id}", "/changes"):
+        page = admin.get(url).text
+        assert "Packages: 601 added, 1 removed" in page and "Show which" in page
+        assert "&lt;b&gt;x 1 added\n" in page and "and 102 more</div>" in page
+        assert "<b>x" not in page
+
+
+def test_a_long_list_of_services_is_folded(viewer, db, read_again, computer):
+    computer.answers["services"] = "".join(f"s{n}.service enabled\n" for n in range(60))
+    asset = read_again()
+    assert "<summary>Show all 60</summary>" in viewer.get(f"/assets/{asset.id}").text
+    choice = Choice(what=f"asset:{asset.id}", status="all", history=True)
+    found = collect.read(db, choice, made_by="x", people=False, zone=ZoneInfo("UTC"), most=10_000)
+    report = pdf.html(found, "A4")
+    assert "Services (60)" in report and ">s59<" not in report and "Scheduled jobs" in report
+    assert "s59" in str(excel.sheets(found))
 
 
 def test_moving_a_source_to_another_address_asks_for_trust_again(admin, db, computer):

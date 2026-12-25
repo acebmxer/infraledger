@@ -45,6 +45,7 @@ from app.fields import (
     PRIVATE_PARTS,
     RACK,
     RACKED,
+    SETUP_PARTS,
     SIDES,
     WITH_PARTS,
 )
@@ -209,7 +210,11 @@ def _show(
         links=_by_words(link for link in links if link[2].status == "active"),
         old_links=[link for link in links if link[2].status != "active"],
         people_hidden=len(links) < len(every_link),
-        accounts_hidden=not people and any(p.kind in PRIVATE_PARTS for p in asset.components),
+        parts_hidden=[
+            LISTED_HEADS[kind][0]
+            for kind in PRIVATE_PARTS
+            if not people and any(part.kind == kind for part in asset.components)
+        ],
         with_parts=WITH_PARTS,
         listed=[
             (kind, sorted((p for p in parts if p.kind == kind), key=_by_name))
@@ -217,6 +222,7 @@ def _show(
             if any(part.kind == kind for part in parts)
         ],
         listed_heads=LISTED_HEADS,
+        setup_parts=SETUP_PARTS,
         **_rack_context(db, asset),
         on_device=storage.devices_of(db, [asset]).get(asset.id),
         storages=ledger.by_source(db, storage.on_device(db, asset))

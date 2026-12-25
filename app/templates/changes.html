@@ -1,19 +1,13 @@
 {% extends "base.html" %}
-{% from "_parts.html" import changes_table, pager %}
+{% from "_parts.html" import change_choice, change_dates, changes_table, pager %}
 {% block title %}Changes{% endblock %}
-{% block buttons %}{% if found.rows %}<a class="btn" href="/export?{{ {"what": "changes", "since": chosen.since, "until": chosen.until, "who": chosen.who}|urlencode }}">Export</a>{% endif %}{% endblock %}
+{% block buttons %}{% if found.rows %}<a class="btn" href="/export?{{ ({"what": "changes"}|urlencode) ~ "&" ~ (chosen|urlencode) }}">Export</a>{% endif %}{% endblock %}
 {% block content %}
 <form method="get" action="/changes" class="filters">
-  <label>From <input type="date" name="since" value="{{ chosen.since }}"></label>
-  <label>To <input type="date" name="until" value="{{ chosen.until }}"></label>
-  <label>Who
-    <select name="who">
-      <option value="">Everyone</option>
-      {% for name in people %}<option{% if name == chosen.who %} selected{% endif %}>{{ name }}</option>{% endfor %}
-    </select>
-  </label>
+  {{ change_dates(chosen) }}
+  {{ change_choice(chosen, people, kinds, names) }}
   <button type="submit" class="btn">Show</button>
-  {% if chosen.since or chosen.until or chosen.who %}<a href="/changes">Show all</a>{% endif %}
+  {% if chosen.values()|select|list %}<a href="/changes">Show all</a>{% endif %}
 </form>
 <section class="card card-flush">
   {% if found.rows %}

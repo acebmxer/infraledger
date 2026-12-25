@@ -11,9 +11,10 @@ import datetime as dt
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import ColumnElement, Select, delete, func, or_, select, text, tuple_, update
+from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, text, tuple_, update
 from sqlalchemy.orm import Session, defer, joinedload
 
 from app.collectors.base import Part
@@ -35,9 +36,9 @@ from app.fields import (
     PRIVATE_KINDS,
     PRIVATE_PARTS,
     PRIVATE_SUBJECTS,
-    QUIET_AT_FIRST,
     RACK,
     RACKED,
+    SETUP_PARTS,
     SIDES,
     TOLD_ONCE,
     USUAL_UNITS,
@@ -45,6 +46,7 @@ from app.fields import (
     FieldError,
     clean,
     parse_date,
+    parse_time,
     parse_units,
 )
 from app.models import (
@@ -159,13 +161,13 @@ def accounts_of(db: Session, asset_ids: Iterable[int] | Select) -> dict[int, dic
 STATUSES = {"active": "In service", "retired": "Retired", "all": "All"}
 
 
-def contains(words: str) -> ColumnElement[bool]:
+def contains(words: str, within: Any = Asset.search_text) -> ColumnElement[bool]:
     """For a query of assets: those with ``words`` anywhere, its own % and _ taken
-    literally."""
+    literally. ``within`` is in small letters."""
     for special in ("\\", "%", "_"):
         words = words.replace(special, "\\" + special)
     pattern = f"%{words.replace(chr(0), '').strip().lower()}%"
-    return Asset.search_text.like(pattern, escape="\\")
+    return within.like(pattern, escape="\\")
 
 
 def listed(kind: str = "", status: str = "all", q: str = "", *, people: bool) -> Select:
@@ -209,25 +211,138 @@ def by_source(db: Session, assets: Iterable[Asset]) -> list[tuple[Source | None,
     return [*groups, (None, alone)] if alone else groups
 
 
-def history(
-    since: str = "", until: str = "", who: str = "", *, people: bool, zone: ZoneInfo
-) -> Select:
-    """The history, newest first, or FieldError. Both days count in full."""
+# The kinds of change that a list can be limited to. Each change is of one kind.
+CHANGE_KINDS = {
+    "life": "Added, retired, restored or joined",
+    "details": "Details",
+    "hardware": "Hardware",
+    "links": "Links",
+    "software": "Software",
+    "restarts": "Restarts and new versions of the system",
+    "service": "Services",
+    "job": "Scheduled jobs",
+    "mount": "Disks at startup",
+    "network": "Network settings",
+    "security": "SSH, firewall and sudo settings",
+    "account": "Local accounts",
+    "directory": "Group policies, DNS records and trusts",
+}
+# Which kinds of part each of these is about.
+_CHANGED_PARTS = {
+    "hardware": tuple(COMPONENT_KINDS),
+    "security": ("ssh", "firewall", "sudo"),
+    "directory": ("setting", "record", "trust"),
+} | {kind: (kind,) for kind in ("service", "job", "mount", "network", "account")}
+# What a reading tells of the system itself, in Observed.noted.
+_SYSTEM = ("Kernel", "Version")
 
-    def midnight(day: dt.date) -> dt.datetime:
-        return dt.datetime.combine(day, dt.time(), zone)
+
+def change_kinds(*, people: bool) -> dict[str, str]:
+    """Those that someone can choose. ``people``: with what only editors and admins see."""
+    hidden = {
+        key
+        for key, parts in _CHANGED_PARTS.items()
+        if not people and set(parts) <= {*PRIVATE_PARTS}
+    }
+    return {key: words for key, words in CHANGE_KINDS.items() if key not in hidden}
+
+
+def _about_parts(kinds: Iterable[str]) -> ColumnElement[bool]:
+    """For a query of the history: what is about a part of one of these kinds."""
+    words = COMPONENT_KINDS | LISTED_PARTS
+    found = or_(*(Change.subject.startswith(f"{words[kind]} ") for kind in kinds))
+    # "Disk at startup" is not about a "Disk".
+    longer = [
+        other
+        for kind in kinds
+        for key, other in words.items()
+        if key not in kinds and other.startswith(f"{words[kind]} ")
+    ]
+    return and_(found, *(~Change.subject.startswith(f"{other} ") for other in longer))
+
+
+def _of_change_kind(kind: str) -> ColumnElement[bool]:
+    """For a query of the history: only this one of CHANGE_KINDS."""
+    links = Change.action.in_(("link added", "link removed"))
+    if kind == "links":
+        return links
+    if kind == "software":
+        return Change.action == "software"
+    if kind == "life":
+        return Change.action.in_(("created", "retired", "restored", "joined", "separated"))
+    system = and_(Change.action == "changed", Change.subject.in_(_SYSTEM))
+    if kind == "restarts":
+        return or_(Change.action == "restarted", system)
+    if kind == "details":
+        parts = _about_parts(COMPONENT_KINDS | LISTED_PARTS)
+        return and_(Change.action == "changed", Change.subject.not_in(_SYSTEM), ~parts)
+    of_part = Change.action.in_(("changed", "part added", "part removed"))
+    return and_(of_part, _about_parts(_CHANGED_PARTS[kind]))
+
+
+def with_joined(chosen: Select) -> Select:
+    """The numbers of these assets and of all that were joined to them, whose history is now
+    theirs too. ``chosen`` gives numbers."""
+    family = chosen.cte("family", recursive=True)
+    family = family.union(select(Asset.id).join(family, Asset.joined_to_id == family.c.id))
+    return select(family.c.id)
+
+
+def _named(name: str, *, people: bool) -> Select:
+    """The numbers of the assets with this name, or of those with it in their name when none
+    is called just that."""
+    shown = listed(people=people).with_only_columns(Asset.id).order_by(None)
+    small = func.lower(Asset.name)
+    exact = shown.where(small == name.replace(chr(0), "").strip().lower()).correlate(None)
+    return shown.where(or_(Asset.id.in_(exact), and_(~exact.exists(), contains(name, small))))
+
+
+def changed_names(db: Session, *, people: bool, most: int = 500) -> list[str]:
+    """What a person can choose from: the names of the assets that changed last."""
+    query = listed(people=people).order_by(None).order_by(Asset.changed_at.desc()).limit(most)
+    return sorted(set(db.scalars(query.with_only_columns(Asset.name))), key=str.casefold)
+
+
+def history(
+    since: str = "",
+    until: str = "",
+    who: str = "",
+    *,
+    since_time: str = "",
+    until_time: str = "",
+    asset: str = "",
+    kind: str = "",
+    people: bool,
+    zone: ZoneInfo,
+) -> Select:
+    """The history, newest first, or FieldError. Without a time, both days count in full, and
+    with one its whole minute. ``asset`` is a name, and ``kind`` one of CHANGE_KINDS."""
+
+    def moment(day: str, time: str, label: str, without: dt.time) -> dt.datetime | None:
+        """The start of that minute."""
+        at = parse_time(time, f"The time of {label}") if time.strip() else without
+        if day.strip():
+            return dt.datetime.combine(parse_date(day, label), at, zone)
+        if time.strip():
+            raise FieldError(f"{label} has a time but no date.")
+        return None
 
     query = select(Change).order_by(Change.id.desc())
     if not people:
         query = query.where(without_people())
-    if since.strip():
-        query = query.where(Change.at >= midnight(parse_date(since, "From")))
-    if until.strip():
-        last = parse_date(until, "To")
-        if last < dt.date.max:
-            query = query.where(Change.at < midnight(last + dt.timedelta(days=1)))
+    if first := moment(since, since_time, "From", dt.time()):
+        query = query.where(Change.at >= first)
+    last = moment(until, until_time, "To", dt.time(23, 59))
+    if last and last.date() < dt.date.max:
+        # When the clock goes back, an hour is there twice: up to the second time.
+        end = (last + dt.timedelta(minutes=1)).replace(fold=1 if until_time.strip() else 0)
+        query = query.where(Change.at < end)
     if who:
         query = query.where(Change.actor == who)
+    if asset.strip():
+        query = query.where(Change.asset_id.in_(with_joined(_named(asset, people=people))))
+    if kind in CHANGE_KINDS:
+        query = query.where(_of_change_kind(kind))
     return query
 
 
@@ -961,7 +1076,7 @@ def sync_values(
 
 def _part_label(kind: str, field: str) -> str:
     """What a detail of a part is called in the history."""
-    if kind in PRIVATE_PARTS:
+    if kind in SETUP_PARTS:
         _, _, model, details = LISTED_HEADS[kind]
         return {"model": model, "details": details}.get(field, _PART_FIELDS[field]).lower()
     if field == "details" and kind in LISTED_PARTS:
@@ -983,9 +1098,11 @@ def sync_parts(
     today: dt.date,
     keep: Iterable[str] = (),
     first: bool = False,
+    listed: Iterable[str] = (),
 ) -> bool:
     """Bring the parts this source reports up to date. Kinds in ``keep`` it could not list
-    this time. For an asset's ``first`` sync its parts are not each written to the history."""
+    this time, and those in ``listed`` it did before, even if there were none. For an asset's
+    ``first`` sync its parts are not each written to the history."""
     given = {part.key: part for part in parts}
     ranks = _ranks(asset) | {source.id: (source.rank, source.id)}
     better = {
@@ -995,7 +1112,7 @@ def sync_parts(
     }
 
     listed_before = {row.kind for row in asset.components if row.source_id == source.id}
-    quiet = better | {kind for kind in QUIET_AT_FIRST if kind not in listed_before}
+    quiet = better | (set(SETUP_PARTS) - listed_before - set(listed))
 
     def record(kind: str, *what: str) -> None:
         # Another source already tells the history of parts of this kind, or it starts now.
@@ -1066,6 +1183,13 @@ def sync_parts(
         record(row.kind, "part removed", component_words(row), "", day)
         changed = True
     return changed
+
+
+def sync_happened(
+    db: Session, asset: Asset, actor: Actor, action: str, subject: str, old: str, new: str
+) -> None:
+    """Something that is only in the history, such as a restart (app/happened.py)."""
+    _record(db, asset, actor, action, subject, old, new)
 
 
 def _ranks(asset: Asset) -> dict[int, tuple[int, int]]:

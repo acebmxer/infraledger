@@ -17,9 +17,9 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
-from app import __version__, updates
+from app import __version__, happened, updates
 from app.config import Settings
-from app.fields import KINDS, LISTED_PARTS, PRIVATE_KINDS, Kind
+from app.fields import KINDS, LISTED_PARTS, PRIVATE_KINDS, SETUP_PARTS, Kind
 from app.models import Change, Source, User
 from app.security import SESSION_COOKIE, csrf_token, session_user, today
 from app.users import role_allows
@@ -242,7 +242,8 @@ def page(
 def change_words(change: Change) -> str:
     """One history entry as a sentence, without who and when."""
     old, new = change.old_value or "empty", change.new_value or "empty"
-    account = change.subject.startswith(f"{LISTED_PARTS['account']} ")
+    # These are not parts of the machine, but how it is set up.
+    setup = change.subject.startswith(tuple(f"{LISTED_PARTS[kind]} " for kind in SETUP_PARTS))
     match change.action:
         case "created":
             return f"Added as {new}"
@@ -254,10 +255,10 @@ def change_words(change: Change) -> str:
             return f"{change.subject}: {old} → {new}"
         case "part added":
             detail = f" ({change.new_value})" if change.new_value else ""
-            if account:
+            if setup:
                 return f"{change.subject} added{detail}"
             return f"Part added: {change.subject}{detail}"
-        case "part removed" if account:
+        case "part removed" if setup:
             return f"{change.subject} removed on {new}"
         case "part removed":
             return f"Part removed: {change.subject}, on {new}"
@@ -265,6 +266,10 @@ def change_words(change: Change) -> str:
             return f"Link added: {change.subject.lower()} {new}"
         case "link removed":
             return f"Link removed: {change.subject.lower()} {old}"
+        case "restarted":
+            return f"Restarted, running since {new}"
+        case "software":
+            return happened.in_words(change.subject, new)
         case "joined":
             why = f" ({change.subject})" if change.subject else ""
             return f"Joined with {new}, which is the same thing{why}"

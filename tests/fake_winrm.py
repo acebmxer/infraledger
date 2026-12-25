@@ -20,6 +20,14 @@ from tests.fake_web import FakeWeb
 LOGIN = {"username": "reader", "password": "Kiezel-Straat-48"}
 _SEALED = "application/HTTP-SPNEGO-session-encrypted"
 
+_SID = "S-1-5-21-1111111111-222222222-333333333"
+
+
+def _member(domain: str, name: str) -> dict[str, object]:
+    chosen = {"SelectorSet": {"Domain": domain, "Name": name}}
+    return {"PartComponent": {"Address": "anonymous", "ReferenceParameters": chosen}}
+
+
 SERVER: dict[str, list[dict[str, object]]] = {
     "Win32_ComputerSystem": [
         {
@@ -166,8 +174,79 @@ SERVER: dict[str, list[dict[str, object]]] = {
         {"HotFixID": "KB5011497", "Description": "Security Update", "InstalledOn": "3/3/2022"}
     ],
     "Win32_Service": [
-        {"DisplayName": "Print Spooler", "StartName": "LocalSystem", "State": "Running"}
+        {
+            "Name": "Spooler",
+            "DisplayName": "Print Spooler",
+            "DelayedAutoStart": "false",
+            "StartMode": "Auto",
+            "StartName": "LocalSystem",
+            "State": "Running",
+        },
+        {
+            "Name": "UsoSvc",
+            "DisplayName": "Update Orchestrator Service",
+            "DelayedAutoStart": "true",
+            "StartMode": "Auto",
+            "StartName": "localSystem",
+            "State": "Running",
+        },
+        {
+            "Name": "RemoteAccess",
+            "DisplayName": "Routing and Remote Access",
+            "DelayedAutoStart": "false",
+            "StartMode": "Disabled",
+            "StartName": "NT Authority\\LocalService",
+            "State": "Stopped",
+        },
+        # A copy for someone who is signed in.
+        {"Name": "cbdhsvc_1168be", "DisplayName": "Clipboard_1168be", "StartMode": "Auto"},
     ],
+    "MSFT_ScheduledTask": [
+        {
+            "TaskName": "Nightly backup",
+            "TaskPath": "\\",
+            "State": "3",
+            "Actions": {
+                "type": "MSFT_TaskExecAction",
+                "Execute": "C:\\Tools\\backup.exe",
+                "Arguments": "--password Geheim-3",
+            },
+            "Principal": {"type": "MSFT_TaskPrincipal2", "Id": "Author", "UserId": "SYSTEM"},
+            "Settings": {"type": "MSFT_TaskSettings3", "Enabled": "true"},
+            "Triggers": {
+                "type": "MSFT_TaskDailyTrigger",
+                "DaysInterval": "1",
+                "Enabled": "true",
+                "Repetition": {"type": "MSFT_TaskRepetitionPattern", "StopAtDurationEnd": "false"},
+                "StartBoundary": "2026-12-25T03:00:00-08:00",
+            },
+        },
+        {
+            "TaskName": "Schedule Scan",
+            "TaskPath": "\\Microsoft\\Windows\\UpdateOrchestrator\\",
+            "State": "3",
+        },
+    ],
+    "Win32_UserAccount": [
+        {"Domain": "FILES01", "Name": name, "SID": f"{_SID}-{number}", "Disabled": off}
+        for name, number, off in (
+            ("Administrator", 500, "false"),
+            ("Guest", 501, "true"),
+            ("eva", 1001, "false"),
+            ("jan", 1002, "false"),
+        )
+    ],
+    "Win32_Group": [
+        {"Domain": "FILES01", "Name": "Administrators", "SID": "S-1-5-32-544"},
+        {"Domain": "FILES01", "Name": "Remote Desktop Users", "SID": "S-1-5-32-555"},
+        {"Domain": "FILES01", "Name": "Users", "SID": "S-1-5-32-545"},
+    ],
+    "Win32_GroupUser Administrators": [
+        _member("FILES01", "Administrator"),
+        _member("FILES01", "eva"),
+        _member("EXAMPLE", "Domain Admins"),
+    ],
+    "Win32_GroupUser Remote Desktop Users": [_member("FILES01", "jan")],
     "Win32_Share": [{"Name": "Projects", "Path": "D:\\Projects", "Description": ""}],
     "SoftwareLicensingProduct": [{"Name": "Windows(R)", "LicenseStatus": "1"}],
 }
@@ -359,8 +438,10 @@ class FakeWinrm(FakeWeb):
         if asked:
             self.queries.append(asked[0][1:].partition("<")[0])
             kind, start, names = asked[2], 0, asked[1]
+            if kind == "Win32_GroupUser":
+                kind += " " + re.search(r"Name='([^']+)'", asked[3])[1]
         else:
-            told = re.search(r"EnumerationContext>(\w+)\|(\d+)\|(\S+?)<", words)
+            told = re.search(r"EnumerationContext>([\w ]+)\|(\d+)\|(\S+?)<", words)
             kind, start, names = told[1], int(told[2]), told[3]
         if code := self.errors.get(kind) or ("" if kind in self.answers else "2150858752"):
             return 500, _envelope(f'<s:Fault><f:WSManFault xmlns:f="f" Code="{code}"/></s:Fault>')
@@ -368,7 +449,8 @@ class FakeWinrm(FakeWeb):
         after = start + self.page
         done = after >= len(self.answers[kind])
         wanted = None if names == "*" else names.split(",")
-        items = "".join(f'<p:{kind} xmlns:p="p">{_values(row, wanted)}</p:{kind}>' for row in rows)
+        tag = kind.partition(" ")[0]
+        items = "".join(f'<p:{tag} xmlns:p="p">{_values(row, wanted)}</p:{tag}>' for row in rows)
         more = "" if done else f"{kind}|{after}|{names}"
         end = "<w:EndOfSequence/>" if done else ""
         return 200, _envelope(
@@ -384,6 +466,18 @@ def _values(row: dict[str, object], wanted: list[str] | None) -> str:
             found += f'<p:{name} xsi:nil="true"/>'
         for one in value if isinstance(value, list) else [value] if value is not None else []:
             # Dates are one level deeper.
+            if name == "SelectorSet":
+                chosen = "".join(
+                    f'<w:Selector Name="{key}">{escape(told)}</w:Selector>'
+                    for key, told in one.items()
+                )
+                found += f"<w:{name}>{chosen}</w:{name}>"
+                continue
+            if isinstance(one, dict):
+                rest = {key: inner for key, inner in one.items() if key != "type"}
+                kind = f' xsi:type="q:{one["type"]}_Type"' if "type" in one else ""
+                found += f"<p:{name}{kind}>{_values(rest, None)}</p:{name}>"
+                continue
             text = f"<c:Datetime>{one}</c:Datetime>" if "Date" in name else escape(str(one))
             found += f"<p:{name}>{text}</p:{name}>"
     return found

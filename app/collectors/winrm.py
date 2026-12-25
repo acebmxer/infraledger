@@ -6,13 +6,14 @@ administrator rights can be allowed most of them (docs/windows.md).
 
 from __future__ import annotations
 
+import datetime as dt
 import ipaddress
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from app.collectors import hyperv
+from app.collectors import hyperv, winrm_setup
 from app.collectors.base import CollectorError, Listing, Observed, Part, Table
 from app.collectors.networks import Port, networks
 from app.collectors.values import (
@@ -30,6 +31,7 @@ from app.collectors.winrm_client import CIMV2, PLAIN, NotAllowed, Row, Session, 
 SELF = "self"
 _STORAGE = "root/Microsoft/Windows/Storage"
 _NETWORK = "root/StandardCimv2"
+_TASKS = "root/Microsoft/Windows/TaskScheduler"
 _HYPERV = "root/virtualization/v2"
 _NOT_ALLOWED = "needs administrator rights"
 
@@ -46,6 +48,8 @@ class _Question:
     place: str = CIMV2
     # Only on a server: other Windows has no such thing.
     server: bool = False
+    # About people, or with something that can hold a password.
+    private: bool = False
 
     @property
     def words(self) -> str:
@@ -124,11 +128,27 @@ _QUESTIONS = (
     ),
     _Question(
         "services",
-        "Services that start by themselves",
+        "Services",
         "Win32_Service",
-        "DisplayName,Name,StartName,State",
-        "StartMode='Auto'",
+        "DelayedAutoStart,DisplayName,Name,StartMode,StartName,State",
     ),
+    _Question(
+        "tasks",
+        "Scheduled tasks",
+        "MSFT_ScheduledTask",
+        "Actions,Principal,Settings,State,TaskName,TaskPath,Triggers",
+        place=_TASKS,
+        private=True,
+    ),
+    _Question(
+        "accounts",
+        "Local accounts",
+        "Win32_UserAccount",
+        "Disabled,Domain,Name,SID",
+        "LocalAccount=TRUE",
+        private=True,
+    ),
+    _Question("groups", "", "Win32_Group", "Domain,Name,SID", "LocalAccount=TRUE", private=True),
     _Question("shares", "Shared folders", "Win32_Share", "Name,Path,Description", "Type=0"),
     _Question(
         "licence",
@@ -219,12 +239,15 @@ def _ask_all(session: Session) -> _Answers:
         if isinstance(exc, NotAllowed):
             why = "the user has no rights to read it. The guide of WinRM says how to give them"
         raise CollectorError(f"{session.where} tells nothing over WinRM: {why}.") from exc
-    server = _one(found.rows["computer"]).get("DomainRole", "0") in ("2", "3", "4", "5")
+    role = _one(found.rows["computer"]).get("DomainRole", "0")
     for one in others:
-        if one.server and not server:
+        if one.server and role not in ("2", "3", "4", "5"):
+            continue
+        # A domain controller has no accounts but those of the whole domain.
+        if one.key in ("accounts", "groups") and role in ("4", "5"):
             continue
         try:
-            found.rows[one.key] = session.query(one.words, one.place)
+            found.rows[one.key] = session.query(one.words, one.place, one.private)
         except NotAllowed as exc:
             found.refused[one.key] = str(exc)
         except Unavailable as exc:
@@ -235,9 +258,17 @@ def _ask_all(session: Session) -> _Answers:
             del found.failed["cards"]
         except Unavailable:
             pass
+    for sid, group in winrm_setup.groups(found.rows.get("groups", [])).items():
+        try:
+            words = winrm_setup.members_of(group)
+            found.rows[f"members {sid}"] = session.query(words, private=True)
+        except NotAllowed as exc:
+            found.refused["accounts"] = str(exc)
+        except Unavailable as exc:
+            found.failed["accounts"] = str(exc)
     _ask_guests(session, found)
     # What only some versions of Windows have is no failure where it is missing.
-    for key in ("drives", "packages", "licence", "graphics", "roles"):
+    for key in ("drives", "packages", "licence", "graphics", "roles", "tasks"):
         found.failed.pop(key, None)
     return found
 
@@ -327,6 +358,16 @@ def _words(value: object) -> str:
 
 def _when(value: str) -> str:
     return value.replace("T", " ")[:16]
+
+
+def _moment(value: str) -> dt.datetime | None:
+    """With its time zone, or nothing."""
+    try:
+        # Windows can write more digits of a second than can be read.
+        found = dt.datetime.fromisoformat(re.sub(r"\.\d+", "", value))
+    except ValueError:
+        return None
+    return found if found.tzinfo else None
 
 
 def _health(row: Row) -> str:
@@ -547,9 +588,29 @@ class _Computer:
                 number = _words(board.get("SerialNumber"))
                 found.parts.append(Part("board", "other", "Mainboard", words, number))
         found.parts += [Part(f"port:{n}", "port", n, details=card) for n, card, _, _ in self.cards]
+        self._set_up(found)
         self._keep(found)
         self._describe(found, v4 + v6, disks, system, joined)
         return found
+
+    def _set_up(self, found: Observed) -> None:
+        """How it is set up. What could not be read stays as it was."""
+        rows, missing = self.rows, {**self.answers.refused, **self.answers.failed}
+        parts: dict[str, list[Part]] = {}
+        groups = winrm_setup.groups(rows.get("groups", []))
+        if "accounts" in rows and "accounts" not in missing and winrm_setup.ADMINS in groups:
+            members = {
+                sid: {winrm_setup.member(row) for row in rows[f"members {sid}"]} for sid in groups
+            }
+            names = {sid: name for sid, (_, name) in groups.items()}
+            parts["account"] = winrm_setup.accounts(rows["accounts"], members, names)
+        if rows.get("services"):
+            parts["service"] = winrm_setup.services(rows["services"])
+        if rows.get("tasks"):
+            parts["job"] = list(winrm_setup.tasks(rows["tasks"]))
+        found.listed_parts |= parts.keys()
+        found.keep_parts |= {"account", "service", "job"} - parts.keys()
+        found.parts += [part for some in parts.values() for part in some]
 
     def _keep(self, found: Observed) -> None:
         """What was not told this time stays as it was."""
@@ -575,6 +636,13 @@ class _Computer:
 
     def _describe(self, found, addresses, disks, system: dict[str, str], joined: bool) -> None:
         about = self.about
+        found.started = _moment(system.get("LastBootUpTime", ""))
+        if version := system.get("Version"):
+            found.noted["Version"] = version
+        # Without the rights for it, the updates are an empty list.
+        for title, key in (("Packages", "packages"), ("Updates", "updates")):
+            if not self.rows.get(key):
+                found.keep_tables.add(title)
         licence = _one(self.rows.get("licence")).get("LicenseStatus")
         found.facts = [
             ("Version", system.get("Version", "")),
@@ -621,6 +689,7 @@ class _Computer:
                 "services",
                 ("Service", "Runs as", "State"),
                 ("DisplayName", "StartName", "State"),
+                lambda row: row.get("StartMode") == "Auto",
             ),
             self._table(
                 "Shared folders",
@@ -632,9 +701,15 @@ class _Computer:
         found.tables = [table for table in tables if table.rows]
 
     def _table(
-        self, title: str, key: str, columns: tuple[str, ...], names: tuple[str, ...]
+        self,
+        title: str,
+        key: str,
+        columns: tuple[str, ...],
+        names: tuple[str, ...],
+        wanted: Callable[[Row], bool] = bool,
     ) -> Table:
-        rows = {tuple(_words(row.get(name)) for name in names) for row in self._all(key)}
+        listed = filter(wanted, self._all(key))
+        rows = {tuple(_words(row.get(name)) for name in names) for row in listed}
         return Table(title, columns, sorted((row for row in rows if row[0]), key=_by_name))
 
 

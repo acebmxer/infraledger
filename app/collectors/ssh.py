@@ -1,13 +1,15 @@
 """A computer over SSH: Linux, XCP-ng hosts, and systems based on FreeBSD.
 
 One source is one computer. Only the commands listed here are ever run, each of which
-only reads. Serial numbers of the computer and its memory modules, and what disks say of
-their health, are for root alone; a rule for sudo can allow exactly those (docs/ssh.md).
+only reads. Serial numbers of the computer and its memory modules, what disks say of
+their health, and the settings of SSH, the firewall and sudo are for root alone; a rule for
+sudo can allow exactly those (docs/ssh.md).
 """
 
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import ipaddress
 import json
 import os
@@ -19,7 +21,7 @@ from typing import Any
 
 import asyncssh
 
-from app.collectors import leases, products, recorder, zfs
+from app.collectors import leases, products, recorder, security, setup, zfs
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused, Table
 from app.collectors.networks import Port, networks
 from app.collectors.tls import NotTrusted
@@ -96,6 +98,29 @@ _LEASES = (
 )
 # Only what every user may read: no passwords, nor whether an account is locked.
 _ACCOUNTS = _Command("accounts", "Local accounts", "cat /etc/passwd && echo == && cat /etc/group")
+# What tells one start from another, the moment of the last one in seconds since 1970, and the
+# same on the clock of the computer.
+_BOOT = (
+    "cat /proc/sys/kernel/random/boot_id; b=$(sed -n 's/^btime //p' /proc/stat); echo $b; "
+    "date -d @$b '+%Y-%m-%d %H:%M'"
+)
+_FREEBSD_BOOT = (
+    "echo $(sysctl -n kern.boot_id 2>/dev/null); "
+    "b=$(sysctl -n kern.boottime | sed 's/^{ sec = \\([0-9]*\\).*/\\1/'); echo $b; "
+    "date -r $b '+%Y-%m-%d %H:%M'"
+)
+# How the computer is set up. Their results become parts of these kinds.
+_SETUP = {
+    "accounts": "account",
+    "services": "service",
+    "mounts": "mount",
+    "timers": "job",
+    "cron": "job",
+    "network": "network",
+}
+# What these print is not needed in a sample: it is about other devices or people, or can hold
+# a password.
+_PRIVATE = ("leases", "accounts", "mounts", "cron", "network")
 _LINUX = (
     _Command("release", "Operating system", "cat /etc/os-release"),
     _Command("kernel", "Kernel", "uname -r"),
@@ -144,6 +169,12 @@ _LINUX = (
     _Command("leases", "DHCP leases", _LEASES),
     _Command("packages", "Packages", _PACKAGES),
     _ACCOUNTS,
+    _Command("services", "Services", setup.SERVICES),
+    _Command("mounts", "Disks at startup", setup.MOUNTS),
+    _Command("timers", "Timers", setup.TIMERS),
+    _Command("boot", "Last start", _BOOT),
+    _Command("cron", "Scheduled jobs", setup.CRON),
+    _Command("network", "Network settings", setup.NETWORK),
 )
 _FREEBSD = (
     _Command("release", "Operating system", "freebsd-version -u; cat /etc/version 2>/dev/null"),
@@ -159,9 +190,15 @@ _FREEBSD = (
     _Command("leases", "DHCP leases", _LEASES),
     _Command("packages", "Packages", _PACKAGES),
     _ACCOUNTS,
+    _Command("services", "Services", setup.FREEBSD_SERVICES),
+    _Command("mounts", "Disks at startup", setup.MOUNTS),
+    _Command("boot", "Last start", _FREEBSD_BOOT),
+    _Command("cron", "Scheduled jobs", setup.CRON),
+    _Command("network", "Network settings", setup.FREEBSD_NETWORK),
 )
 # Must stay word for word what docs/ssh.md allows for sudo.
 _DMIDECODE = _Command("dmidecode", "Serial numbers and memory modules", "dmidecode", root=True)
+_SECURITY = _Command("security", "SSH, firewall and sudo settings", security.COMMAND, root=True)
 # A disk that is asleep is left asleep.
 _SMART = "smartctl --json=c -n standby -i -H -A /dev/{}"
 _DISK = re.compile(r"sd[a-z]{1,2}|nvme\d{1,2}|ada\d{1,2}|da\d{1,2}")
@@ -261,12 +298,15 @@ class Client:
                 answers = _Answers(self.where, name)
                 for command in _LINUX if name == "Linux" else _FREEBSD:
                     answers.given[command.key] = found = await self._run(line, command.line)
-                    # What a DHCP server gave out is about other devices, and accounts are
-                    # about people. Neither is needed.
-                    private = command.key in ("leases", "accounts")
-                    recorder.note(command.line, "" if private else found.out)
+                    recorder.note(command.line, "" if command.key in _PRIVATE else found.out)
                 answers.given["dmidecode"] = await self._as_root(line, _DMIDECODE.line)
                 recorder.note(_DMIDECODE.line, answers["dmidecode"].out)
+                answers.given["security"] = told = await self._as_root(line, _SECURITY.line)
+                if told.status not in security.ANSWERED:
+                    # Some of these files can often be read by everyone.
+                    plain = await self._run(line, f"{_SECURITY.line} 2>&1")
+                    answers.given["readable"] = plain
+                recorder.note(_SECURITY.line, "")
                 for disk in answers.disk_names():
                     answers.smart[disk] = await self._as_root(line, _SMART.format(disk))
                     recorder.note(_SMART.format(disk), answers.smart[disk].out)
@@ -415,22 +455,33 @@ _NOT_ALLOWED = "not permitted, or the program is missing: see the guide"
 
 def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
     answers = client.fetch()
+    computer = _Computer(answers)
     found: list[tuple[str, int | None, str]] = []
     for command in _LINUX if answers.system == "Linux" else _FREEBSD:
         if command.key == "pools":
-            pools = _Computer(answers).pools()
+            pools = computer.pools()
             if pools or answers["pools"].status:
                 found.append((command.what, len(pools) or None, "" if pools else "no answer"))
             continue
-        if command.key in ("board", "synology", "xen", "inside", "links", "leases"):
+        if command.key in ("board", "synology", "xen", "inside", "links", "leases", "boot"):
             continue  # only there on some, and used when it is
+        if kind := _SETUP.get(command.key):
+            # Not every system has all of these.
+            listed = computer.setup[kind]
+            if listed is None and kind == "account":
+                found.append((command.what, None, "no answer"))
+            elif listed is not None and command.key != "timers":
+                found.append((command.what, len(listed), ""))
+            continue
         answer = answers[command.key]
         count = len(answer.lines) if command.key == "packages" else int(bool(answer.lines))
         count = len(answers.disks()) if command.key == "disks" else count
-        count = len(_accounts(answer)) if command.key == "accounts" else count
         there = bool(answer.lines)
         found.append((command.what, count if there else None, "" if there else "no answer"))
-    computer = _Computer(answers)
+    if computer.linux:
+        listed = [computer.setup[kind] for kind in security.KINDS]
+        number = sum(len(some or ()) for some in listed)
+        found.append((_SECURITY.what, number or None, _NOT_ALLOWED if None in listed else ""))
     if not computer.virtual:
         allowed = answers["dmidecode"].status == 0
         found.append((_DMIDECODE.what, int(allowed) or None, "" if allowed else _NOT_ALLOWED))
@@ -577,6 +628,7 @@ class _Computer:
         self.host = "control_d" in self.xen.get("caps", "")
         maker = f"{self.dmi.get('sys_vendor', '')} {self.dmi.get('product_name', '')}"
         guest = not self.linux and inside[:1] not in ([], ["none"])
+        self.setup = self._setup()
         self.virtual = not self.host and (
             self.contained
             or guest
@@ -609,6 +661,25 @@ class _Computer:
             values = next((values for there, values in self.sections if there == title), {})
             found[key] = found.get(key) or values.get(name, "")
         return {key: value for key, value in found.items() if value}
+
+    def _setup(self) -> dict[str, list[Part] | None]:
+        """How it is set up, by kind of part. None is what could not be read."""
+        given = self.answers
+        found: dict[str, list[Part] | None] = {"account": _accounts(given["accounts"]) or None}
+        for key, read in (
+            ("services", setup.services),
+            ("mounts", setup.mounts),
+            ("network", setup.network),
+        ):
+            found[_SETUP[key]] = None if given[key].status else read(given[key].out)
+        failed = given["cron"].status or (self.linux and given["timers"].status)
+        jobs = [*setup.timers(given["timers"].out), *setup.cron(given["cron"].out)]
+        found["job"] = None if failed else jobs
+        if self.linux:
+            told = given["security"]
+            root = told.status in security.ANSWERED
+            found |= security.read(told.out if root else given["readable"].out, root)
+        return found
 
     # -- parts --
 
@@ -974,10 +1045,12 @@ class _Computer:
                     )
                 )
         found.parts += [Part(f"port:{n}", "port", n, details=a) for n, a, _, _ in cards]
-        accounts = _accounts(answers["accounts"])
-        found.parts += accounts
-        if not accounts:
-            found.keep_parts.add("account")
+        for kind, listed in self.setup.items():
+            if listed is None:
+                found.keep_parts.add(kind)
+            else:
+                found.listed_parts.add(kind)
+                found.parts += listed
         self._describe(found, v4 + v6, cards)
         return found
 
@@ -996,12 +1069,27 @@ class _Computer:
             ids.add(("serial", serial_key(found.fields["manufacturer"], serial)))
         found.identifiers = {(kind, value) for kind, value in ids if value}
 
+    def _started(self, found: Observed) -> str:
+        """Notes when it started, and gives that for people."""
+        lines = [line.strip() for line in self.answers["boot"].out.splitlines()]
+        if self.contained or len(lines) != 3 or not re.fullmatch(r"\d{9,11}", lines[1]):
+            return ""  # a container tells that of the computer it runs on
+        found.started = dt.datetime.fromtimestamp(int(lines[1]), dt.UTC)
+        found.boot_id = lines[0] if re.fullmatch(r"[0-9a-f-]{32,36}", lines[0]) else ""
+        return lines[2]
+
     def _describe(self, found, addresses: list[str], cards) -> None:
         answers = self.answers
-        packages = answers["packages"].lines
+        kernel = next(iter(answers["kernel"].lines), "")
+        if kernel and not self.contained:
+            found.noted["Kernel"] = kernel
+        packages = [] if answers["packages"].status else answers["packages"].lines
+        if not packages:
+            found.keep_tables.add("Packages")
         health = {name: self.health(name) for name in answers.smart}
         found.facts = [
-            ("Kernel", next(iter(answers["kernel"].lines), "")),
+            ("Kernel", kernel),
+            ("Last started", self._started(found)),
             ("All addresses", ", ".join(addresses)),
             ("MAC address in use now", self._in_use() if self.linux else ""),
             ("Packages", str(len(packages)) if packages else ""),

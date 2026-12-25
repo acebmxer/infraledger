@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import datetime as dt
+import html
 import re
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
+from app import assets as ledger
 from app.models import Asset, Change, Component, LifecyclePeriod
 
 
@@ -247,6 +250,116 @@ def test_a_link_to_itself_or_to_nothing_is_refused(editor, other):
     asset_id = add(editor)
     answer = editor.submit(f"/assets/{asset_id}/links/new", kind="part_of", other=other)
     assert answer.status_code in (400, 404)
+
+
+def test_changes_page_filters_by_time(editor, db):
+    asset = db.get_one(Asset, add(editor, name="web-1"))
+    for hour in (4, 5, 6):
+        # In winter, New York is five hours behind UTC.
+        at = dt.datetime(2026, 1, 5, hour + 5, 30, 40, tzinfo=dt.UTC)
+        change = Change(asset_id=asset.id, action="changed", subject=f"Field {hour}", at=at)
+        change.actor, change.actor_kind = "jan", "user"
+        db.add(change)
+    # On this night 01:30 is there twice.
+    for number, hour in enumerate((5, 6), 1):
+        at = dt.datetime(2026, 11, 1, hour, 30, tzinfo=dt.UTC)
+        change = Change(asset_id=asset.id, action="changed", subject=f"Turn {number}", at=at)
+        change.actor, change.actor_kind = "jan", "user"
+        db.add(change)
+    db.commit()
+
+    def shown(*times):
+        query = ledger.history(
+            times[0],
+            times[2],
+            "jan",
+            since_time=times[1],
+            until_time=times[3],
+            people=True,
+            zone=ZoneInfo("America/New_York"),
+        )
+        return [change.subject for change in db.scalars(query)]
+
+    day = "2026-01-05"
+    assert shown(day, "", day, "") == ["Field 6", "Field 5", "Field 4"]
+    assert shown(day, "05:30", day, "05:30") == ["Field 5"]
+    assert shown(day, "05:31", day, "") == ["Field 6"]
+    assert shown(day, "", day, "05:29") == ["Field 4"]
+    assert shown("2026-11-01", "01:30", "2026-11-01", "01:30") == ["Turn 2", "Turn 1"]
+    assert "has a time but no date" in editor.get("/changes?since_time=05:00").text
+    assert "not a time" in editor.get(f"/changes?until={day}&until_time=soon").text
+    assert editor.get("/changes?until=9999-12-31&until_time=23:59").status_code == 200
+
+
+def test_changes_page_filters_by_asset(editor, viewer, db):
+    one, ten = add(editor, name="web1"), add(editor, name="web10")
+    add(editor, name="100%_Sure")
+    db.get_one(Asset, add(editor, name="web")).kind = "ad_user"
+    db.commit()
+
+    def shown(name, who=editor):
+        page = who.get("/changes", params={"asset": name}).text
+        return set(re.findall(r'<a href="/assets/\d+">([^<]+)</a></td>', page))
+
+    # Just that one, unless none is called so.
+    assert shown("WEB1 ") == {"web1"} and shown("eb1") == {"web1", "web10"}
+    assert shown("%_") == {"100%_Sure"} and shown("nothing") == set()
+    # A person is not found, nor in the way, for who may not see people.
+    assert shown("web") == {"web"} and shown("web", viewer) == {"web1", "web10"}
+    assert '<option value="web">' in editor.get("/changes").text
+    page = viewer.get("/changes").text
+    assert '<option value="web">' not in page and '<option value="web1">' in page
+    # With the history of what was joined to it.
+    editor.submit(f"/assets/{one}/join", other=str(ten))
+    kept = db.scalar(select(Asset.name).where(Asset.status == "active", Asset.name.like("web1%")))
+    assert shown(kept) == {"web1", "web10"}
+
+
+def test_each_change_is_of_one_kind(editor, viewer, db):
+    asset = db.get_one(Asset, add(editor, name="web1"))
+    kinds = {
+        "life": [("retired", ""), ("joined", "")],
+        "details": [("changed", "Operating system"), ("changed", "Disk")],
+        "hardware": [("part added", "Disk sda"), ("changed", "Network port eth0: details")],
+        "links": [("link added", "Runs on"), ("link removed", "Has member")],
+        "software": [("software", "Packages")],
+        "restarts": [("restarted", ""), ("changed", "Kernel"), ("changed", "Version")],
+        "service": [("part added", "Service ssh"), ("changed", "Service ssh: start")],
+        "job": [("part removed", "Scheduled job backup")],
+        "mount": [("part added", "Disk at startup /srv"), ("changed", "Disk at startup /: disk")],
+        "network": [("part added", "Network setting Gateway")],
+        "security": [("part added", f"{one} x") for one in ("SSH setting", "Firewall rule")],
+        "account": [("part removed", "Local account eva")],
+        "directory": [("part added", "DNS record www"), ("changed", "Setting Timeout: value")],
+    }
+    assert kinds.keys() == ledger.CHANGE_KINDS.keys()
+    for action, subject in [one for some in kinds.values() for one in some]:
+        change = Change(asset_id=asset.id, action=action, subject=subject)
+        change.actor, change.actor_kind = "jan", "user"
+        db.add(change)
+    db.commit()
+    zone = ZoneInfo("UTC")
+    for kind, expected in kinds.items():
+        found = db.scalars(ledger.history(who="jan", kind=kind, people=True, zone=zone))
+        assert sorted((one.action, one.subject) for one in found) == sorted(expected), kind
+    page = editor.get("/changes?kind=service").text
+    assert "Service ssh added" in page and "Retired" not in page.split("<tbody>")[1]
+    # Who may not see accounts cannot choose them, and sees no more by asking for them.
+    page = viewer.get("/changes?kind=account").text
+    assert "Local account" not in page and "Service ssh added" in page
+    page = viewer.get("/changes?kind=security").text
+    assert "Firewall rule x added" in page and "SSH setting x" not in page
+    assert "Service ssh added" in editor.get("/changes?kind=nonsense").text
+
+
+def test_the_filters_stay_in_the_links(editor):
+    add(editor, name="web 1 & 2")
+    chosen = {"since": "2026-01-01", "since_time": "03:00", "asset": "web 1 & 2", "kind": "life"}
+    page = editor.get("/changes", params=chosen).text
+    (link,) = re.findall(r'class="btn" href="(/export\?[^"]+)"', page)
+    form = editor.get(html.unescape(link)).text
+    assert 'value="03:00"' in form and 'value="web 1 &amp; 2"' in form
+    assert '<option value="life" selected>' in form
 
 
 def test_changes_page_filters_by_day_and_person(editor, admin):
