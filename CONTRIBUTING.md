@@ -1,5 +1,25 @@
 # Contributing
 
+## What belongs in InfraLedger
+
+InfraLedger documents IT infrastructure by itself and records what changes in it. New
+features are welcome when they make it better at that. None may turn it into something else.
+This goes for every idea, whoever it comes from.
+
+An idea fits when the answer to each of these is yes:
+
+- Does it help to record what is there, to see what changed, or to find, show or export that?
+- Does it only read from the systems, and change nothing on them?
+- Does it compare how things are now with how they were at the last read? InfraLedger does
+  not collect logs or events, and is no SIEM.
+- Is it still useful without someone watching it? It does not monitor systems or send alerts.
+
+An example: a list of the accounts on a computer, and a line in the history when one is
+removed, fits. A list of who signed in and when does not.
+
+Not sure? Open a [feature request](https://github.com/acebmxer/infraledger/issues/new/choose)
+before you write any code. See also [What it will not do](README.md#what-it-will-not-do).
+
 ## Development setup
 
 ```bash
