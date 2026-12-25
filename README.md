@@ -3,6 +3,16 @@
 [![CI](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml/badge.svg)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Status: in development](https://img.shields.io/badge/status-in%20development-orange.svg)](#roadmap)
+[![Last commit](https://img.shields.io/github/last-commit/acebmxer/infraledger)](https://github.com/acebmxer/infraledger/commits)
+[![Issues](https://img.shields.io/github/issues/acebmxer/infraledger)](https://github.com/acebmxer/infraledger/issues)
+[![Stars](https://img.shields.io/github/stars/acebmxer/infraledger)](https://github.com/acebmxer/infraledger/stargazers)
+[![Forks](https://img.shields.io/github/forks/acebmxer/infraledger)](https://github.com/acebmxer/infraledger/forks)
+[![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml.example)
+[![Platform: Linux](https://img.shields.io/badge/platform-linux-333333?logo=linux&logoColor=white)](#try-it)
+[![Tests](https://img.shields.io/badge/tests-1205%20unit-informational)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
+[![Ruff](https://img.shields.io/badge/ruff-clean-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
+[![Trivy](https://img.shields.io/badge/trivy-scanned-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 
 A self-hosted app that documents IT infrastructure by itself and records what
 changes in it, for home labs and small or medium businesses.
@@ -76,6 +86,9 @@ real.
 
 ![A slide show of nine pages in the dark theme, in the order of the menu: the overview, the racks, the network map, a network discovery, the export, a server, a switch, the storage and a group policy](docs/images/slideshow.gif)
 
+<details>
+<summary>All screenshots</summary>
+
 | | |
 | --- | --- |
 | ![A server's page in the light theme, with the source of every value beside it](docs/images/asset-light.png) | ![The parts of a server, with a disk that was replaced greyed out at the bottom](docs/images/parts-history-dark.png) |
@@ -112,6 +125,8 @@ real.
 | A network discovery, which can also look without trying any address | A device that was found, with the ways that fit it first |
 | ![The page of a Synology NAS, with its model, serial number, DSM version, and how its disks are now](docs/images/synology-light.png) | ![The end of a connection test, with the button that saves a sample of what the device answers](docs/images/sample-dark.png) |
 | A Synology NAS read over its own API | Saving a sample of what a device answers, to report what is missing |
+
+</details>
 
 ## Try it
 
@@ -184,13 +199,6 @@ docker compose exec web python -m app.resetpw USERNAME
 **Backups** are two files: a copy of the database, and the key for the stored
 logins. [Backup and restore](docs/backup.md) has the commands for both, also for
 moving to another server.
-
-## What it will do
-
-- Keep track of hardware as it is added and removed, with install and removal
-  dates and the details the devices report over SNMP, SSH and their APIs.
-- Keep the history of every change. Things that disappear are marked as
-  retired with a date, not deleted.
 
 ## What it will not do
 

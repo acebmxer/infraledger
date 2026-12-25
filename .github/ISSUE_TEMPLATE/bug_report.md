@@ -31,7 +31,7 @@ assignees: ''
 
 | Field | Value |
 |-------|-------|
-| InfraLedger version | <!-- the release or image tag you run --> |
+| InfraLedger version | <!-- bottom of the left-hand menu, e.g. "InfraLedger 0.1.0" --> |
 | Docker version | <!-- output of `docker --version` --> |
 | Host OS | <!-- e.g. Fedora 45, Ubuntu 26.04 --> |
 | Browser | <!-- only for a problem on a page --> |
