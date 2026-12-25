@@ -7,22 +7,24 @@ requires-python = ">=3.12"
 license = { file = "LICENSE" }
 authors = [{ name = "acebmxer" }]
 
+# The lowest versions here have no known holes. The image gets the exact ones in uv.lock: run
+# `uv lock` after every change to this file, the version included.
 dependencies = [
-    "fastapi>=0.115",
+    "fastapi>=0.133",
     "uvicorn>=0.32",
-    "jinja2>=3.1",
+    "jinja2>=3.1.6",
     "sqlalchemy>=2.0.36",
     "alembic>=1.14",
     "psycopg[binary]>=3.2",
     "argon2-cffi>=23.1",
-    "cryptography>=43",
+    "cryptography>=50",
     # Multi-factor authentication: security keys and passkeys, and the QR code for an app.
     "fido2>=2.3",
     "segno>=1.6",
     "httpx>=0.27",
     "pysnmp>=7.1",
     # bcrypt opens SSH keys that have a passphrase.
-    "asyncssh[bcrypt]>=2.20",
+    "asyncssh[bcrypt]>=2.24",
     # Active Directory: LDAP messages, the sign-in that encrypts them, and the files of
     # group policies.
     "sansldap>=0.1",
@@ -30,20 +32,24 @@ dependencies = [
     "smbprotocol>=1.15",
     # Exports.
     "openpyxl>=3.1",
-    "weasyprint>=68",
+    "weasyprint>=70",
     # The time zone database: the slim image has none of its own.
     "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.3",
+    "pytest>=9.0.3",
     "ruff>=0.7",
 ]
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=84.1"]
 build-backend = "setuptools.build_meta"
+
+[dependency-groups]
+# The same as in build-system, whose packages uv.lock does not hold.
+build = ["setuptools>=84.1"]
 
 [tool.setuptools.packages.find]
 include = ["app*"]

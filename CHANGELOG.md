@@ -55,6 +55,14 @@ what changes in it.
   page of the computer now also says when it last started. See
   [the guide](docs/ssh.md#software-and-restarts).
 
+### Changed
+
+- **The image is built from a fixed list of packages.** Every Python package in it now has an exact
+  version and a checksum, and the image it is based on is fixed too, so a new or tampered package
+  cannot get in unnoticed. Published images are scanned again every day for holes that became known
+  later. Those who install without the image need newer lowest versions of FastAPI, Jinja2,
+  cryptography, AsyncSSH and WeasyPrint, because the old ones had known holes (#29).
+
 ### Fixed
 
 - **Those who follow the betas also get the full releases.** With `INFRALEDGER_TAG=beta`, an

@@ -2,31 +2,40 @@
 #
 # Two stages: dependencies are installed into a virtualenv in the build stage
 # and only that virtualenv is copied forward. The runtime image carries no
-# pip, setuptools or wheel, so nothing in it can install packages, and pip's
-# vendored bundle stays out of vulnerability scans.
-FROM python:3.15-slim AS build
+# pip, uv or setuptools, so nothing in it can install packages.
+#
+# The images are named with their digest and the packages come from uv.lock, so
+# a build gets what was tested and nothing newer. Dependabot updates both.
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
-ENV PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS build
+
+COPY --from=uv /uv /usr/local/bin/uv
+
+# The virtualenv is made at the path it occupies at runtime, so shebangs and the
+# recorded prefix stay correct after the copy. Compiled here, because the
+# containers run on a read-only file system.
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_COMPILE_BYTECODE=1 \
+    UV_NO_CACHE=1
 
 WORKDIR /srv/infraledger
 
-# Built at the path it occupies at runtime, so shebangs and the recorded
-# prefix stay correct after the copy.
-RUN python -m venv /opt/venv
-ENV PATH="/opt/venv/bin:$PATH"
-
-# Dependencies first: this layer is rebuilt only when pyproject.toml changes.
-COPY pyproject.toml README.md LICENSE ./
+# Dependencies first: this layer is rebuilt only when one of these files changes.
+# uv checks every download against its hash in uv.lock, and stops when uv.lock does
+# not fit pyproject.toml. The first step brings setuptools, also from uv.lock, for
+# the second, which installs InfraLedger itself and takes setuptools out again.
+COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY app/__init__.py ./app/
-RUN pip install --no-cache-dir .
-RUN pip uninstall --yes pip
+RUN uv sync --locked --no-build --no-install-project --group build \
+    && uv sync --locked --no-editable --no-build-isolation
 
 
-FROM python:3.15-slim
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 # Debian's security point-release fixes for the base OS packages, on every
-# build rather than whenever Docker Hub refreshes the slim tag.
+# build rather than whenever the digest above moves.
 # Then what WeasyPrint lays out the text of a PDF with, and fonts for it: Open Sans
 # for most of it, the other two for the writing systems it lacks.
 RUN apt-get update && apt-get upgrade -y \

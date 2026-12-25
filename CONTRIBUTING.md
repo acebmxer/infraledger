@@ -22,9 +22,11 @@ before you write any code. See also [What it will not do](README.md#what-it-will
 
 ## Development setup
 
+With [uv](https://docs.astral.sh/uv/getting-started/installation/), which makes `.venv` with the
+same versions of all packages as the image and CI have:
+
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+uv sync --locked --extra dev
 ```
 
 PDF exports need the Pango libraries. On Debian or Ubuntu:
@@ -53,6 +55,11 @@ export INFRALEDGER_TEST_SAMBA=$(docker inspect -f '{{range .NetworkSettings.Netw
 ```
 
 To run the whole stack from your copy, see [Try it](README.md#try-it).
+
+**Packages.** `pyproject.toml` says which versions are allowed, and `uv.lock` which
+exact ones go into the image, with their hashes. After every change to `pyproject.toml`, the
+version of InfraLedger included, run `uv lock` and commit both files. CI and the image build stop
+when they do not fit together. Newer versions come as a pull request from Dependabot.
 
 **Database changes.** The tables are in `app/models.py`. Every change to them
 needs a new file in `app/migrations/versions/`, numbered after the last one; a
@@ -106,7 +113,10 @@ workflow** with the `dev` branch selected. It pushes `:beta`, `:X.Y.Z-beta.N`
 and `:dev-<short sha>` to GHCR, then creates a GitHub pre-release
 `vX.Y.Z-beta.N` whose notes are the `[Unreleased]` section of the changelog.
 N counts up per version, and the run stops once `vX.Y.Z` has been released
-until the version in `pyproject.toml` is bumped.
+until the version in `pyproject.toml` is bumped, followed by `uv lock`.
+
+Every day, a scan looks for holes that became known in the newest release and in the PostgreSQL
+image. When **Scan published images** fails under **Actions**, one with a fix was found.
 
 ## Conduct and security
 

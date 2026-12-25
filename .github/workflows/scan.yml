@@ -1,0 +1,44 @@
+name: Scan published images
+
+# A hole can become known long after an image was built. This looks again, every day, at the
+# newest release and at the PostgreSQL image that the Compose file uses. A run that fails has
+# found one that has a fix:
+#
+#   release      update the package or base image on dev, and publish a new version
+#   postgres:18  its makers publish the fix; installs get it with `docker compose pull`
+#
+# GitHub runs a schedule from main only.
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    name: Trivy (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: newest release
+            image: ghcr.io/acebmxer/infraledger:latest
+          # gosu only switches to another user when the container starts, and opens no
+          # connection. It is built with an old Go, whose holes are in parts that it does
+          # not use, and would make every run fail.
+          - name: PostgreSQL
+            image: postgres:18
+            skip: usr/local/bin/gosu
+    steps:
+      - name: Scan the image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ matrix.image }}
+          skip-files: ${{ matrix.skip }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true

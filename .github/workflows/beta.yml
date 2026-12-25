@@ -68,7 +68,7 @@ jobs:
             exit 1
           fi
           if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
-            echo "::error::v$version is already released; bump the version in pyproject.toml on this branch first"
+            echo "::error::v$version is already released; bump the version in pyproject.toml on this branch first, and run uv lock"
             exit 1
           fi
           last=$(git ls-remote --tags origin "refs/tags/v$version-beta.*" \
