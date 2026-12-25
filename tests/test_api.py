@@ -17,6 +17,7 @@ from app.collectors.ways import WAYS
 from app.models import Asset, Source
 from tests import fake_api
 from tests.fake_api import LOGIN, TOKEN, FakeApi, Reply, basic, bearer
+from tests.fake_web import in_the_past
 from tests.test_devices import add_login, work  # noqa: F401
 
 
@@ -329,6 +330,19 @@ def test_a_certificate_must_be_trusted_and_a_redirect_is_not_followed(start):
     with pytest.raises(CollectorError, match="sends visitors on"):
         listing(fake, "opnsense")
     assert other.asked == []
+
+
+def test_a_trusted_certificate_may_have_ended_but_no_other(start, monkeypatch):
+    """#14: some equipment keeps using a certificate that was valid for a day."""
+    in_the_past(monkeypatch)
+    fake, other = start(fake_api.OPNSENSE), start(fake_api.OPNSENSE)
+    assert listing(fake, "opnsense").complete
+    asked = len(fake.asked)
+    for trusted in (None, other.settings["certificate"]):
+        with pytest.raises(NotTrusted):
+            given = fake.settings | {"certificate": trusted, "system": "opnsense"}
+            api.read(api.connect(given, LOGIN))
+    assert len(fake.asked) == asked
 
 
 # ---- which system fits ----

@@ -42,8 +42,9 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   community of SNMPv2c. Use SNMPv3 with encryption where a device has it.
 - The server's certificate must be one that is publicly trusted or the exact one
   an admin looked at and trusted. Another one stops the sync before the login is
-  sent. The same goes for the host key of a machine or device read over SSH or
-  NETCONF.
+  sent. One that an admin trusted is accepted after its end date too, because some
+  equipment never renews its own. The host key of a machine or device read over SSH
+  or NETCONF must also be the exact one an admin trusted.
 - IPMI has no certificate or host key. Its sessions are signed and encrypted, and older ones
   are refused, but by its design a board gives anyone who can reach it something to guess the
   password from, and so does a sign-in that someone else can listen to. Use Redfish where a

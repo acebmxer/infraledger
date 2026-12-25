@@ -10,6 +10,14 @@ what changes in it.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A trusted certificate stays trusted after its end date.** A device that keeps using a
+  certificate that has ended, such as a Cisco Nexus with its own one that is valid for 24 hours,
+  was no longer read over HTTPS or LDAPS, and trusting the certificate again did not help. Now the
+  exact certificate that an admin trusted is accepted whatever its dates are. Any other one is
+  still refused (#14).
+
 ## [0.1.0] - 2026-12-24
 
 **The first release: a self-hosted record of IT infrastructure that fills itself in and keeps

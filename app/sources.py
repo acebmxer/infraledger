@@ -737,7 +737,7 @@ def trusted(what: Source | SourceWay) -> str:
     """In words, what it must show, or empty when nothing was trusted by hand."""
     if what.settings.get("certificate"):
         cert = tls.describe(what.settings["certificate"])
-        return f"{cert.subject}, until {cert.expires}"
+        return f"{cert.subject}, valid until {cert.expires}"
     if what.settings.get("host_key"):
         found = ssh.describe(what.settings["host_key"])
         return f"{found.kind}, {found.fingerprint}"

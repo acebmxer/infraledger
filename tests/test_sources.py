@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app import sync
 from app.models import Asset, AuditEvent, Credential, Source, SourceRecord, SyncRun
+from tests.fake_web import in_the_past
 from tests.fake_xo import TOKEN, FakeXo
 
 
@@ -69,6 +70,20 @@ def test_from_adding_to_the_first_sync(admin, db, engine, settings, login, tmp_p
         fake.close()
     events = db.scalars(select(AuditEvent.event).order_by(AuditEvent.id)).all()
     assert "source added" in events and "source certificate trusted" in events
+
+
+def test_trusting_a_certificate_that_has_ended_helps(admin, login, tmp_path, monkeypatch):
+    in_the_past(monkeypatch)
+    fake = FakeXo(tmp_path / "xo")
+    try:
+        admin.submit("/sources/new", **form(fake.url, login))
+        page = admin.get("/sources/1/test").text
+        assert "Unknown certificate" in page and fake.asked == []
+        shown = re.search(r'name="fingerprint" value="([0-9A-F:]{95})"', page)[1]
+        assert admin.submit("/sources/1/trust", fingerprint=shown).status_code == 303
+        assert "Everything can be read." in admin.get("/sources/1/test").text
+    finally:
+        fake.close()
 
 
 @pytest.mark.parametrize(

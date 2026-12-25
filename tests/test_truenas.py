@@ -263,7 +263,7 @@ def test_from_adding_it_to_its_asset(admin, db, engine, settings, nas):
     for words in ("TrueNAS 25.10.1", "ZL200001", "jellyfin", "Degraded, needs attention"):
         assert words in page
     page = admin.get("/sources/1").text
-    assert "TrueNAS API" in page and re.search(r", until 20\d\d-", page)
+    assert "TrueNAS API" in page and re.search(r", valid until 20\d\d-", page)
     assert KEY not in page
 
     nas.key = "another"

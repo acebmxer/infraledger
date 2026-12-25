@@ -16,6 +16,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 
 from app.collectors.base import CollectorError
 
+# OpenSSL's X509_V_FLAG_NO_CHECK_TIME, which Python's ssl has no name for.
+_NO_CHECK_TIME = 0x200000
+
 
 class NotTrusted(CollectorError):
     """The server's certificate is neither from a known authority nor trusted by an admin."""
@@ -38,6 +41,8 @@ def context(trusted_pem: str | None) -> ssl.SSLContext:
     result.check_hostname = False
     result.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     result.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    # Its dates do not count either: some equipment keeps using one that has ended (#14).
+    result.verify_flags |= _NO_CHECK_TIME
     return result
 
 

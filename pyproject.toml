@@ -1,6 +1,6 @@
 [project]
 name = "infraledger"
-version = "0.1.0"
+version = "0.1.1"
 description = "A self-hosted app that documents IT infrastructure and records what changes in it."
 readme = "README.md"
 requires-python = ">=3.12"

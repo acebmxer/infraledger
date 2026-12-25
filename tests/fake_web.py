@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import pytest
+
 from app.config import Settings
+from app.security import utcnow
 from app.tls import certificate
+
+
+def in_the_past(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Certificates made from now on ended years ago."""
+    monkeypatch.setattr("app.tls.utcnow", lambda: utcnow() - dt.timedelta(days=2000))
 
 
 class _Server(ThreadingHTTPServer):
