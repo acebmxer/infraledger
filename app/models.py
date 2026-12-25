@@ -76,6 +76,8 @@ class User(Base):
     created_at: Mapped[dt.datetime] = _now()
     # How the network map was arranged when this person last chose (app/netmap.py, LAYOUTS).
     map_layout: Mapped[str] = mapped_column(server_default="cables")
+    # Chose "Not now" where the overview recommends multi-factor authentication.
+    mfa_later: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class MapView(Base):
@@ -103,10 +105,60 @@ class UserSession(Base):
     user: Mapped[User] = relationship()
 
 
+class SecondFactor(Base):
+    """What an account also asks for after the password (app/mfa.py)."""
+
+    __tablename__ = "second_factors"
+    __table_args__ = (CheckConstraint("kind IN ('app', 'key')", name="kind"),)
+
+    id: Mapped[int] = _id()
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str]
+    name: Mapped[str]
+    # An app: the secret it makes its codes from, encrypted. A key: its public key.
+    secret: Mapped[str]
+    # Only of a key: its ID, and the name InfraLedger was opened with when it was added. A
+    # browser uses the key under that name only.
+    credential_id: Mapped[str | None] = mapped_column(unique=True)
+    site: Mapped[str | None]
+    # Goes up with every use, so nothing can be used twice. An app: the half minute of its
+    # last code. A key: how often it was used, which many keys leave at 0.
+    counter: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    added_at: Mapped[dt.datetime] = _now()
+    used_at: Mapped[dt.datetime | None]
+
+
+class RecoveryCode(Base):
+    """Gets someone in once without their second factor. Deleted when used."""
+
+    __tablename__ = "recovery_codes"
+
+    # The SHA-256 of the account's ID and the code.
+    code_hash: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+
+
+class MfaStep(Base):
+    """Something begun that waits for its next page: a sign-in with the right password, or
+    a second factor that is being added."""
+
+    __tablename__ = "mfa_steps"
+
+    # The SHA-256 of the cookie it belongs to.
+    token_hash: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str]
+    state: Mapped[dict[str, Any]]
+    expires_at: Mapped[dt.datetime]
+
+    user: Mapped[User] = relationship()
+
+
 class LoginAttempt(Base):
     __tablename__ = "login_attempts"
 
     id: Mapped[int] = _id()
+    # Or an account, for the codes of its app (app/mfa.py, code_attempts_of).
     ip: Mapped[str] = mapped_column(index=True)
     attempted_at: Mapped[dt.datetime] = _now()
 

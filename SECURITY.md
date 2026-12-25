@@ -18,6 +18,16 @@ systems on it, which makes it a target worth protecting.
 - Passwords are stored as Argon2id hashes. Sessions are stored as hashes, end
   after a time without use and after a longest life, and end at once when an
   account is disabled or gets a new password.
+- [Multi-factor authentication](docs/mfa.md) is optional and highly recommended. Whether an
+  account has it is shown to admins, but nobody is made to use it. Each code of an app works once,
+  and wrong ones are also limited per account. The secret of an app is encrypted like the stored
+  logins, only the public part of a security key or passkey is stored, and recovery codes are
+  stored as hashes. An answer of a key that was made for another site is refused, so a copy of
+  the sign-in page on another address gets nothing it can use from a key. It can pass on a code
+  that someone types there.
+- Adding or removing an app or key needs the password again, and turning on multi-factor
+  authentication signs the account out in other browsers. An admin can turn it off for someone
+  else, and so can anyone who controls the server.
 - Failed sign-ins are limited per address, whichever account they are for. Behind
   a reverse proxy, name the proxy in `INFRALEDGER_TRUSTED_PROXIES`, or all
   visitors share one limit.

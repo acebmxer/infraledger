@@ -40,6 +40,7 @@ from app.routes import (
     export,
     health,
     logins,
+    mfa,
     netmap,
     overview,
     racks,
@@ -142,6 +143,7 @@ def create_app(settings: Settings) -> FastAPI:
         activity,
         updates,
         account,
+        mfa,
     ):
         app.include_router(module.router)
     return app

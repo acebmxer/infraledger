@@ -7,6 +7,41 @@
     <dt>Role</dt><dd>{{ caller.user.role }}: {{ roles[caller.user.role] }}</dd>
   </dl>
 </section>
+<section class="card">
+  <h2 class="card-title">Multi-factor authentication {% if factors %}<span class="badge badge-ok">On</span>{% else %}<span class="badge badge-warn">Off</span>{% endif %}</h2>
+  {% if factors %}
+  <p class="lead">After your password, InfraLedger asks for one of these.{% if factors|length == 1 %} Add a second one, so that you can still sign in when you lose the first.{% endif %}</p>
+  <table class="table own-factors">
+    <thead><tr><th>Name</th><th>Kind</th><th>Added</th><th>Last used</th><th></th></tr></thead>
+    <tbody>
+      {% for factor in factors %}
+      <tr><td class="long">{{ factor.name }}</td><td>{{ factor_kinds[factor.kind] }}{% if factor.site %} <span class="dim">for {{ factor.site }}</span>{% endif %}</td><td class="nowrap">{{ when(factor.added_at) }}</td><td class="nowrap">{{ when(factor.used_at) if factor.used_at else "Not yet" }}</td><td class="end"><a href="/account/mfa/{{ factor.id }}/remove">Remove</a></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if codes_left <= 3 %}
+  <p class="alert alert-warn">You have {{ codes_left or "no" }} recovery {{ "code" if codes_left == 1 else "codes" }} left. Make new ones, so that you can still sign in without your app or key.</p>
+  {% else %}
+  <p class="lead">You have {{ codes_left }} recovery codes left, for when you do not have your app or key.</p>
+  {% endif %}
+  {% else %}
+  <p class="lead">InfraLedger holds a map of your network and logins to it. <strong>Turning this on is highly recommended.</strong> After your password you then also give a code from an app on your phone, or use a security key or passkey, so that a stolen password is not enough to get in. <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/mfa.md">How it works</a></p>
+  {% endif %}
+  <form method="post" action="/account/mfa/app">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="form-grid form-one">
+    <div class="field">
+      <label for="f_mfa_current">Current password</label>
+      <input id="f_mfa_current" name="current" type="password" autocomplete="current-password" required>
+    </div>
+    </div>
+    <div class="button-row">
+      <button type="submit" class="btn{% if not factors %} btn-primary{% endif %}">Add an authenticator app</button>
+      <button type="submit" class="btn{% if not factors %} btn-primary{% endif %}" formaction="/account/mfa/key">Add a security key or passkey</button>
+      {% if factors %}<button type="submit" class="btn" formaction="/account/mfa/codes">Make new recovery codes</button>{% endif %}
+    </div>
+  </form>
+</section>
 <form method="post" action="/account/password" class="card">
   <h2 class="card-title">Change your password</h2>
   <input type="hidden" name="csrf" value="{{ csrf }}">

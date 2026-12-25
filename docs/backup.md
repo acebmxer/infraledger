@@ -21,10 +21,12 @@ If you have a `.env` file, copy that too: `cp .env backup/`.
 - **`infraledger.dump`** has everything that is recorded: assets, history, users, sources, and
   the stored logins, encrypted.
 - **`secret.key`** opens those logins. It never changes, so one copy is enough. Without it
-  everything else can still be restored, but the stored logins have to be typed again.
+  everything else can still be restored, but the stored logins have to be typed again, and
+  codes from [authenticator apps](mfa.md) are not accepted any more: sign in with a security key,
+  passkey or recovery code, then remove the app and add it again.
 
 **Keep the two files in different places**, the key in a password manager for example. Whoever
-has both can read the logins. The database alone is still a map of your network, so keep that
+has both can read the logins and make the codes of authenticator apps. The database alone is still a map of your network, so keep that
 file private as well.
 
 The commands ask nothing, so a scheduled job can run them. Each run replaces the files of the
@@ -74,7 +76,8 @@ refuses to start and says so.
    docker compose up -d --wait
    ```
 
-Sign in with an account from the backup. **Stored logins** marks a login with **Cannot be
+Sign in with an account from the backup. A security key or passkey works only if InfraLedger is
+opened by the same name as before; under another name, use an app or a recovery code. **Stored logins** marks a login with **Cannot be
 opened** when the key is not the one it was stored with. The sources are read again by
 themselves, and what changed since the backup is recorded with the date of that reading.
 

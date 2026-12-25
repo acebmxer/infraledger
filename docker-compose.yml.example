@@ -24,6 +24,8 @@ x-app: &app
 x-settings: &settings
   # The names and addresses you open InfraLedger with, commas between, for the
   # certificate it makes. For example: "infraledger.example.com,192.0.2.10"
+  # Security keys and passkeys need a name, not an address, and a certificate that
+  # the browser trusts; see docs/mfa.md in the repository.
   INFRALEDGER_HOSTNAME: "localhost"
 
   # self   HTTPS, answered by InfraLedger itself (the default)

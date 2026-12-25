@@ -14,7 +14,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models import LoginAttempt, User, UserSession
+from app.models import LoginAttempt, MfaStep, User, UserSession
 
 SESSION_COOKIE = "infraledger_session"
 
@@ -55,7 +55,7 @@ def verify_password(plain: str, stored_hash: str) -> bool:
 # ---- sessions ----
 
 
-def _token_hash(token: str) -> str:
+def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
@@ -65,7 +65,7 @@ def create_session(db: Session, user: User, settings: Settings) -> str:
     now = utcnow()
     db.add(
         UserSession(
-            token_hash=_token_hash(token),
+            token_hash=token_hash(token),
             user_id=user.id,
             created_at=now,
             expires_at=now + dt.timedelta(hours=settings.session_hours),
@@ -77,7 +77,7 @@ def create_session(db: Session, user: User, settings: Settings) -> str:
 def session_user(db: Session, token: str, settings: Settings) -> User | None:
     """The account a cookie belongs to, or None. Use moves the expiry forward, up to
     the longest life a session may have. Commits when it changes something."""
-    found = db.get(UserSession, _token_hash(token))
+    found = db.get(UserSession, token_hash(token))
     if found is None:
         return None
     now = utcnow()
@@ -95,21 +95,24 @@ def session_user(db: Session, token: str, settings: Settings) -> User | None:
 
 
 def end_session(db: Session, token: str) -> None:
-    db.execute(delete(UserSession).where(UserSession.token_hash == _token_hash(token)))
+    db.execute(delete(UserSession).where(UserSession.token_hash == token_hash(token)))
 
 
 def end_user_sessions(db: Session, user: User, *, keep: str | None = None) -> None:
-    """Sign an account out everywhere, except the session with the cookie ``keep``."""
-    query = delete(UserSession).where(UserSession.user_id == user.id)
-    if keep:
-        query = query.where(UserSession.token_hash != _token_hash(keep))
-    db.execute(query)
+    """Sign an account out everywhere, except the session with the cookie ``keep``. A sign-in
+    that still waits for its second factor ends too."""
+    for table in (UserSession, MfaStep):
+        query = delete(table).where(table.user_id == user.id)
+        if keep:
+            query = query.where(table.token_hash != token_hash(keep))
+        db.execute(query)
 
 
 def purge_expired(db: Session, settings: Settings) -> None:
     """Drop sessions and failed sign-ins that no longer matter. Run by the worker."""
     now = utcnow()
     db.execute(delete(UserSession).where(UserSession.expires_at <= now))
+    db.execute(delete(MfaStep).where(MfaStep.expires_at <= now))
     window = dt.timedelta(minutes=settings.login_lockout_minutes)
     db.execute(delete(LoginAttempt).where(LoginAttempt.attempted_at <= now - window))
 

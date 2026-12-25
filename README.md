@@ -10,7 +10,7 @@
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml.example)
 [![Platform: Linux](https://img.shields.io/badge/platform-linux-333333?logo=linux&logoColor=white)](#try-it)
-[![Tests](https://img.shields.io/badge/tests-1205%20unit-informational)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-1295%20unit-informational)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/badge/ruff-clean-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![Trivy](https://img.shields.io/badge/trivy-scanned-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 
@@ -74,6 +74,8 @@ tried on a real device yet: the [guide](docs) of each says what it was tested wi
 - Retire something with a removal date, and put it back later. Nothing recorded
   is deleted, except what is kept about people when an admin sets a time for it.
 - Three roles: viewer, editor and admin.
+- Sign in with [multi-factor authentication](docs/mfa.md), which each person can turn on: codes
+  from an app on a phone, security keys, and passkeys, also those in a password manager.
 - Store the logins the syncs use, encrypted.
 
 ## Screenshots
@@ -100,6 +102,8 @@ real.
 | The network map, with a dashed line where a connection is only suggested | The same map as a tree, which can also follow the order of the racks |
 | ![A rack with its front and its back beside each other, and the devices and panels in their units](docs/images/racks-dark.png) | ![The Updates page, with the new version, the commands to update and the release notes](docs/images/updates-dark.png) |
 | What is on the front and the back of each rack | A new version is out, and how to update to it |
+| ![The account page, with a passkey and an authenticator app that were added, and when each was last used](docs/images/mfa-light.png) | ![The page after the password, asking for a code from an app or for a security key or passkey](docs/images/mfa-sign-in-dark.png) |
+| The apps and keys of an account | Signing in with one of them, after the password |
 | ![The page of a NAS that is read over SSH and SNMP, with the way each detail comes from](docs/images/device-ways-light.png) | ![The form of a device, with a place for a stored login for each way, such as SSH, Redfish and SNMP](docs/images/device-form-dark.png) |
 | A NAS read in two ways, with where each detail comes from and what would give the rest | Choosing the ways in which a device is read |
 | ![The page of a UniFi console, with its sites, connected clients and Wi-Fi networks](docs/images/unifi-light.png) | ![A TrueNAS that is read over its own API, with its storage pools and disks](docs/images/truenas-dark.png) |
@@ -188,6 +192,13 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
 ```bash
 docker compose exec web python -m app.resetpw USERNAME
+```
+
+And this turns off multi-factor authentication for it, for when the phone or key and the
+[recovery codes](docs/mfa.md#recovery-codes) are lost:
+
+```bash
+docker compose exec web python -m app.resetmfa USERNAME
 ```
 
 **Backups** are two files: a copy of the database, and the key for the stored

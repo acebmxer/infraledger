@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import joinedload
 
 from app import assets as ledger
-from app import matching, sources
+from app import matching, mfa, sources
 from app.dependencies import Db, Viewer, page
 from app.fields import MACHINE_ACCOUNT
 from app.models import Asset, Change, Source
@@ -54,4 +54,5 @@ def overview(request: Request, db: Db, caller: Viewer) -> Response:
         changes=recent,
         alerts=alerts,
         duplicates=matching.count_open(db),
+        recommend_mfa=not caller.user.mfa_later and not mfa.factors(db, caller.user),
     )

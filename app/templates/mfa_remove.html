@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Remove {{ factor.name }}?{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/account">Your account</a></p>{% endblock %}
+{% block content %}
+<form method="post" action="/account/mfa/{{ factor.id }}/remove" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if last %}
+  <p class="lead">This is the only one you have. Without it <strong>multi-factor authentication is off</strong>: your password alone signs in, and your recovery codes are deleted.</p>
+  {% else %}
+  <p class="lead">You cannot sign in with it any more. The others keep working.</p>
+  {% endif %}
+  <div class="form-grid form-one">
+  <div class="field">
+    <label for="f_current">Current password</label>
+    <input id="f_current" name="current" type="password" autocomplete="current-password" required autofocus>
+  </div>
+  </div>
+  <div class="button-row">
+    <button type="submit" class="btn btn-danger">Remove it</button>
+    <a class="btn" href="/account">Cancel</a>
+  </div>
+</form>
+{% endblock %}

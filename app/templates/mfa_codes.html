@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Recovery codes{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/account">Your account</a></p>{% endblock %}
+{% block content %}
+{% if first %}<p class="alert alert-ok" role="status">Multi-factor authentication is on. Other browsers are signed out.</p>{% endif %}
+<section class="card">
+  <p class="lead"><strong>Save these codes now: they are not shown again.</strong> Each one signs you in once without your app or key, after your password. Keep them where you can reach them without your phone, such as on paper or in a password manager.</p>
+  {% if not first %}<p class="lead">The codes you had before do not work any more.</p>{% endif %}
+  <pre class="codes">{{ codes|join("\n") }}</pre>
+  <a class="btn btn-primary" href="/account">I have saved them</a>
+</section>
+{% endblock %}

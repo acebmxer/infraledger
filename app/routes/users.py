@@ -9,7 +9,7 @@ from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import audit
+from app import audit, mfa
 from app.dependencies import Admin, Caller, CheckedForm, Db, RowId, page, redirect
 from app.models import User
 from app.security import client_ip
@@ -36,6 +36,7 @@ def _show(
         "users.html",
         caller,
         users=users,
+        with_mfa=mfa.users_with_mfa(db),
         roles=ROLES,
         min_password=MIN_PASSWORD,
         status=status,
@@ -120,6 +121,13 @@ def password(
     new, again = form.get("password", ""), form.get("password_again", "")
     act = lambda: set_password(db, user, new, again)  # noqa: E731
     return _change(request, db, caller, user, "password changed", "", act)
+
+
+@router.post("/{user_id}/mfa")
+def mfa_off(request: Request, db: Db, caller: Admin, form: CheckedForm, user_id: RowId) -> Response:
+    """For someone who lost their second factor and their recovery codes."""
+    user = _load(db, user_id)
+    return _change(request, db, caller, user, "MFA turned off", "", lambda: mfa.turn_off(db, user))
 
 
 @router.get("/{user_id}/delete")
