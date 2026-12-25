@@ -188,6 +188,15 @@ def _checked_form(form: OpenForm, caller: MaybeCaller) -> dict[str, str]:
     return form
 
 
+def asked_here(request: Request, under: str) -> bool:
+    """Whether a page of InfraLedger itself led here, one whose address starts with this. A
+    browser tells, and no other site can change it, but not over plain HTTP: then nobody
+    knows, so the answer is no. The address matters because a link from elsewhere can come by
+    way of the sign-in page."""
+    path = request.headers.get("referer", "").partition("://")[2].partition("/")[2]
+    return request.headers.get("sec-fetch-site") == "same-origin" and f"/{path}".startswith(under)
+
+
 # A signed-in person's form. Put it after the role in a route's arguments, so
 # someone signed out is sent to sign in rather than told the form is too old.
 CheckedForm = Annotated[dict[str, str], Depends(_checked_form)]

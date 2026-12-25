@@ -93,7 +93,12 @@ def settings(engine: Engine, tmp_path: Path) -> Settings:
 
 
 class Browser(TestClient):
-    """A test client that fills in the form token, as a page's own form does."""
+    """A test client that fills in the form token, as a page's own form does, and tells that it
+    came from the page of a source, as a browser does over HTTPS."""
+
+    def __init__(self, *given: object, **more: object) -> None:
+        came = {"Sec-Fetch-Site": "same-origin", "Referer": "http://testserver/sources/1"}
+        super().__init__(*given, headers=came, **more)
 
     def token(self) -> str:
         found = re.search(r'name="csrf" value="([0-9a-f]+)"', self.get("/account").text)

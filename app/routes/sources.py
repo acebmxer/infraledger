@@ -26,6 +26,7 @@ from app.dependencies import (
     Editor,
     RowId,
     Viewer,
+    asked_here,
     page,
     redirect,
 )
@@ -327,11 +328,33 @@ def delete(
 
 
 @router.get("/{source_id}/test")
-def test(
+def test_page(
     request: Request, db: Db, settings: AppSettings, caller: Admin, source_id: RowId
 ) -> Response:
-    """Tries it now, from this container. It only reads, like a sync."""
+    """The test, when a page of InfraLedger led here. A link anywhere else could make an
+    admin's browser sign in to a system again and again, so that one gets a button."""
     source = _load(db, source_id)
+    if asked_here(request, "/sources/"):
+        return _test(request, db, settings, caller, source)
+    return page(request, "source_ask.html", caller, source=source)
+
+
+@router.post("/{source_id}/test")
+def test(
+    request: Request,
+    db: Db,
+    settings: AppSettings,
+    caller: Admin,
+    form: CheckedForm,
+    source_id: RowId,
+) -> Response:
+    return _test(request, db, settings, caller, _load(db, source_id))
+
+
+def _test(
+    request: Request, db: Session, settings: Settings, caller: Caller, source: Source
+) -> Response:
+    """Tries it now, from this container. It only reads, like a sync."""
     if source.kind == "device":
         return _test_device(request, db, settings, caller, source)
     found, expires, error, offered = [], None, None, None

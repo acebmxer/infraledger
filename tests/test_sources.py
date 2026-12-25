@@ -249,3 +249,29 @@ def test_text_from_a_source_is_escaped(admin, engine, settings, xo, db, source):
     for url in ("/", "/sources", f"/sources/{source.id}", f"/assets/{asset_id}", "/changes"):
         answer = admin.get(url)
         assert answer.status_code == 200 and "<script" not in answer.text, url
+
+
+def test_only_a_page_of_infraledger_starts_a_test(admin, source, xo):
+    before = len(xo.asked)
+    here = "http://testserver"
+    for site, came_from in (
+        ("cross-site", ""),
+        ("same-site", ""),
+        ("none", ""),
+        ("", f"{here}/sources/1"),  # over plain HTTP a browser does not tell
+        ("cross-site", f"{here}/sources/1"),
+        ("same-origin", ""),
+        # A link from elsewhere that went by way of signing in.
+        ("same-origin", f"{here}/login?next=/sources/1/test"),
+        ("same-origin", f"{here}/login/second?next=/sources/1/test"),
+    ):
+        headers = {"Sec-Fetch-Site": site, "Referer": came_from}
+        page = admin.get("/sources/1/test", headers=headers)
+        assert page.status_code == 200 and "Everything can be read." not in page.text
+        assert 'method="post" action="/sources/1/test"' in page.text
+    assert len(xo.asked) == before
+    for came_from in ("/sources/1", "/sources/1/test", "/sources/1/edit", "/sources/new?kind=xo"):
+        page = admin.get("/sources/1/test", headers={"Referer": here + came_from})
+        assert "Everything can be read." in page.text
+    assert "Everything can be read." in admin.submit("/sources/1/test").text
+    assert admin.post("/sources/1/test", data={"csrf": "x"}).status_code == 403
