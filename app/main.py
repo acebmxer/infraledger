@@ -16,7 +16,7 @@ from sqlalchemy import exists, select
 from sqlalchemy.orm import sessionmaker
 from starlette.exceptions import HTTPException
 
-from app import __version__
+from app import __version__, zone
 from app.config import Settings
 from app.db import make_engine
 from app.dependencies import (
@@ -49,6 +49,7 @@ from app.routes import (
     updates,
     users,
 )
+from app.routes import zone as zone_page
 
 log = logging.getLogger("infraledger.web")
 
@@ -62,6 +63,7 @@ _PROBLEMS = {
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     with app.state.sessions() as db:
         nobody = not db.scalar(select(exists().where(User.id.is_not(None))))
+        app.state.settings = zone.applied(db, app.state.settings)
     if nobody:
         # Whoever can read this log runs the server, so they get the first account.
         app.state.setup_code = secrets.token_hex(8)
@@ -85,6 +87,7 @@ def create_app(settings: Settings) -> FastAPI:
         redoc_url=None,
         openapi_url=None,
     )
+    # Replaced when an admin chooses a time zone; app/zone.py.
     app.state.settings = settings
     app.state.engine = make_engine(settings.database_url)
     app.state.sessions = sessionmaker(app.state.engine, expire_on_commit=False)
@@ -142,6 +145,7 @@ def create_app(settings: Settings) -> FastAPI:
         users,
         activity,
         updates,
+        zone_page,
         account,
         mfa,
     ):

@@ -38,6 +38,7 @@ class Settings:
     session_max_hours: int = 168
     login_max_attempts: int = 5
     login_lockout_minutes: int = 15
+    # Until one is chosen in the web pages (app/zone.py).
     timezone: ZoneInfo = ZoneInfo("UTC")
     log_level: str = "INFO"
 

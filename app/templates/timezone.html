@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "_parts.html" import zone_choice %}
+{% block title %}Time zone{% endblock %}
+{% block head %}{% if suggest %}<script src="/static/timezone.js" defer></script>{% endif %}{% endblock %}
+{% block content %}
+<form method="post" action="/timezone" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p class="lead">Dates and times are shown in <strong>{{ zone }}</strong> now. It is <strong>{{ when(now) }}</strong> there.</p>
+  <div class="form-grid form-one">
+  <div class="field">
+    {{ zone_choice(zones, chosen) }}
+    {% if suggest %}<p class="hint" id="timezone-filled" hidden>This is the time zone of your browser. It counts once you save it.</p>{% endif %}
+  </div>
+  </div>
+  <p class="hint">This counts for everyone: on every page, in exports, and for the dates that are saved from now on. Dates that were saved without a time stay as they are.</p>
+  <button type="submit" class="btn btn-primary below">Save</button>
+</form>
+{% endblock %}

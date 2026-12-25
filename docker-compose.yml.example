@@ -41,8 +41,9 @@ x-settings: &settings
   # INFRALEDGER_TLS_CERT: "/tls/fullchain.pem"
   # INFRALEDGER_TLS_KEY: "/tls/privkey.pem"
 
-  # Dates and times are shown in this zone. For example: "Europe/Amsterdam"
-  INFRALEDGER_TIMEZONE: "UTC"
+  # The page for the first account asks for the time zone, and an admin can change
+  # it later in the web pages. Until one is chosen there, this one is used, or UTC.
+  # INFRALEDGER_TIMEZONE: "Europe/Amsterdam"
 
   # Signed out after this long without use, and after this long in any case.
   # INFRALEDGER_SESSION_HOURS: "12"

@@ -658,3 +658,14 @@ class UpdateCheck(Base):
     error: Mapped[str] = mapped_column(server_default="")
     # "release" and "beta": the newest of each.
     found: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+
+
+class Preferences(Base):
+    """What an admin chose for everyone in the web pages. One row, or none at first."""
+
+    __tablename__ = "preferences"
+    __table_args__ = (CheckConstraint("id = 1", name="one"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    # Goes before INFRALEDGER_TIMEZONE (app/zone.py).
+    timezone: Mapped[str | None]

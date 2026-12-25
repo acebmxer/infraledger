@@ -76,6 +76,18 @@
 {% endif %}
 {% endmacro %}
 
+{#- The list of time zones; app/zone.py makes the groups. -#}
+{% macro zone_choice(zones, chosen) %}
+<label for="timezone">Time zone</label>
+<select id="timezone" name="timezone" required>
+  {% for part, places in zones.items() %}
+  <optgroup label="{{ part }}">
+    {% for name, words in places %}<option value="{{ name }}"{% if name == chosen %} selected{% endif %}>{{ words }}</option>{% endfor %}
+  </optgroup>
+  {% endfor %}
+</select>
+{% endmacro %}
+
 {#- One side of a rack: a table, so that it needs no script and reads well aloud. -#}
 {% macro rack_side(asset, units, side, may_place) %}
 <table class="rack">

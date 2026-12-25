@@ -9,7 +9,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 from sqlalchemy import exists, select, text
 
-from app import audit
+from app import audit, zone
 from app.dependencies import AppSettings, Db, OpenForm, page, redirect
 from app.models import User
 from app.routes.auth import signed_in
@@ -23,10 +23,12 @@ _SETUP_LOCK = 4_917_236_052
 
 
 @router.get("/setup")
-def setup_form(request: Request) -> Response:
+def setup_form(request: Request, settings: AppSettings) -> Response:
     if request.app.state.setup_code is None:
         return redirect("/")
-    return page(request, "setup.html", username="")
+    current = settings.timezone.key
+    zones, suggest = zone.groups(current), current == "UTC"
+    return page(request, "setup.html", username="", zones=zones, chosen=current, suggest=suggest)
 
 
 @router.post("/setup")
@@ -36,10 +38,21 @@ def setup_submit(request: Request, db: Db, settings: AppSettings, form: OpenForm
         return redirect("/")
     ip = client_ip(request)
     username = form.get("username", "").strip()
+    before = settings.timezone.key
+    name = form.get("timezone") or before
 
     def again(message: str, status: int) -> Response:
         db.rollback()
-        return page(request, "setup.html", username=username, error=message, status=status)
+        return page(
+            request,
+            "setup.html",
+            username=username,
+            zones=zone.groups(before),
+            chosen=name if name in zone.names() else before,
+            suggest=False,
+            error=message,
+            status=status,
+        )
 
     attempt = start_attempt(db, ip, settings)
     if attempt is None:
@@ -54,14 +67,19 @@ def setup_submit(request: Request, db: Db, settings: AppSettings, form: OpenForm
     # The code was right, so mistakes in the rest of the form do not count.
     take_back(db, attempt)
     try:
+        zone.check(name, before)
         user = create_user(
             db, username, form.get("password", ""), form.get("password_again", ""), "admin"
         )
-    except UserError as exc:
+    except (UserError, zone.ZoneError) as exc:
         db.commit()
         return again(str(exc), 400)
+    # Left as it was, INFRALEDGER_TIMEZONE stays in charge.
+    if name != before:
+        zone.keep(db, name)
     audit.record(db, "first account made", username=user.username, ip=ip)
     response = signed_in(db, user, settings, "/")
     db.commit()
     request.app.state.setup_code = None
+    request.app.state.settings = zone.applied(db, settings)
     return response

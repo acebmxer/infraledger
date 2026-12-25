@@ -43,7 +43,7 @@ VIEWER = {
     ("POST", "/theme"),
     ("POST", "/logout"),
 }
-ADMIN_ONLY = ("/users", "/logins", "/activity", "/sources", "/updates")
+ADMIN_ONLY = ("/users", "/logins", "/activity", "/sources", "/timezone", "/updates")
 EDITOR = {("POST", "/sources/{source_id}/sync"), ("POST", "/sources/{source_id}/confirm")}
 
 

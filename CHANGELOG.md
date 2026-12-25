@@ -20,6 +20,11 @@ what changes in it.
   who has it, and can turn it off for someone who lost theirs. `python -m app.resetmfa` does that
   on the server. An update to this version changes the database, so make a
   [backup](docs/backup.md) first (#15). See [the guide](docs/mfa.md).
+- **Choose the time zone in the web pages.** New installs ask for it with the first account, with
+  that of the browser filled in, instead of showing everything in UTC. Admins can change it for
+  everyone with **Times in …** at the top of every page, without a restart. `INFRALEDGER_TIMEZONE`
+  keeps working until a time zone is chosen there. Dates that were saved without a time stay as
+  they are (#17).
 
 ### Fixed
 

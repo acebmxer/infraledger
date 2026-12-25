@@ -1,5 +1,7 @@
 {% extends "base.html" %}
+{% from "_parts.html" import zone_choice %}
 {% block title %}First account{% endblock %}
+{% block head %}{% if suggest %}<script src="/static/timezone.js" defer></script>{% endif %}{% endblock %}
 {% block alone %}
 <p>Make the first account. It is an admin and can add the others.</p>
 <p>The setup code is in the web container's log. On the server, in the folder with <code>docker-compose.yml</code>:</p>
@@ -14,6 +16,8 @@
   <p class="hint">At least 12 characters.</p>
   <label for="password_again">Password again</label>
   <input id="password_again" name="password_again" type="password" autocomplete="new-password" required minlength="12">
+  {{ zone_choice(zones, chosen) }}
+  <p class="hint">{% if suggest %}<span id="timezone-filled" hidden>This is the time zone of your browser. </span>{% endif %}Dates and times are shown in this zone. An admin can change it later.</p>
   <button type="submit" class="btn btn-primary">Make the account</button>
 </form>
 {% endblock %}

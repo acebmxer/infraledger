@@ -71,7 +71,7 @@
       </form>
       <span class="strip-gap"></span>
       {% if caller.update %}<a class="badge badge-ok" href="/updates">Version {{ caller.update }} is out</a>{% endif %}
-      <span class="dim">Times in {{ zone }}</span>
+      {% if caller.may("admin") %}<a href="/timezone" title="Change the time zone">Times in {{ zone }}</a>{% else %}<span class="dim">Times in {{ zone }}</span>{% endif %}
       <form method="post" action="/theme" class="theme-choice" aria-label="Colours">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="next" value="{{ path ~ ('?' ~ request.url.query if request.url.query else '') if request.method == 'GET' else '/' }}">

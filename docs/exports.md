@@ -18,7 +18,8 @@ opens the same page with that choice filled in. The one on **Changes** gives eve
 that changed in some time, also of things that are gone since.
 
 Every file says when it was made, by whom, and when each source was last read completely.
-Dates and times are in the time zone of the pages.
+Dates and times are in the time zone of the pages, which an admin can change at the top of
+every page.
 
 ## Excel or PDF
 

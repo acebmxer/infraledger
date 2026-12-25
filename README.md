@@ -153,7 +153,8 @@ image is not built for ARM, such as a Raspberry Pi.
 
 3. Open `https://localhost:8443`, or the server's own name or address with
    `:8443`. The browser warns about the certificate, because InfraLedger made it
-   itself. Continue, and make the first account with the setup code.
+   itself. Continue, and make the first account with the setup code. Your time zone is filled in
+   on that page; an admin can change it later, with **Times in …** at the top of every page.
 
 4. Let it read something. Under **Stored logins**, add a login that may only read, and under
    **Sources**, add what to read with it, such as a [server, switch or NAS](docs/devices.md) or
@@ -161,9 +162,8 @@ image is not built for ARM, such as a Raspberry Pi.
    page tries the connection and asks you to trust the device's key or certificate. Then choose
    **Sync now**: what was found is under **Assets**.
 
-The settings are in `docker-compose.yml`, each with an explanation: the name in
-the certificate, your own certificate or a reverse proxy, the time zone, and how
-long a sign-in lasts.
+The other settings are in `docker-compose.yml`, each with an explanation: the name in
+the certificate, your own certificate or a reverse proxy, and how long a sign-in lasts.
 
 **Updating** to the newest version, from the same folder. Make a [backup](docs/backup.md) first: an
 update can change the database, and an older version cannot use it after that.
