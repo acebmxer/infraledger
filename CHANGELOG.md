@@ -69,6 +69,9 @@ what changes in it.
 - **No tokens of devices in the log.** With `INFRALEDGER_LOG_LEVEL=debug`, the log held the headers
   of every answer over the web, and with them the token or cookie of a sign-in to a device. They
   are left out now. Do not share a debug log from before (#32).
+- **No old TLS, whatever the system allows.** Connections to devices use TLS 1.2 or newer. InfraLedger
+  now sees to that itself, in place of leaving it to Python. Nothing changes for devices that could
+  be read before.
 - **A link on another site can no longer start a connection test.** When it was not opened from the
   pages of a source, the test asks first. Without HTTPS a browser does not tell where someone came
   from, so there it always asks (GHSA-4vxf-mp93-f5pp).

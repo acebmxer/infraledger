@@ -32,10 +32,17 @@ class Certificate:
     expires: str
 
 
-def context(trusted_pem: str | None) -> ssl.SSLContext:
-    if not trusted_pem:
-        return ssl.create_default_context()
+def _context(trusted_pem: str | None = None) -> ssl.SSLContext:
+    """What every connection starts from: certificates are checked, and no old TLS."""
     result = ssl.create_default_context(cadata=trusted_pem)
+    result.minimum_version = ssl.TLSVersion.TLSv1_2
+    return result
+
+
+def context(trusted_pem: str | None) -> ssl.SSLContext:
+    result = _context(trusted_pem or None)
+    if not trusted_pem:
+        return result
     # The certificate itself was checked by a person, whatever name it carries and
     # whoever signed it.
     result.check_hostname = False
@@ -48,7 +55,7 @@ def context(trusted_pem: str | None) -> ssl.SSLContext:
 
 def unchecked() -> ssl.SSLContext:
     """Accepts any certificate. Only for where no login goes along."""
-    result = ssl.create_default_context()
+    result = _context()
     result.check_hostname = False
     result.verify_mode = ssl.CERT_NONE
     return result
