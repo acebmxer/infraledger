@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from app.collectors import cli, cli_systems, device, equipment, ssh
@@ -122,6 +124,33 @@ def test_a_firewall_is_found_with_its_own_question(start):
 
 def test_a_greeting_that_waits_for_a_key(start):
     assert read(start(IOS, greeting="Welcome\r\nPress any key to continue")).fields["name"] == "sw1"
+
+
+def test_a_greeting_without_an_end_is_cut_off(start, monkeypatch):
+    monkeypatch.setattr(cli, "_LARGEST", 100_000)
+    fake = start(IOS, greeting="Welcome\r\n" * 50_000)
+    with pytest.raises(CollectorError, match="does not stop writing"):
+        cli.connect(fake.settings, fake.login).fetch()
+
+
+@pytest.mark.parametrize(
+    ("raw", "left"),
+    [
+        ("abc\b\bxy", "axy"),
+        ("\b\bab\b\b\b\bc", "c"),
+        ("--More--\b\b\b\b\b\b\b\b        \b\b\b\b\b\b\b\bnext", "next"),
+        ("one\r\n\x1b[1mtwo\x1b[0m\b!\r\n", "one\ntw!\n"),
+    ],
+)
+def test_what_a_cursor_wiped_out_is_gone(raw, left):
+    assert cli.clean(raw) == left
+
+
+def test_a_cursor_that_wipes_out_a_lot_takes_no_long_time():
+    before = time.process_time()
+    assert cli.clean("a\b" * 500_000 + "end") == "end"
+    assert cli.clean("a" * 500_000 + "\b" * 500_000 + "end") == "end"
+    assert time.process_time() - before < 5
 
 
 def test_a_command_that_is_not_allowed_leaves_the_rest(start):

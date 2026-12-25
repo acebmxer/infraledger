@@ -78,7 +78,7 @@ def id_orders(raw: str) -> set[str]:
 # How the maker or model of a virtual machine is written.
 HYPERVISORS = re.compile(
     r"xen|qemu|kvm|vmware|innotek|virtualbox|bochs|parallels|bhyve|openstack|amazon ec2"
-    r"|google compute|virtual machine|hvm domu|red hat.*rhev|standard pc",
+    r"|google compute|virtual machine|hvm domu|red hat.{0,60}rhev|standard pc",
     re.IGNORECASE,
 )
 # Network ports that exist only inside a computer: those of its containers and guests.

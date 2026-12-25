@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 import pytest
 
@@ -54,6 +55,7 @@ def test_by_what_answers(ports, greeting, maker, ways):
         ("<title>Synology DiskStation - attic</title>", 5000, {"synology"}),
         ("<title>Login | OPNsense</title>", 443, {"api:opnsense"}),
         ("<title>gw - Login</title><p>pfSense is a trademark", 443, {"api:pfsense"}),
+        ("<title>gw - Login</title><p>Welcome", 443, set()),
         ("<title>RouterOS router configuration page</title>", 443, {"api:routeros"}),
         ("<title>RouterOS router configuration page</title>", 80, set()),
         ("server: xxxxxxxx-xxxxx\n\n<html>", 443, {"api:fortios"}),
@@ -155,3 +157,11 @@ def test_a_synology_on_its_own_ports(monkeypatch):
     assert look(lambda looker: looker.ways("192.0.2.1", [22, 5000, 5001])) == {"synology"}
     assert asked == ["https://192.0.2.1:5001/"]
     assert look(lambda looker: looker.ways("192.0.2.1", [5000])) == {"synology"}
+
+
+def test_a_page_that_makes_no_sense_takes_no_long_time():
+    """As much of one as is read. Each of these took half a minute or more."""
+    before = time.process_time()
+    for piece in ("<title>a - Login</title>", "<title>", "<title>gw - Login</title>pfSens"):
+        assert recognise.by_page(piece * (recognise._LARGEST // len(piece)), 443) == set()
+    assert time.process_time() - before < 5

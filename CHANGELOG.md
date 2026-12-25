@@ -62,6 +62,10 @@ what changes in it.
   They are left out now, and the update also takes them out of the assets and the history. This
   cannot be undone. Backups and exports from before still have them, so change such passwords and
   communities (GHSA-rxhw-hfgv-hqw4).
+- **A device can no longer stop all syncs.** An answer made for it, also the web page of any host
+  that a network discovery finds, could keep InfraLedger busy for hours, and a connection test
+  could stop its pages. Such answers are now read as quickly as any other. An answer over the web
+  may have 64 MB in place of 256 MB, and one of a printer 4 MB (GHSA-v8qw-g4r8-29pc).
 - **A link on another site can no longer start a connection test.** When it was not opened from the
   pages of a source, the test asks first. Without HTTPS a browser does not tell where someone came
   from, so there it always asks (GHSA-4vxf-mp93-f5pp).

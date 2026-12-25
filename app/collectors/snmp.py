@@ -467,7 +467,7 @@ class _Device:
         if product is None:
             return ""
         name = product.system or next((name for _, name in product.systems), "")
-        version = re.search(r"\d+\.\d[\w.-]*", firmware)
+        version = re.search(r"(?<!\d)\d+\.\d[\w.-]*", firmware)
         return f"{name} {version[0]}" if name and version else ""
 
     def _virtual(self) -> bool:

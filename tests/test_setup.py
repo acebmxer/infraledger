@@ -3,6 +3,8 @@ and network settings, over SSH."""
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from app.collectors import setup, ssh
@@ -212,6 +214,15 @@ def test_another_command_or_time_is_seen_as_a_change():
     assert first.key == later.key and first.model != later.model
     other = one("0 1 * * * eva /opt/a -x 2")
     assert other.model == first.model and other.details != first.details
+
+
+def test_jobs_that_make_no_sense_take_no_long_time():
+    before = time.process_time()
+    alike = "0 1 * * * eva /opt/a\n" * 200_000
+    assert len(setup.cron(f"== /etc/cron.d/x\n{alike}")) == 100
+    (part,) = setup.cron("== /etc/cron.d/x\n0 1 * * * eva " + "-a " * 200_000 + "/opt/a\n")
+    assert part.details.startswith("eva: /opt/a")
+    assert time.process_time() - before < 10
 
 
 def test_other_files_of_cron():

@@ -12,6 +12,7 @@ import hashlib
 import re
 import shlex
 from collections.abc import Iterable
+from itertools import takewhile
 
 from app.collectors.base import Part
 from app.collectors.values import INSIDE
@@ -189,6 +190,8 @@ _AROUND = {
     "else",
     "do",
 }
+# Jobs that are the same in everything count this often at most.
+_MOST_ALIKE = 100
 _CHECKS = {"test", "[", "[[", "cd", "if", "fi", "done", "sleep", "true", "umask", "export", "set"}
 
 
@@ -205,9 +208,9 @@ def timers(out: str) -> list[Part]:
         if not name or state in _NO_SERVICE:
             continue
         told = " ".join(row.get("TimersCalendar", []))
-        when = [_calendar(one) for one in re.findall(r"OnCalendar=(.*?) ;", told)]
+        when = [_calendar(one) for one in re.findall(r"OnCalendar=([^;=]*) ;", told)]
         told = " ".join(row.get("TimersMonotonic", []))
-        for kind, value in re.findall(r"(On\w+?)USec=(.*?) ;", told):
+        for kind, value in re.findall(r"\b(On\w+?)USec=([^;=]*) ;", told):
             when.append(_SINCE.get(kind, "{}").format(value))
         words = "Off" if state in ("disabled", "masked") else ", ".join(dict.fromkeys(when))
         unit = row.get("Unit", [""])[0]
@@ -270,8 +273,8 @@ def _program(command: str) -> str:
             words = shlex.split(piece)
         except ValueError:
             words = piece.split()
-        while words and (words[0] in _AROUND or words[0].startswith("-") or "=" in words[0]):
-            words = words[1:]
+        around = takewhile(lambda one: one in _AROUND or one.startswith("-") or "=" in one, words)
+        words = words[sum(1 for _ in around) :]
         if not words or words[0] in _CHECKS:
             continue
         best = words[0]
@@ -290,8 +293,12 @@ def cron(out: str) -> list[Part]:
     found: dict[str, Part] = {}
 
     def add(key: str, name: str, when: str, about: str) -> None:
-        while key in found:
+        for _ in range(_MOST_ALIKE):
+            if key not in found:
+                break
             key += "+"
+        else:
+            return
         found[key] = Part(key, "job", name, when, details=about)
 
     file = ""

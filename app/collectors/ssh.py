@@ -377,7 +377,7 @@ class _Answers:
             return self._geom()
         found = []
         for line in self["disks"].lines:
-            row = dict(re.findall(r'([A-Z]+)="([^"]*)"', line))
+            row = dict(re.findall(r'(?<![A-Z])([A-Z]+)="([^"]*)"', line))
             name = row.get("NAME", "")
             if row.get("TYPE") == "disk" and not re.match(r"zram|ram|loop|fd|nbd|zd|td[a-z]", name):
                 if int(row.get("SIZE") or 0) > 0:
@@ -387,7 +387,7 @@ class _Answers:
     def _geom(self) -> list[dict[str, str]]:
         found = []
         for block in self["disks"].out.split("Geom name: ")[1:]:
-            row = dict(re.findall(r"^\s+(\w+): (.*)$", block, re.MULTILINE))
+            row = dict(re.findall(r"^[ \t]+(\w+): (.*)$", block, re.MULTILINE))
             size = re.match(r"\d+", row.get("Mediasize", ""))
             name = block.split("\n", 1)[0].strip()
             if size and int(size[0]) > 0 and not name.startswith("cd"):
@@ -691,7 +691,8 @@ class _Computer:
         sockets: dict[str, list[str]] = {}
         names: dict[str, str] = {}
         for block in self.answers["cpu"].out.split("\n\n"):
-            row = dict(re.findall(r"^([^\t:]+?)\s*: (.*)$", block, re.MULTILINE))
+            pairs = (line.partition(": ") for line in block.splitlines())
+            row = {name.strip(): value for name, colon, value in pairs if colon}
             if "processor" not in row:
                 continue
             socket = row.get("physical id", "0")
@@ -788,7 +789,7 @@ class _Computer:
         privacy, a wifi card gets a new made-up one every few minutes."""
         found = {}
         for line in self.answers["links"].lines:
-            told = re.match(r"\d+: ([^\s:@]+).*? permaddr ([0-9a-f:]{17})\b", line)
+            told = re.match(r"\d+: ([^\s:@]++).*? permaddr ([0-9a-f:]{17})\b", line)
             if told and mac(told[2]):
                 found[told[1]] = mac(told[2])
         return found
@@ -857,7 +858,7 @@ class _Computer:
                 mtu=int(mtu[1]) if mtu else 0,
             )
         for line in self.answers["links"].lines:
-            told = re.match(r"\d+: ([^\s:@]+).*? master (\S+)", line)
+            told = re.match(r"\d+: ([^\s:@]++).*? master (\S+)", line)
             if told and told[2] in ports:
                 ports[told[2]].members.append(told[1])
         for line in self.answers["addresses"].lines:
@@ -871,14 +872,14 @@ class _Computer:
         for name, block in self._ifconfig():
             tag = re.search(r"\bvlan: (\d+)", block)
             mtu = re.search(r"\bmtu (\d+)", block)
-            words = re.search(r"^\s+description: (.+)$", block, re.MULTILINE)
+            words = re.search(r"^[ \t]+description: (.+)$", block, re.MULTILINE)
             parent = re.search(r"\bparent interface: (\S+)", block)
             port = Port(
                 name,
                 vlan=int(tag[1]) if tag else 0,
                 words=words[1].strip() if words else "",
                 parent=parent[1] if parent and tag else "",
-                members=re.findall(r"^\s+member: (\S+)", block, re.MULTILINE),
+                members=re.findall(r"^[ \t]+member: (\S+)", block, re.MULTILINE),
                 mtu=int(mtu[1]) if mtu else 0,
             )
             for address, mask in re.findall(r"\binet ([0-9.]+) netmask 0x([0-9a-f]{8})", block):

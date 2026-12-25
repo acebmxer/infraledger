@@ -126,7 +126,7 @@ def _firewall(files: dict[str, list[str]]) -> Iterator[_Row]:
         for file, lines in files.items()
         if file.endswith("nftables.conf")
         for line in lines
-        for pattern in re.findall(r'^\s*include "([^"]+)"', line)
+        for pattern in re.findall(r'^[ \t]*include "([^"]+)"', line)
     ]
     for file, lines in files.items():
         folder, _, own = file.rpartition("/")
@@ -195,7 +195,7 @@ def _ufw(lines: list[str], version: str) -> Iterator[tuple[str, str]]:
 def _nftables(lines: list[str]) -> Iterator[tuple[str, str]]:
     inside: list[str] = []
     for line in map(_words, lines):
-        line = re.sub(r"\s*(^|\s)#.*$", "", line).strip()
+        line = re.sub(r"(^|\s)#.*$", "", line).strip()
         opened = line.count("{") - line.count("}")
         if line and line != "}" and not (opened == 1 and line.endswith("{")):
             yield line.rstrip(";"), ", ".join(inside)

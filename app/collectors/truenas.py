@@ -219,8 +219,8 @@ def _moment(value: object) -> str:
 
 def _plain(words: str) -> str:
     """The text of an alert without the marks of a web page."""
-    words = re.sub(r"<(br|/p|/li|/div)\b[^>]*>", " ", words)
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]*>", "", words)).strip()
+    words = re.sub(r"<(br|/p|/li|/div)\b[^<>]*>", " ", words)
+    return re.sub(r"\s+", " ", re.sub(r"<[^<>]*>", "", words)).strip()
 
 
 class _Nas:

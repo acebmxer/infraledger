@@ -12,7 +12,7 @@ import httpx
 from app.collectors import recorder, tls
 from app.collectors.base import CollectorError
 
-_LARGEST_ANSWER = 256 * 1024 * 1024
+_LARGEST_ANSWER = 64 * 1024 * 1024
 _LONGEST_ANSWER = 120  # seconds, for one answer
 
 
@@ -49,8 +49,12 @@ class Web:
         headers: dict[str, str],
         certificate: str | None,
         trust: ssl.SSLContext | None = None,
+        *,
+        largest: int = _LARGEST_ANSWER,
     ) -> None:
-        """``trust``: in place of what ``certificate`` makes, where no login goes along."""
+        """``trust``: in place of what ``certificate`` makes, where no login goes along.
+        ``largest``: how many bytes one answer may have."""
+        self._largest = largest
         self.url = url
         self.http = httpx.Client(
             base_url=url,
@@ -93,7 +97,7 @@ class Web:
                 body = bytearray()
                 for chunk in got.iter_bytes():
                     body += chunk
-                    if len(body) > _LARGEST_ANSWER or time.monotonic() > until:
+                    if len(body) > self._largest or time.monotonic() > until:
                         raise Unavailable("the answer is too large or too slow")
         except httpx.HTTPError as exc:
             raise self.explain(exc) from exc

@@ -65,7 +65,7 @@ _PLAIN = set(
     "xe xeon yes".split()
 )
 _DEVICE_NAME = re.compile(
-    r"(?:ovs_)?(?:sd[a-z]{1,2}|hd[a-z]|x?vd[a-z]|a?da|nvme|nvd|nda|md|dm|sata|en[ospx]\w*|eth|em|"
+    r"(?:ovs_)?(?:sd[a-z]{1,2}|hd[a-z]|x?vd[a-z]|a?da|nvme|nvd|nda|md|dm|sata|en[ospx]\w*+|eth|em|"
     r"igb|ixl?|bge|vmx|vmnic|wlan|ath|br|bond|team|vlan|lo|po|gi|te|fa|et|eth|xe|ge|ae|ha)"
     r"[\d/.:_npsf-]*",
     re.IGNORECASE,
@@ -173,7 +173,8 @@ _BY_LOOK = (_MAC, _BARE_MAC, _UUID, _IPV4, _IPV6)
 
 # "Serial Number: X", "hostname = X"
 _LINE = re.compile(
-    r"(?m)^([ \t|+*-]*[A-Za-z][\w /.()#-]{0,40}?)([ \t.]*[:=][ \t]*)(\S.*?)([ \t\r]*)$"
+    r"(?m)^([ \t|+*-]*[A-Za-z][\w /.()#-]{0,40}?)([ \t.]*[:=][ \t]*)"
+    r"(\S(?:.*[^ \t\r\n])?)([ \t\r]*)$"
 )
 _QUOTED = re.compile(r"""(["'])([^"'\n]*)(["'].*)""")
 # SERIAL="X", also in XML
@@ -183,7 +184,7 @@ _TAG = re.compile(r"(<(?:[\w-]+:)?([\w.-]+)(?:\s[^<>]*)?>)([^<>]+)(?=</)")
 # "hostname X", as in the settings of a switch
 _COMMAND = re.compile(
     r"(?mi)^([ \t]*(?:hostname|sysname|host-name|description|name|contact|location|username|alias"
-    r"|snmp-server (?:contact|location|community))[ \t]+)(\S.*?)([ \t\r]*)$"
+    r"|snmp-server (?:contact|location|community))[ \t]+)(\S(?:.*[^ \t\r\n])?)([ \t\r]*)$"
 )
 
 # ---- SNMP, where numbers stand for names ----

@@ -35,7 +35,7 @@ _QUIET = 1.5  # seconds without a word before the first prompt counts as complet
 _LARGEST = 8 * 1024 * 1024
 # What a device writes when it waits for someone to turn the page.
 _MORE = re.compile(
-    r"(-+ ?\(?more\b[^\n]{0,60}|<-+ ?more ?-+>|press any key to continue[^\n]{0,40}"
+    r"((?<!-)-+ ?\(?more\b[^\n]{0,60}|<-+ ?more ?-+>|press any key to continue[^\n]{0,40}"
     r"|press <space>[^\n]{0,80}|lines \d+-\d+[^\n]{0,20})\s*$",
     re.IGNORECASE,
 )
@@ -43,7 +43,7 @@ _CONTROL = re.compile(r"\x1b(?:\[[0-9;?]*[A-Za-z]|[()][A-Z0-9]|[=>78EDM])|[\x00\
 _PROMPT = re.compile(r"^\S[^\n]{0,120}[>#\]$%] ?$")
 # How a device says that it does not know a command, or does not allow it.
 _REFUSED = re.compile(
-    r"^\s*(%? ?invalid (input|command)|% ?(incomplete|unknown|unrecognized|permission|authori)"
+    r"^[ \t]*(%? ?invalid (input|command)|% ?(incomplete|unknown|unrecognized|permission|authori)"
     r"|unknown command|command fail|error: |syntax error|unrecognized command|bad command name"
     r"|permission denied|cmd exec error|.{0,40}not authorized)",
     re.IGNORECASE | re.MULTILINE,
@@ -55,9 +55,14 @@ def clean(raw: str) -> str:
     text = _CONTROL.sub("", raw).replace("\r\n", "\n")
     lines = []
     for line in text.split("\n"):
-        while "\b" in line:
-            line, before = re.sub(r"[^\b]\x08", "", line, count=1), line
-            line = line.lstrip("\b") if line == before else line
+        if "\b" in line:
+            left: list[str] = []
+            for letter in line:
+                if letter != "\b":
+                    left.append(letter)
+                elif left:
+                    left.pop()
+            line = "".join(left)
         # What follows a carriage return is written over what was there.
         lines.append(line.rstrip("\r").rpartition("\r")[2].rstrip())
     return "\n".join(lines)
@@ -89,7 +94,7 @@ class _Shell:
                 if _PROMPT.match(last):
                     self.prompt = last.strip()
                     return
-                if not text.strip() or not _MORE.search(clean(text)):
+                if not text.strip() or not _MORE.search(clean(text[-600:])):
                     raise CollectorError(
                         f"{self._where} let this login in, but shows no command line."
                     ) from None
@@ -99,6 +104,8 @@ class _Shell:
             if not piece:
                 raise CollectorError(f"{self._where} let this login in and then hung up.")
             text += piece
+            if len(text) > _LARGEST:
+                raise CollectorError(f"{self._where} does not stop writing after the sign-in.")
 
     async def ask(self, command: str) -> str:
         self._process.stdin.write(command + "\n")

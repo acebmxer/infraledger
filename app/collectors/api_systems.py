@@ -113,7 +113,7 @@ _SOFT_BSD = re.compile(
 def _bsd_card(row: Mapping[str, Any], name: str, words: str, card: str, media: str) -> Card:
     found = Card(name, mac(card), soft=bool(_SOFT_BSD.fullmatch(name)), words=words)
     found.up = text(row.get("status")).lower() in ("up", "active", "associated", "running")
-    if speed := re.search(r"(\d+(?:\.\d+)?)(G?)base", media, re.IGNORECASE):
+    if speed := re.search(r"(?<!\d)(\d+(?:\.\d+)?)(G?)base", media, re.IGNORECASE):
         found.speed = int(float(speed[1]) * (1000 if speed[2] else 1))
     return found
 
@@ -397,17 +397,21 @@ def _lldpcli(words: str) -> list:
     for block in re.split(r"^(?=Interface: )", words, flags=re.MULTILINE):
         port = re.match(r"Interface: +([^,\s]+)", block)
         told = dict(
-            re.findall(r"^\s+(ChassisID|SysName|PortID|PortDescr): +(\S.*?)\s*$", block, re.M)
+            re.findall(r"^[ \t]+(ChassisID|SysName|PortID|PortDescr): +(\S.*)$", block, re.M)
         )
         if not port:
             continue
         # Each has its kind before it, such as "mac" or "ifname".
-        chassis, remote = (told.get(key, "").partition(" ")[2] for key in ("ChassisID", "PortID"))
+        chassis, remote = (
+            told.get(key, "").strip().partition(" ")[2] for key in ("ChassisID", "PortID")
+        )
         if mac(remote):
-            remote = told.get("PortDescr") or remote
-        address = re.search(r"^\s+MgmtIP: +([\d.]+)\s*$", block, re.MULTILINE)
+            remote = told.get("PortDescr", "").strip() or remote
+        address = re.search(r"^[ \t]+MgmtIP: +([\d.]+)[ \t\r]*$", block, re.MULTILINE)
         address = address[1] if address else ""
-        found.append(neighbour(port[1], told.get("SysName", ""), remote, chassis, address=address))
+        found.append(
+            neighbour(port[1], told.get("SysName", "").strip(), remote, chassis, address=address)
+        )
     return found
 
 

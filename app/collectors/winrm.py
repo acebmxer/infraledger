@@ -196,7 +196,7 @@ _BUSES = {"3": "ATA", "7": "USB", "8": "RAID", "10": "SAS", "11": "SATA", "17": 
 _HEALTH = {"0": "Healthy", "1": "Warning", "2": "Unhealthy"}
 _SERVER_CASES = {"17", "23", "25", "28", "29"}
 # Networks that exist only inside the computer, for its containers and Linux systems.
-_INSIDE = re.compile(r"vEthernet \((Default Switch|nat|WSL.*)\)|Loopback", re.IGNORECASE)
+_INSIDE = re.compile(r"vEthernet \((?:(?:Default Switch|nat)\)|WSL)|Loopback", re.IGNORECASE)
 
 
 class Client:

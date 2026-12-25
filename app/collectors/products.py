@@ -142,7 +142,7 @@ PRODUCTS = (
             **dict.fromkeys(("CCR", "RB", "HEX", "L009"), "Router"),
             **dict.fromkeys(("CAP", "WAP", "HAP"), "Access point"),
         },
-        about=re.compile(r"RouterOS (?P<model>\S+)(?: (?P<version>\d+\.\d+\S*) \([^)]+\))?$"),
+        about=re.compile(r"RouterOS (?P<model>\S+)(?: (?P<version>\d+\.\d++\S*) \([^)]+\))?$"),
         systems=((r"RouterOS", "RouterOS"),),
     ),
     Product(
@@ -183,8 +183,8 @@ PRODUCTS = (
             "serial_number": "1.3.6.1.4.1.11.2.36.1.1.2.9.0",
         },
         about=re.compile(
-            r"(?:HPE? |ProCurve |Aruba )+(?P<model>J\w+ [^,]+?)(?: Switch)?, revision "
-            r"(?P<version>[^ ,]+)"
+            r"(?:HPE? |ProCurve |Aruba ){1,4}(?P<model>J\w{1,20} [^,]{1,100}?)(?: Switch)?"
+            r", revision (?P<version>[^ ,]+)"
         ),
     ),
     Product("Xerox", "Xerox", 253),
@@ -298,7 +298,7 @@ PRODUCTS = (
         "Switch",
         system="AOS-CX",
         about=re.compile(
-            r"(?:HPE ANW|Aruba|HPE) (?P<model>\w+ \d{4,}.*?) (?:Swch|Switch) "
+            r"(?:HPE ANW|Aruba|HPE) (?P<model>\w+ \d{4,}+.*?) (?:Swch|Switch) "
             r"(?P<version>[A-Z]{2}\.\d+\.\d+\.\w+)"
         ),
     ),
