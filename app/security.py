@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import hmac
+import ipaddress
 import secrets
 
 from argon2 import PasswordHasher
@@ -120,10 +121,33 @@ def purge_expired(db: Session, settings: Settings) -> None:
 # ---- failed sign-ins ----
 
 
+def _address(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """The address that this is, or None. An IPv6 one can end with % and any text: left out."""
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    if address.version == 4:
+        return address
+    return address.ipv4_mapped or ipaddress.IPv6Address(int(address))
+
+
 def client_ip(request: Request) -> str:
     """The address failed sign-ins are counted against. Behind a proxy named in
-    INFRALEDGER_TRUSTED_PROXIES, uvicorn has already put the visitor's address here."""
-    return request.client.host if request.client else "unknown"
+    INFRALEDGER_TRUSTED_PROXIES, uvicorn has already put the visitor's address here. It takes
+    any text for one, so what is no address is "unknown": made-up text must not get tries of
+    its own, or pass for an account."""
+    address = _address(request.client.host) if request.client else None
+    return str(address) if address else "unknown"
+
+
+def _counted(who: str) -> str:
+    """What tries from this address are counted under. One visitor has a whole IPv6 network
+    (/64) to choose addresses from. What is no address, such as an account, stays as it is."""
+    address = _address(who)
+    if address is None or address.version == 4:
+        return str(address or who)
+    return str(ipaddress.IPv6Network((int(address), 64), strict=False))
 
 
 def start_attempt(db: Session, ip: str, settings: Settings) -> LoginAttempt | None:
@@ -132,6 +156,7 @@ def start_attempt(db: Session, ip: str, settings: Settings) -> LoginAttempt | No
     The try is stored before the password is checked, so many tries sent at the
     same moment cannot all slip past the limit. Commits.
     """
+    ip = _counted(ip)
     attempt = LoginAttempt(ip=ip)
     db.add(attempt)
     db.commit()
@@ -147,6 +172,18 @@ def start_attempt(db: Session, ip: str, settings: Settings) -> LoginAttempt | No
     db.delete(attempt)
     db.commit()
     return None
+
+
+def first_refusal(db: Session, who: str, settings: Settings) -> bool:
+    """Whether a refused try from ``who`` is the first for a while. Only that one goes in the
+    activity log: a visitor without an account could fill the disk with the others."""
+    key = f"refused {_counted(who)}"
+    since = utcnow() - dt.timedelta(minutes=settings.login_lockout_minutes)
+    seen = select(LoginAttempt.id).where(LoginAttempt.ip == key, LoginAttempt.attempted_at > since)
+    if db.scalar(seen.limit(1)) is not None:
+        return False
+    db.add(LoginAttempt(ip=key))
+    return True
 
 
 def take_back(db: Session, attempt: LoginAttempt) -> None:

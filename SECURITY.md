@@ -28,9 +28,10 @@ systems on it, which makes it a target worth protecting.
 - Adding or removing an app or key needs the password again, and turning on multi-factor
   authentication signs the account out in other browsers. An admin can turn it off for someone
   else, and so can anyone who controls the server.
-- Failed sign-ins are limited per address, whichever account they are for. Behind
-  a reverse proxy, name the proxy in `INFRALEDGER_TRUSTED_PROXIES`, or all
-  visitors share one limit.
+- Failed sign-ins are limited per address, whichever account they are for, and over
+  IPv6 per network (/64). Behind a reverse proxy, name the proxy in
+  `INFRALEDGER_TRUSTED_PROXIES`, or all visitors share one limit, and let nothing
+  but the proxy reach the port, as `docker-compose.yml.example` says.
 - HTTPS is on by default, with a certificate InfraLedger makes itself or your
   own. `INFRALEDGER_TLS=off` sends passwords unencrypted.
 - The first account needs a code from the web container's log.

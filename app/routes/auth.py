@@ -27,6 +27,7 @@ from app.security import (
     client_ip,
     create_session,
     end_session,
+    first_refusal,
     start_attempt,
     take_back,
 )
@@ -77,8 +78,9 @@ def login_submit(request: Request, db: Db, settings: AppSettings, form: OpenForm
 
     attempt = start_attempt(db, ip, settings)
     if attempt is None:
-        audit.record(db, "sign-in blocked", username=username, ip=ip, detail="too many tries")
-        db.commit()
+        if first_refusal(db, ip, settings):
+            audit.record(db, "sign-in blocked", username=username, ip=ip, detail="too many tries")
+            db.commit()
         minutes = settings.login_lockout_minutes
         return again(f"Too many failed tries. Wait {minutes} minutes and try again.", 429)
     user = authenticate(db, username, form.get("password", ""))
@@ -149,9 +151,14 @@ def second_submit(request: Request, db: Db, settings: AppSettings, form: OpenFor
 
     attempts = [start_attempt(db, ip, settings)]
     if attempts[0] is None:
-        audit.record(
-            db, "sign-in blocked", username=user.username, ip=ip, detail="too many tries at MFA"
-        )
+        if first_refusal(db, ip, settings):
+            audit.record(
+                db,
+                "sign-in blocked",
+                username=user.username,
+                ip=ip,
+                detail="too many tries at MFA",
+            )
         return again(f"Too many failed tries. Wait {minutes} minutes and try again.", 429)
 
     try:
@@ -168,13 +175,14 @@ def second_submit(request: Request, db: Db, settings: AppSettings, form: OpenFor
             attempts.append(start_attempt(db, mfa.code_attempts_of(user), settings))
             if attempts[1] is None:
                 take_back(db, attempts[0])
-                audit.record(
-                    db,
-                    "sign-in blocked",
-                    username=user.username,
-                    ip=ip,
-                    detail="too many wrong codes for this account",
-                )
+                if first_refusal(db, mfa.code_attempts_of(user), settings):
+                    audit.record(
+                        db,
+                        "sign-in blocked",
+                        username=user.username,
+                        ip=ip,
+                        detail="too many wrong codes for this account",
+                    )
                 return again(
                     f"Too many wrong codes for this account. Wait {minutes} minutes, or use "
                     "a recovery code or a key.",

@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+from dataclasses import replace
 
 import pytest
-from sqlalchemy import select, update
+from fastapi import Request
+from sqlalchemy import func, select, update
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.dependencies import safe_next
 from app.models import AuditEvent, LoginAttempt, User, UserSession
 from app.resetpw import reset
-from app.security import purge_expired, utcnow
-from tests.conftest import PASSWORD
+from app.security import client_ip, purge_expired, start_attempt, utcnow
+from tests.conftest import PASSWORD, Browser
 
 NEW = "another-long-password"
 
@@ -241,3 +244,79 @@ def test_the_theme_is_remembered(admin):
     answer = admin.submit("/theme", theme="dark", next="/assets")
     assert answer.headers["location"] == "/assets"
     assert 'data-theme="dark"' in admin.get("/").text
+
+
+def test_a_locked_out_address_gets_one_entry_and_not_one_per_try(admin, open_browser, db):
+    browser = open_browser()
+    for _ in range(12):
+        login(browser, password="no")
+    blocked = AuditEvent.event == "sign-in blocked"
+    query = select(func.count()).select_from(AuditEvent).where(blocked)
+    assert db.scalar(query) == 1
+    # The next time that it is locked out, there is another.
+    db.execute(update(LoginAttempt).values(attempted_at=utcnow() - dt.timedelta(minutes=16)))
+    db.commit()
+    for _ in range(12):
+        login(browser, password="no")
+    assert db.scalar(query) == 2
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "together"),
+    [
+        ("2001:db8:1:2::1", "2001:db8:1:2:ffff::9", True),
+        ("2001:db8:1:2::1", "2001:db8:1:3::1", False),
+        ("192.0.2.1", "192.0.2.2", False),
+        ("::ffff:192.0.2.1", "192.0.2.1", True),
+        ("::1", "::2", True),
+        ("account 1", "account 2", False),
+    ],
+)
+def test_what_tries_are_counted_under(db, settings, first, second, together):
+    settings = replace(settings, login_max_attempts=1)
+    assert start_attempt(db, first, settings) is not None
+    assert (start_attempt(db, second, settings) is None) is together
+
+
+@pytest.mark.parametrize(
+    ("said", "address"),
+    [
+        ("192.0.2.1", "192.0.2.1"),
+        ("2001:DB8:0::1", "2001:db8::1"),
+        ("::ffff:192.0.2.1", "192.0.2.1"),
+        ("fe80::1%" + "x" * 5000, "fe80::1"),
+        ("account 1", "unknown"),
+        ("refused 192.0.2.1", "unknown"),
+        ("192.0.2.1\nfake line", "unknown"),
+        ("", "unknown"),
+    ],
+)
+def test_only_an_address_is_taken_for_one(said, address):
+    assert client_ip(Request({"type": "http", "client": (said, 0)})) == address
+
+
+def test_a_visitor_behind_a_proxy_cannot_make_up_who_it_is(admin, db):
+    """What a proxy passes on can start with whatever the visitor sent."""
+    proxy = ProxyHeadersMiddleware(admin.app, trusted_hosts="testclient")
+    browser = Browser(proxy, follow_redirects=False)
+
+    def tries(*said: str) -> list[int]:
+        form = {"username": "admin", "password": "no"}
+        return [
+            browser.post("/login", data=form, headers={"X-Forwarded-For": one}).status_code
+            for one in said
+        ]
+
+    assert tries(*(f"account {n}" for n in range(6))) == [401] * 5 + [429]
+    assert tries(*(f"2001:db8::{n}%{n}" for n in range(1, 7))) == [401] * 5 + [429]
+    assert tries("192.0.2.1") == [401]
+    seen = set(db.scalars(select(LoginAttempt.ip)))
+    assert seen == {
+        "unknown",
+        "refused unknown",
+        "2001:db8::/64",
+        "refused 2001:db8::/64",
+        "192.0.2.1",
+    }
+    # The activity log has the whole address, not the network.
+    assert "2001:db8::3" in set(db.scalars(select(AuditEvent.ip)))

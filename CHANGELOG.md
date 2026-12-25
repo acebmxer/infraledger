@@ -65,6 +65,15 @@ what changes in it.
 - **A link on another site can no longer start a connection test.** When it was not opened from the
   pages of a source, the test asks first. Without HTTPS a browser does not tell where someone came
   from, so there it always asks (GHSA-4vxf-mp93-f5pp).
+- **Failed sign-ins no longer fill the disk.** An address that is locked out gets one entry in the
+  activity log for that time, and not one for every try. The example Compose file now also limits
+  the size of the container logs: add its lines with `logging` to your own `docker-compose.yml`
+  (GHSA-x4c3-9p4j-2vj4).
+- **The limit on failed sign-ins holds behind a reverse proxy.** Visitors over IPv6 are counted by
+  their network (/64), and text that is no address no longer counts as a new visitor
+  (GHSA-m9jq-f7rw-rxwc). With `INFRALEDGER_TLS: "proxy"`, also change `ports` in your
+  `docker-compose.yml` to `"127.0.0.1:8443:8443"`, as the example now says. Otherwise others can go
+  past the proxy and try passwords without a limit (GHSA-53jx-hr52-3985).
 
 ### Changed
 

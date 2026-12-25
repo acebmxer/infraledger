@@ -157,7 +157,7 @@ def test_wrong_codes_are_limited_for_an_account_from_all_addresses(admin, open_b
     give_password(browser)
     for _ in range(5):
         assert second(browser, code="000000").status_code == 401
-        db.execute(update(LoginAttempt).where(LoginAttempt.ip == "testclient").values(ip="else"))
+        db.execute(update(LoginAttempt).where(LoginAttempt.ip == "unknown").values(ip="else"))
         db.commit()
     assert second(browser, code=clock.code(secret)).status_code == 429
     # Someone who knows the password cannot lock the owner out with it.
