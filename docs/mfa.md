@@ -42,14 +42,19 @@ A passkey can be on the computer, on a phone, or in a password manager with an e
 browser, such as Bitwarden. The extension asks to save it when you add it, and offers it when you
 sign in.
 
+After your password, the browser asks for your key or passkey at once. If you cancel that, or it
+does not work, the page shows the other ways to sign in, and a button to try the key again. With
+an app as well, cancel the browser's question to type a code instead. Where a key cannot work,
+such as at an IP address, the other ways are there from the start.
+
 This was tested with Chromium and a security key in software, not yet with a real security key,
 a phone or a password manager.
 
 ## Recovery codes
 
 A recovery code signs you in once, after your password, when you do not have your app or key.
-Choose **Use a recovery code** on the page that asks for them. Keep the codes where you can reach
-them without your phone, such as on paper.
+Choose **Use a recovery code** on the page after the password. If the browser asks for a key
+first, cancel that. Keep the codes where you can reach them without your phone, such as on paper.
 
 Your account page says how many are left. **Make new recovery codes** there replaces them all.
 

@@ -8,6 +8,9 @@
   const asked = JSON.parse(form.dataset.key);
   const button = document.getElementById("key-button");
   const problem = document.getElementById("key-problem");
+  // Only when signing in, and not after a try that was refused: see login_second.html.
+  const waiting = document.getElementById("key-wait");
+  const ways = document.getElementById("ways");
   const adding = !asked.keys;
 
   // Written out here: not every password manager's answer has the browser's own toJSON().
@@ -69,8 +72,7 @@
     return [used, { authenticatorData: words(authenticatorData), signature: words(signature) }];
   };
 
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
+  const ask = async () => {
     button.disabled = true;
     say("");
     try {
@@ -85,10 +87,28 @@
     } catch (error) {
       say(why(error));
       button.disabled = false;
+      return false;
     }
+    return true;
+  };
+
+  /** Asks without a click. The other ways to sign in appear when it did not work. */
+  const askAtOnce = async () => {
+    waiting.hidden = false;
+    ways.hidden = true;
+    if (await ask()) return;
+    waiting.hidden = true;
+    ways.hidden = false;
+    ways.querySelector("[autofocus]")?.focus();
+  };
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    ask();
   });
 
   const hindered = hindrance();
   say(hindered);
   button.disabled = Boolean(hindered);
+  if (waiting && !hindered) askAtOnce();
 })();

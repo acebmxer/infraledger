@@ -223,7 +223,7 @@ pre { margin: 0 0 14px; padding: 8px 10px; overflow-x: auto; }
 /* ---- multi-factor authentication ---- */
 
 .or { margin: 14px 0 0; text-align: center; color: var(--text-3); }
-.or + .stack > .btn { margin-top: 10px; }
+.or + .stack > .btn, .or + .stack > .alert { margin-top: 10px; }
 .form-grid.form-one { grid-template-columns: minmax(0, 420px); }
 .own-factors { margin: 0 0 14px; }
 .table.own-factors th:first-child, .table.own-factors td:first-child { padding-left: 0; }

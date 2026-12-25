@@ -104,8 +104,8 @@ real.
 | The network map, with a dashed line where a connection is only suggested | The same map as a tree, which can also follow the order of the racks |
 | ![A rack with its front and its back beside each other, and the devices and panels in their units](docs/images/racks-dark.png) | ![The Updates page, with the new version, the commands to update and the release notes](docs/images/updates-dark.png) |
 | What is on the front and the back of each rack | A new version is out, and how to update to it |
-| ![The account page, with a passkey and an authenticator app that were added, and when each was last used](docs/images/mfa-light.png) | ![The page after the password, asking for a code from an app or for a security key or passkey](docs/images/mfa-sign-in-dark.png) |
-| The apps and keys of an account | Signing in with one of them, after the password |
+| ![The account page, with a passkey and an authenticator app that were added, and when each was last used](docs/images/mfa-light.png) | ![The page after the password, asking for a code from an authenticator app](docs/images/mfa-sign-in-dark.png) |
+| The apps and keys of an account | Signing in with a code from an app, after the password |
 | ![The page of a NAS that is read over SSH and SNMP, with the way each detail comes from](docs/images/device-ways-light.png) | ![The form of a device, with a place for a stored login for each way, such as SSH, Redfish and SNMP](docs/images/device-form-dark.png) |
 | A NAS read in two ways, with where each detail comes from and what would give the rest | Choosing the ways in which a device is read |
 | ![The page of a UniFi console, with its sites, connected clients and Wi-Fi networks](docs/images/unifi-light.png) | ![A TrueNAS that is read over its own API, with its storage pools and disks](docs/images/truenas-dark.png) |

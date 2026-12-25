@@ -206,6 +206,23 @@ def test_signing_in_with_a_key(admin, open_browser, db, counts):
         assert second(browser, answer=key.use(asked)).status_code == 303 and is_in(browser)
 
 
+def test_a_key_is_asked_for_at_once_but_not_after_a_refusal(admin, open_browser, clock):
+    """passkeys.js does so when the page has the words for it. After a refusal it would ask again
+    and again, and hide the reason."""
+    add_app(admin, clock)
+    browser = open_browser()
+    give_password(browser)
+    assert 'id="key-wait"' not in browser.get("/login/second").text  # there is no key yet
+    add_key(admin, FakeKey())
+    page = browser.get("/login/second").text
+    # The rest is in view without JavaScript too: only the script hides it.
+    assert 'id="key-wait" role="status" hidden' in page and '<div id="ways">' in page
+    for wrong in ({"answer": "{}"}, {"code": "000000"}, {"recovery": "x"}):
+        page = second(browser, **wrong)
+        assert page.status_code == 401 and 'id="key-wait"' not in page.text
+        assert 'id="key-form"' in page.text and 'name="recovery"' in page.text
+
+
 def test_a_key_answers_one_question_only(admin, open_browser):
     key = FakeKey(counts=False)
     add_key(admin, key)

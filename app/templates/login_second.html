@@ -2,6 +2,12 @@
 {% block title %}Sign in{% endblock %}
 {% block head %}{% if asked %}<script src="/static/passkeys.js" defer></script>{% endif %}{% endblock %}
 {% block alone %}
+{# passkeys.js asks for the key at once, and shows #ways only when that did not work. Not after
+   an answer that was refused: then the ways to sign in and the reason stay in view. #}
+{% if asked and not error %}
+<p id="key-wait" role="status" hidden>Your password is right. Now use your security key or passkey: your browser asks for it.</p>
+{% endif %}
+<div id="ways">
 <p>Your password is right. Now show that it is you.</p>
 {% if has_app %}
 <form method="post" action="/login/second" class="stack">
@@ -31,5 +37,6 @@
     <button type="submit" class="btn">Sign in with it</button>
   </form>
 </details>
+</div>
 <p class="below"><a href="/login">Sign in as someone else</a></p>
 {% endblock %}

@@ -15,7 +15,8 @@ what changes in it.
 - **Multi-factor authentication.** After the password, InfraLedger can also ask for a code from an
   app on a phone, or for a security key or passkey, also one in a password manager. Each person
   turns it on for their own account, with one or several of these, and gets ten recovery codes. It
-  is optional and highly recommended: the overview says so until it is on or put off. Admins see
+  is optional and highly recommended: the overview says so until it is on or put off. When signing
+  in, a key or passkey is asked for at once, and the other ways appear if that fails. Admins see
   who has it, and can turn it off for someone who lost theirs. `python -m app.resetmfa` does that
   on the server. An update to this version changes the database, so make a
   [backup](docs/backup.md) first (#15). See [the guide](docs/mfa.md).
