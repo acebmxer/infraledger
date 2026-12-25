@@ -28,10 +28,10 @@ assignees: ''
 - [ ] Documentation
 - [ ] Other: <!-- describe -->
 
-## Have you checked what is already planned?
+## Have you checked what InfraLedger already does?
 
-<!-- The README's Roadmap lists what is coming. If your idea is partly there,
-     say which item and what is missing from it. -->
+<!-- The README's "What works now" section lists what is built. If your idea is
+     partly there, say which item and what is missing from it. -->
 
 ## Additional context
 

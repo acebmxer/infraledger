@@ -1,7 +1,5 @@
 version: 2
-# GitHub reads this file from main only. The Python and Docker entries are
-# added when pyproject.toml and the Dockerfile exist: without those files
-# every weekly run would fail.
+# GitHub reads this file from main only.
 updates:
   # The GitHub Actions used in CI.
   - package-ecosystem: "github-actions"
@@ -11,5 +9,29 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "chore(ci)"
+    labels:
+      - "dependencies"
+
+  # Python dependencies declared in pyproject.toml.
+  - package-ecosystem: "pip"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(deps)"
+    labels:
+      - "dependencies"
+
+  # The base images in the Dockerfile and in the one of the tests.
+  - package-ecosystem: "docker"
+    directories:
+      - "/"
+      - "/tests/samba"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(docker)"
     labels:
       - "dependencies"

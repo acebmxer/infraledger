@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Possible duplicates{% endblock %}
+{% block content %}
+<p class="lead">These look like the same thing, recorded twice, but it is not certain. What shares a serial number, a hardware ID or its network cards is joined without asking.{% if caller.directory %} A computer account and the machine it is for become one, too: the machine, with what the directory says about it.{% endif %}</p>
+<div class="pairs">
+{% for pair in pairs %}
+{% set sides = (pair.first, pair.second) %}
+<section class="card card-flush">
+  <h2 class="card-title"><span>{{ pair.reason }}</span>
+    {% if caller.may("editor") %}<form method="post" action="/duplicates/{{ pair.id }}" class="button-row">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" name="answer" value="same" class="btn btn-primary">The same thing</button>
+      <button type="submit" name="answer" value="different" class="btn">Two things</button>
+    </form>{% endif %}</h2>
+  <table class="table table-pair">
+    <thead><tr><th>{{ kinds[pair.first.kind].label if pair.first.kind == pair.second.kind else "" }}</th>{% for asset in sides %}<th class="as-typed"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></th>{% endfor %}</tr></thead>
+    <tbody>
+      {% if pair.first.kind != pair.second.kind %}<tr><td class="dim">Kind</td>{% for asset in sides %}<td>{{ kinds[asset.kind].label }}</td>{% endfor %}</tr>{% endif %}
+      {% for field in fields[pair.id] %}
+      <tr><td class="dim">{{ field.label }}</td>{% for asset in sides %}<td class="long">{{ asset.shown.get(field.key, "") }}</td>{% endfor %}</tr>
+      {% endfor %}
+      <tr><td class="dim">Reported by</td>{% for asset in sides %}<td class="long">{{ reported.get(asset.id, [])|join(", ") or "Added by hand" }}</td>{% endfor %}</tr>
+    </tbody>
+  </table>
+</section>
+{% else %}
+<section class="card card-flush"><p class="empty">Nothing to decide. If something is recorded twice all the same, open one of the two and choose “This is the same as…”.</p></section>
+{% endfor %}
+</div>
+{% endblock %}

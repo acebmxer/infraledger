@@ -1,0 +1,161 @@
+"""Passwords, sessions, form tokens and the limit on failed sign-ins."""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import hmac
+import secrets
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+from fastapi import Request
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.models import LoginAttempt, User, UserSession
+
+SESSION_COOKIE = "infraledger_session"
+
+# A page opened moments ago already moved the expiry; no need to write it again.
+_TOUCH_EVERY = dt.timedelta(minutes=1)
+
+_hasher = PasswordHasher()
+
+# Checked when there is no such account, so a wrong name and a wrong password
+# take the same time and cannot be told apart from outside.
+DUMMY_HASH = _hasher.hash(secrets.token_urlsafe(16))
+
+
+def utcnow() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
+
+
+def day_of(moment: dt.datetime, settings: Settings) -> dt.date:
+    """The date it was then, in the zone dates are shown in."""
+    return moment.astimezone(settings.timezone).date()
+
+
+def today(settings: Settings) -> dt.date:
+    return day_of(utcnow(), settings)
+
+
+def hash_password(plain: str) -> str:
+    return _hasher.hash(plain)
+
+
+def verify_password(plain: str, stored_hash: str) -> bool:
+    try:
+        return _hasher.verify(stored_hash, plain)
+    except (VerificationError, InvalidHashError):
+        return False
+
+
+# ---- sessions ----
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def create_session(db: Session, user: User, settings: Settings) -> str:
+    """Start a session and return the cookie value; only its hash is stored."""
+    token = secrets.token_urlsafe(32)
+    now = utcnow()
+    db.add(
+        UserSession(
+            token_hash=_token_hash(token),
+            user_id=user.id,
+            created_at=now,
+            expires_at=now + dt.timedelta(hours=settings.session_hours),
+        )
+    )
+    return token
+
+
+def session_user(db: Session, token: str, settings: Settings) -> User | None:
+    """The account a cookie belongs to, or None. Use moves the expiry forward, up to
+    the longest life a session may have. Commits when it changes something."""
+    found = db.get(UserSession, _token_hash(token))
+    if found is None:
+        return None
+    now = utcnow()
+    last_moment = found.created_at + dt.timedelta(hours=settings.session_max_hours)
+    if found.expires_at <= now or last_moment <= now or found.user.disabled:
+        # Not db.delete(found): two pages loading at once may both get here.
+        db.execute(delete(UserSession).where(UserSession.token_hash == found.token_hash))
+        db.commit()
+        return None
+    expires = min(now + dt.timedelta(hours=settings.session_hours), last_moment)
+    if expires - found.expires_at > _TOUCH_EVERY:
+        found.expires_at = expires
+        db.commit()
+    return found.user
+
+
+def end_session(db: Session, token: str) -> None:
+    db.execute(delete(UserSession).where(UserSession.token_hash == _token_hash(token)))
+
+
+def end_user_sessions(db: Session, user: User, *, keep: str | None = None) -> None:
+    """Sign an account out everywhere, except the session with the cookie ``keep``."""
+    query = delete(UserSession).where(UserSession.user_id == user.id)
+    if keep:
+        query = query.where(UserSession.token_hash != _token_hash(keep))
+    db.execute(query)
+
+
+def purge_expired(db: Session, settings: Settings) -> None:
+    """Drop sessions and failed sign-ins that no longer matter. Run by the worker."""
+    now = utcnow()
+    db.execute(delete(UserSession).where(UserSession.expires_at <= now))
+    window = dt.timedelta(minutes=settings.login_lockout_minutes)
+    db.execute(delete(LoginAttempt).where(LoginAttempt.attempted_at <= now - window))
+
+
+# ---- failed sign-ins ----
+
+
+def client_ip(request: Request) -> str:
+    """The address failed sign-ins are counted against. Behind a proxy named in
+    INFRALEDGER_TRUSTED_PROXIES, uvicorn has already put the visitor's address here."""
+    return request.client.host if request.client else "unknown"
+
+
+def start_attempt(db: Session, ip: str, settings: Settings) -> LoginAttempt | None:
+    """Count one try from ``ip``; None when it has used up its tries.
+
+    The try is stored before the password is checked, so many tries sent at the
+    same moment cannot all slip past the limit. Commits.
+    """
+    attempt = LoginAttempt(ip=ip)
+    db.add(attempt)
+    db.commit()
+    since = utcnow() - dt.timedelta(minutes=settings.login_lockout_minutes)
+    tries = db.scalar(
+        select(func.count())
+        .select_from(LoginAttempt)
+        .where(LoginAttempt.ip == ip, LoginAttempt.attempted_at > since)
+    )
+    if tries <= settings.login_max_attempts:
+        return attempt
+    # A refused try does not make the wait longer.
+    db.delete(attempt)
+    db.commit()
+    return None
+
+
+def take_back(db: Session, attempt: LoginAttempt) -> None:
+    """The try was right, so it does not count. The wrong ones before it still do: they may
+    have been guesses at someone else's password, by a person with an account of their own."""
+    db.execute(delete(LoginAttempt).where(LoginAttempt.id == attempt.id))
+
+
+# ---- form tokens ----
+
+
+def csrf_token(session_token: str, settings: Settings) -> str:
+    """What every form of this session must send back; another site cannot know it."""
+    message = f"csrf:{session_token}".encode()
+    return hmac.new(settings.secret_key.encode(), message, hashlib.sha256).hexdigest()

@@ -31,7 +31,7 @@ assignees: ''
 
 | Field | Value |
 |-------|-------|
-| InfraLedger version | <!-- the release or image tag you run --> |
+| InfraLedger version | <!-- bottom of the left-hand menu, e.g. "InfraLedger 0.1.0" --> |
 | Docker version | <!-- output of `docker --version` --> |
 | Host OS | <!-- e.g. Fedora 45, Ubuntu 26.04 --> |
 | Browser | <!-- only for a problem on a page --> |
@@ -46,6 +46,13 @@ assignees: ''
 - [ ] The system itself shows the same wrong or missing value
 - [ ] The system is right, only InfraLedger is wrong
 - [ ] Not checked, or does not apply
+
+## Sample
+
+<!-- Only for a device that InfraLedger reads wrongly or not completely. As an admin, open
+     its source, choose "Test connection", then "Save a sample", and attach the file here.
+     Read it through first: names, addresses and serial numbers are replaced, but not every
+     one may be recognised, and this report is public. -->
 
 ## Additional context
 

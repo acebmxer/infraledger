@@ -1,0 +1,897 @@
+{
+ "backup-jobs": [
+  {
+   "id": "00000000-0000-4000-8000-000000000073",
+   "mode": "delta",
+   "name": "nightly",
+   "vms": "vm:(tags:backup)"
+  }
+ ],
+ "hosts": [
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "CPUs": {
+    "cpu_count": "24",
+    "modelname": "13th Gen Intel(R) Core(TM) i7-13700K",
+    "socket_count": "1"
+   },
+   "address": "192.0.2.10",
+   "bios_strings": {
+    "baseboard-manufacturer": "ASUSTeK COMPUTER INC.",
+    "baseboard-product-name": "ROG STRIX Z690-E GAMING WIFI",
+    "baseboard-serial-number": "BOARD-0001",
+    "baseboard-version": "Rev 1.xx",
+    "bios-vendor": "American Megatrends Inc.",
+    "bios-version": "4505",
+    "hp-rombios": "",
+    "oem-1": "Xen",
+    "oem-2": "x",
+    "oem-3": "Default string",
+    "oem-4": "Default string",
+    "oem-5": "ELDERBERRIES",
+    "oem-6": "Default string",
+    "oem-7": "Default string",
+    "oem-8": "Default string",
+    "system-manufacturer": "ASUS",
+    "system-product-name": "System Product Name",
+    "system-serial-number": "System Serial Number",
+    "system-version": "System Version"
+   },
+   "cpus": {
+    "cores": 24,
+    "sockets": 1
+   },
+   "enabled": true,
+   "hostname": "host-2",
+   "id": "00000000-0000-4000-8000-000000000002",
+   "memory": {
+    "size": 68719476736,
+    "usage": 27388026880
+   },
+   "name_description": "",
+   "name_label": "host-2",
+   "power_state": "Running",
+   "productBrand": "XCP-ng",
+   "tags": [],
+   "version": "8.3.0"
+  },
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "CPUs": {
+    "cpu_count": "28",
+    "modelname": "Intel(R) Core(TM) i7-14700K",
+    "socket_count": "1"
+   },
+   "address": "192.0.2.11",
+   "bios_strings": {
+    "baseboard-manufacturer": "Gigabyte Technology Co., Ltd.",
+    "baseboard-product-name": "Z790 AORUS MASTER X",
+    "baseboard-serial-number": "Default string",
+    "baseboard-version": "x.x",
+    "bios-vendor": "American Megatrends International, LLC.",
+    "bios-version": "F12",
+    "hp-rombios": "",
+    "oem-1": "Xen",
+    "oem-2": "x",
+    "oem-3": "Default string",
+    "system-manufacturer": "Gigabyte Technology Co., Ltd.",
+    "system-product-name": "Z790 AORUS MASTER X",
+    "system-serial-number": "Default string",
+    "system-version": "-CF"
+   },
+   "cpus": {
+    "cores": 28,
+    "sockets": 1
+   },
+   "enabled": true,
+   "hostname": "host-1",
+   "id": "00000000-0000-4000-8000-000000000003",
+   "memory": {
+    "size": 68719476736,
+    "usage": 27375632384
+   },
+   "name_description": "",
+   "name_label": "host-1",
+   "power_state": "Running",
+   "productBrand": "XCP-ng",
+   "tags": [],
+   "version": "8.3.0"
+  }
+ ],
+ "networks": [
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "MTU": 1500,
+   "bridge": "xenbr0",
+   "id": "00000000-0000-4000-8000-000000000016",
+   "name_description": "",
+   "name_label": "Pool-wide network 0",
+   "other_config": {},
+   "tags": []
+  },
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "MTU": 1500,
+   "bridge": "xenapi",
+   "id": "00000000-0000-4000-8000-000000000017",
+   "name_description": "",
+   "name_label": "Host internal management network",
+   "other_config": {
+    "ip_begin": "169.254.0.1",
+    "ip_end": "169.254.255.254",
+    "is_guest_installer_network": "true",
+    "is_host_internal_management_network": "true",
+    "netmask": "255.255.0.0"
+   },
+   "tags": []
+  },
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "MTU": 1500,
+   "bridge": "xapi3",
+   "id": "00000000-0000-4000-8000-000000000018",
+   "name_description": "",
+   "name_label": "desks",
+   "other_config": {
+    "automatic": "false"
+   },
+   "tags": []
+  },
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "MTU": 1500,
+   "bridge": "xapi7",
+   "id": "00000000-0000-4000-8000-000000000019",
+   "name_description": "",
+   "name_label": "storage",
+   "other_config": {
+    "automatic": "false"
+   },
+   "tags": []
+  },
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "MTU": 1500,
+   "bridge": "xapi4",
+   "id": "00000000-0000-4000-8000-000000000020",
+   "name_description": "",
+   "name_label": "servers",
+   "other_config": {
+    "automatic": "false"
+   },
+   "tags": []
+  }
+ ],
+ "pbds": [
+  {
+   "SR": "00000000-0000-4000-8000-000000000026",
+   "device_config": {
+    "nfsversion": "4.1",
+    "preferred-image-formats": "qcow2",
+    "server": "198.51.100.18",
+    "serverpath": "/export/fast"
+   },
+   "host": "00000000-0000-4000-8000-000000000002",
+   "id": "00000000-0000-4000-8000-000000000054"
+  },
+  {
+   "SR": "00000000-0000-4000-8000-000000000023",
+   "device_config": {
+    "legacy_mode": "true",
+    "location": "/opt/xensource/packages/iso",
+    "path": "/opt/xensource/packages/iso"
+   },
+   "host": "00000000-0000-4000-8000-000000000002",
+   "id": "00000000-0000-4000-8000-000000000055"
+  },
+  {
+   "SR": "00000000-0000-4000-8000-000000000027",
+   "device_config": {
+    "location": "192.0.2.19:/export/iso",
+    "nfsversion": "4.1"
+   },
+   "host": "00000000-0000-4000-8000-000000000003",
+   "id": "00000000-0000-4000-8000-000000000056"
+  },
+  {
+   "SR": "00000000-0000-4000-8000-000000000024",
+   "device_config": {
+    "device": "/dev/disk/by-id/example"
+   },
+   "host": "00000000-0000-4000-8000-000000000003",
+   "id": "00000000-0000-4000-8000-000000000057"
+  },
+  {
+   "SR": "00000000-0000-4000-8000-000000000021",
+   "device_config": {
+    "device": "/dev/disk/by-id/example"
+   },
+   "host": "00000000-0000-4000-8000-000000000002",
+   "id": "00000000-0000-4000-8000-000000000058"
+  },
+  {
+   "SR": "00000000-0000-4000-8000-000000000022",
+   "device_config": {
+    "nfsversion": "4.1",
+    "server": "192.0.2.19",
+    "serverpath": "/export/slow"
+   },
+   "host": "00000000-0000-4000-8000-000000000003",
+   "id": "00000000-0000-4000-8000-000000000059"
+  },
+  {
+   "SR": "00000000-0000-4000-8000-000000000023",
+   "device_config": {
+    "legacy_mode": "true",
+    "location": "/opt/xensource/packages/iso",
+    "path": "/opt/xensource/packages/iso"
+   },
+   "host": "00000000-0000-4000-8000-000000000003",
+   "id": "00000000-0000-4000-8000-000000000060"
+  },
+  {
+   "SR": "00000000-0000-4000-8000-000000000022",
+   "device_config": {
+    "nfsversion": "4.1",
+    "server": "192.0.2.19",
+    "serverpath": "/export/slow"
+   },
+   "host": "00000000-0000-4000-8000-000000000002",
+   "id": "00000000-0000-4000-8000-000000000061"
+  },
+  {
+   "SR": "00000000-0000-4000-8000-000000000026",
+   "device_config": {
+    "nfsversion": "4.1",
+    "preferred-image-formats": "qcow2",
+    "server": "198.51.100.18",
+    "serverpath": "/export/fast"
+   },
+   "host": "00000000-0000-4000-8000-000000000003",
+   "id": "00000000-0000-4000-8000-000000000062"
+  },
+  {
+   "SR": "00000000-0000-4000-8000-000000000025",
+   "device_config": {
+    "location": "/dev/xapi/cd"
+   },
+   "host": "00000000-0000-4000-8000-000000000002",
+   "id": "00000000-0000-4000-8000-000000000063"
+  },
+  {
+   "SR": "00000000-0000-4000-8000-000000000027",
+   "device_config": {
+    "location": "192.0.2.19:/export/iso",
+    "nfsversion": "4.1"
+   },
+   "host": "00000000-0000-4000-8000-000000000002",
+   "id": "00000000-0000-4000-8000-000000000064"
+  }
+ ],
+ "pcis": [
+  {
+   "$host": "00000000-0000-4000-8000-000000000003",
+   "class_name": "VGA compatible controller",
+   "device_name": "Raptor Lake-S GT1 [UHD Graphics 770]",
+   "id": "00000000-0000-4000-8000-000000000065"
+  },
+  {
+   "$host": "00000000-0000-4000-8000-000000000003",
+   "class_name": "Non-Volatile memory controller",
+   "device_name": "NVMe SSD Controller SM981/PM981/PM983",
+   "id": "00000000-0000-4000-8000-000000000066"
+  },
+  {
+   "$host": "00000000-0000-4000-8000-000000000002",
+   "class_name": "VGA compatible controller",
+   "device_name": "Raptor Lake-S GT1 [UHD Graphics 770]",
+   "id": "00000000-0000-4000-8000-000000000067"
+  },
+  {
+   "$host": "00000000-0000-4000-8000-000000000002",
+   "class_name": "USB controller",
+   "device_name": "Alder Lake-S PCH USB 3.2 Gen 2x2 XHCI Controller",
+   "id": "00000000-0000-4000-8000-000000000068"
+  },
+  {
+   "$host": "00000000-0000-4000-8000-000000000002",
+   "class_name": "Non-Volatile memory controller",
+   "device_name": "PC SN735 / WD_BLACK SN750 SE NVMe SSD (DRAM-less)",
+   "id": "00000000-0000-4000-8000-000000000069"
+  }
+ ],
+ "pifs": [
+  {
+   "$host": "00000000-0000-4000-8000-000000000002",
+   "$network": "00000000-0000-4000-8000-000000000019",
+   "device": "eth0",
+   "deviceName": "MT27710 Family [ConnectX-4 Lx]",
+   "gateway": "",
+   "id": "00000000-0000-4000-8000-000000000046",
+   "ip": "198.51.100.15",
+   "isBondMaster": false,
+   "mac": "fe:ff:ff:ff:ff:ff",
+   "management": false,
+   "netmask": "255.255.255.0",
+   "physical": false,
+   "vlan": 253
+  },
+  {
+   "$host": "00000000-0000-4000-8000-000000000002",
+   "$network": "00000000-0000-4000-8000-000000000020",
+   "device": "eth1",
+   "deviceName": "MT27710 Family [ConnectX-4 Lx]",
+   "gateway": "",
+   "id": "00000000-0000-4000-8000-000000000047",
+   "ip": "",
+   "isBondMaster": false,
+   "mac": "fe:ff:ff:ff:ff:ff",
+   "management": false,
+   "netmask": "",
+   "physical": false,
+   "vlan": 2
+  },
+  {
+   "$host": "00000000-0000-4000-8000-000000000002",
+   "$network": "00000000-0000-4000-8000-000000000016",
+   "device": "eth0",
+   "deviceName": "MT27710 Family [ConnectX-4 Lx]",
+   "gateway": "192.0.2.16",
+   "id": "00000000-0000-4000-8000-000000000048",
+   "ip": "192.0.2.10",
+   "isBondMaster": false,
+   "mac": "02:00:00:00:00:05",
+   "management": true,
+   "netmask": "255.255.255.0",
+   "physical": true,
+   "vlan": -1
+  },
+  {
+   "$host": "00000000-0000-4000-8000-000000000003",
+   "$network": "00000000-0000-4000-8000-000000000016",
+   "device": "eth0",
+   "deviceName": "MT27710 Family [ConnectX-4 Lx]",
+   "gateway": "192.0.2.16",
+   "id": "00000000-0000-4000-8000-000000000049",
+   "ip": "192.0.2.11",
+   "isBondMaster": false,
+   "mac": "02:00:00:00:00:06",
+   "management": true,
+   "netmask": "255.255.255.0",
+   "physical": true,
+   "vlan": -1
+  },
+  {
+   "$host": "00000000-0000-4000-8000-000000000003",
+   "$network": "00000000-0000-4000-8000-000000000020",
+   "device": "eth1",
+   "deviceName": "MT27710 Family [ConnectX-4 Lx]",
+   "gateway": "",
+   "id": "00000000-0000-4000-8000-000000000050",
+   "ip": "",
+   "isBondMaster": false,
+   "mac": "fe:ff:ff:ff:ff:ff",
+   "management": false,
+   "netmask": "",
+   "physical": false,
+   "vlan": 2
+  },
+  {
+   "$host": "00000000-0000-4000-8000-000000000002",
+   "$network": "00000000-0000-4000-8000-000000000018",
+   "device": "eth1",
+   "deviceName": "MT27710 Family [ConnectX-4 Lx]",
+   "gateway": "",
+   "id": "00000000-0000-4000-8000-000000000051",
+   "ip": "",
+   "isBondMaster": false,
+   "mac": "fe:ff:ff:ff:ff:ff",
+   "management": false,
+   "netmask": "",
+   "physical": false,
+   "vlan": 10
+  },
+  {
+   "$host": "00000000-0000-4000-8000-000000000003",
+   "$network": "00000000-0000-4000-8000-000000000019",
+   "device": "eth0",
+   "deviceName": "MT27710 Family [ConnectX-4 Lx]",
+   "gateway": "",
+   "id": "00000000-0000-4000-8000-000000000052",
+   "ip": "198.51.100.17",
+   "isBondMaster": false,
+   "mac": "fe:ff:ff:ff:ff:ff",
+   "management": false,
+   "netmask": "255.255.255.0",
+   "physical": false,
+   "vlan": 253
+  },
+  {
+   "$host": "00000000-0000-4000-8000-000000000003",
+   "$network": "00000000-0000-4000-8000-000000000018",
+   "device": "eth1",
+   "deviceName": "MT27710 Family [ConnectX-4 Lx]",
+   "gateway": "",
+   "id": "00000000-0000-4000-8000-000000000053",
+   "ip": "",
+   "isBondMaster": false,
+   "mac": "fe:ff:ff:ff:ff:ff",
+   "management": false,
+   "netmask": "",
+   "physical": false,
+   "vlan": 10
+  }
+ ],
+ "pools": [
+  {
+   "id": "00000000-0000-4000-8000-000000000001",
+   "name_label": "pool-1"
+  }
+ ],
+ "schedules": [
+  {
+   "cron": "0 13,22 * * *",
+   "enabled": true,
+   "id": "00000000-0000-4000-8000-000000000074",
+   "jobId": "00000000-0000-4000-8000-000000000073",
+   "timezone": "Etc/UTC"
+  }
+ ],
+ "servers": [
+  {
+   "enabled": true,
+   "host": "192.0.2.10",
+   "label": "Main",
+   "status": "connected"
+  },
+  {
+   "enabled": true,
+   "host": "192.0.2.99",
+   "status": "disconnected"
+  }
+ ],
+ "srs": [
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "SR_type": "ext",
+   "content_type": "user",
+   "id": "00000000-0000-4000-8000-000000000021",
+   "is_tools_sr": false,
+   "name_description": "",
+   "name_label": "Local storage",
+   "shared": false,
+   "size": 447236136960,
+   "tags": []
+  },
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "SR_type": "nfs",
+   "content_type": "user",
+   "id": "00000000-0000-4000-8000-000000000022",
+   "is_tools_sr": false,
+   "name_description": "",
+   "name_label": "slow",
+   "shared": true,
+   "size": 6597069766656,
+   "tags": []
+  },
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "SR_type": "iso",
+   "content_type": "iso",
+   "id": "00000000-0000-4000-8000-000000000023",
+   "is_tools_sr": true,
+   "name_description": "",
+   "name_label": "XCP-ng Tools",
+   "shared": true,
+   "size": -1,
+   "tags": []
+  },
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "SR_type": "ext",
+   "content_type": "user",
+   "id": "00000000-0000-4000-8000-000000000024",
+   "is_tools_sr": false,
+   "name_description": "",
+   "name_label": "Local storage",
+   "shared": false,
+   "size": 207028920320,
+   "tags": []
+  },
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "SR_type": "udev",
+   "content_type": "iso",
+   "id": "00000000-0000-4000-8000-000000000025",
+   "is_tools_sr": false,
+   "name_description": "",
+   "name_label": "DVD drives",
+   "shared": false,
+   "size": 0,
+   "tags": []
+  },
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "SR_type": "nfs",
+   "content_type": "user",
+   "id": "00000000-0000-4000-8000-000000000026",
+   "is_tools_sr": false,
+   "name_description": "",
+   "name_label": "fast",
+   "shared": true,
+   "size": 17402976796672,
+   "tags": []
+  },
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "SR_type": "iso",
+   "content_type": "iso",
+   "id": "00000000-0000-4000-8000-000000000027",
+   "is_tools_sr": false,
+   "name_description": "",
+   "name_label": "iso",
+   "shared": true,
+   "size": 2199023255552,
+   "tags": []
+  }
+ ],
+ "users": [
+  {
+   "id": "00000000-0000-4000-8000-000000000006",
+   "name": "user1"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000070",
+   "name": "user2"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000071",
+   "name": "user3"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000013",
+   "name": "user4"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000072",
+   "name": "user5"
+  }
+ ],
+ "vbds": [
+  {
+   "VM": "00000000-0000-4000-8000-000000000011",
+   "id": "00000000-0000-4000-8000-000000000028",
+   "is_cd_drive": true,
+   "position": "3"
+  },
+  {
+   "VDI": "00000000-0000-4000-8000-000000000030",
+   "VM": "00000000-0000-4000-8000-000000000007",
+   "id": "00000000-0000-4000-8000-000000000029",
+   "is_cd_drive": false,
+   "position": "0"
+  },
+  {
+   "VM": "00000000-0000-4000-8000-000000000007",
+   "id": "00000000-0000-4000-8000-000000000031",
+   "is_cd_drive": true,
+   "position": "3"
+  },
+  {
+   "VDI": "00000000-0000-4000-8000-000000000033",
+   "VM": "00000000-0000-4000-8000-000000000011",
+   "id": "00000000-0000-4000-8000-000000000032",
+   "is_cd_drive": false,
+   "position": "1"
+  },
+  {
+   "VDI": "00000000-0000-4000-8000-000000000035",
+   "VM": "00000000-0000-4000-8000-000000000014",
+   "id": "00000000-0000-4000-8000-000000000034",
+   "is_cd_drive": true,
+   "position": "3"
+  },
+  {
+   "VDI": "00000000-0000-4000-8000-000000000037",
+   "VM": "00000000-0000-4000-8000-000000000011",
+   "id": "00000000-0000-4000-8000-000000000036",
+   "is_cd_drive": false,
+   "position": "0"
+  },
+  {
+   "VDI": "00000000-0000-4000-8000-000000000039",
+   "VM": "00000000-0000-4000-8000-000000000004",
+   "id": "00000000-0000-4000-8000-000000000038",
+   "is_cd_drive": false,
+   "position": "0"
+  },
+  {
+   "VDI": "00000000-0000-4000-8000-000000000041",
+   "VM": "00000000-0000-4000-8000-000000000014",
+   "id": "00000000-0000-4000-8000-000000000040",
+   "is_cd_drive": false,
+   "position": "0"
+  }
+ ],
+ "vdis": [
+  {
+   "$SR": "00000000-0000-4000-8000-000000000026",
+   "id": "00000000-0000-4000-8000-000000000039",
+   "name_label": "system",
+   "size": 68719476736
+  },
+  {
+   "$SR": "00000000-0000-4000-8000-000000000026",
+   "id": "00000000-0000-4000-8000-000000000037",
+   "name_label": "system",
+   "size": 42949672960
+  },
+  {
+   "$SR": "00000000-0000-4000-8000-000000000026",
+   "id": "00000000-0000-4000-8000-000000000033",
+   "name_label": "system",
+   "size": 10485760
+  },
+  {
+   "$SR": "00000000-0000-4000-8000-000000000026",
+   "id": "00000000-0000-4000-8000-000000000041",
+   "name_label": "system",
+   "size": 137438953472
+  },
+  {
+   "$SR": "00000000-0000-4000-8000-000000000023",
+   "id": "00000000-0000-4000-8000-000000000035",
+   "name_label": "system",
+   "size": 25999360
+  },
+  {
+   "$SR": "00000000-0000-4000-8000-000000000026",
+   "id": "00000000-0000-4000-8000-000000000030",
+   "name_label": "system",
+   "size": 37580963840
+  }
+ ],
+ "vifs": [
+  {
+   "$VM": "00000000-0000-4000-8000-000000000007",
+   "$network": "00000000-0000-4000-8000-000000000020",
+   "MAC": "02:00:00:00:00:01",
+   "device": "0",
+   "id": "00000000-0000-4000-8000-000000000042"
+  },
+  {
+   "$VM": "00000000-0000-4000-8000-000000000011",
+   "$network": "00000000-0000-4000-8000-000000000020",
+   "MAC": "02:00:00:00:00:02",
+   "device": "1",
+   "id": "00000000-0000-4000-8000-000000000043"
+  },
+  {
+   "$VM": "00000000-0000-4000-8000-000000000004",
+   "$network": "00000000-0000-4000-8000-000000000020",
+   "MAC": "02:00:00:00:00:03",
+   "device": "0",
+   "id": "00000000-0000-4000-8000-000000000044"
+  },
+  {
+   "$VM": "00000000-0000-4000-8000-000000000007",
+   "$network": "00000000-0000-4000-8000-000000000019",
+   "MAC": "02:00:00:00:00:04",
+   "device": "1",
+   "id": "00000000-0000-4000-8000-000000000045"
+  }
+ ],
+ "vms": [
+  {
+   "$container": "00000000-0000-4000-8000-000000000001",
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "CPUs": {
+    "max": 4,
+    "number": 4
+   },
+   "VTPMs": [],
+   "addresses": {},
+   "auto_poweron": false,
+   "blockedOperations": {},
+   "boot": {
+    "firmware": "uefi",
+    "order": "ncd"
+   },
+   "creation": {
+    "date": "2026-12-19T00:37:57.404Z",
+    "template": "00000000-0000-4000-8000-000000000005",
+    "user": "00000000-0000-4000-8000-000000000006"
+   },
+   "high_availability": "restart",
+   "id": "00000000-0000-4000-8000-000000000004",
+   "installTime": 1797640677,
+   "memory": {
+    "dynamic": [
+     4294967296,
+     4294967296
+    ],
+    "size": 4294967296,
+    "static": [
+     2147483648,
+     4294967296
+    ]
+   },
+   "name_description": "A virtual machine",
+   "name_label": "build",
+   "os_version": {},
+   "other": {
+    "base_template_name": "Other install media"
+   },
+   "power_state": "Halted",
+   "secureBoot": false,
+   "snapshots": [],
+   "tags": [
+    "backup"
+   ]
+  },
+  {
+   "$container": "00000000-0000-4000-8000-000000000002",
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "CPUs": {
+    "max": 4,
+    "number": 4
+   },
+   "VTPMs": [],
+   "addresses": {
+    "0/ipv4/0": "192.0.2.12",
+    "0/ipv6/0": "fe80::1",
+    "1/ipv4/0": "198.51.100.13",
+    "1/ipv6/0": "fe80::2"
+   },
+   "auto_poweron": false,
+   "blockedOperations": {},
+   "boot": {
+    "firmware": "uefi",
+    "order": "c"
+   },
+   "high_availability": "restart",
+   "id": "00000000-0000-4000-8000-000000000007",
+   "installTime": 1789862698,
+   "memory": {
+    "dynamic": [
+     8589934592,
+     8589934592
+    ],
+    "size": 8592003072,
+    "static": [
+     6442450944,
+     8589934592
+    ]
+   },
+   "name_description": "A virtual machine",
+   "name_label": "mail",
+   "os_version": {
+    "distro": "debian",
+    "major": "13",
+    "minor": "13",
+    "name": "Debian GNU/Linux 13 (trixie)",
+    "uname": "6.12.122+deb13-amd64"
+   },
+   "other": {
+    "base_template_name": "Other install media"
+   },
+   "power_state": "Running",
+   "secureBoot": false,
+   "snapshots": [
+    "00000000-0000-4000-8000-000000000008",
+    "00000000-0000-4000-8000-000000000009",
+    "00000000-0000-4000-8000-000000000010"
+   ],
+   "tags": [
+    "backup"
+   ]
+  },
+  {
+   "$container": "00000000-0000-4000-8000-000000000001",
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "CPUs": {
+    "max": 2,
+    "number": 2
+   },
+   "VTPMs": [],
+   "addresses": {},
+   "auto_poweron": true,
+   "blockedOperations": {},
+   "boot": {
+    "firmware": "uefi",
+    "order": "cd"
+   },
+   "creation": {
+    "date": "2026-12-20T04:09:25.528Z",
+    "template": "00000000-0000-4000-8000-000000000012",
+    "user": "00000000-0000-4000-8000-000000000013"
+   },
+   "high_availability": "",
+   "id": "00000000-0000-4000-8000-000000000011",
+   "installTime": 1797739765,
+   "memory": {
+    "dynamic": [
+     4294967296,
+     4294967296
+    ],
+    "size": 4294967296,
+    "static": [
+     134217728,
+     4294967296
+    ]
+   },
+   "name_description": "A virtual machine",
+   "name_label": "files",
+   "os_version": {
+    "distro": "debian",
+    "major": "13",
+    "minor": "13",
+    "name": "Debian GNU/Linux 13 (trixie)",
+    "uname": "6.12.113+deb13-amd64"
+   },
+   "other": {
+    "base_template_name": "Other install media"
+   },
+   "power_state": "Halted",
+   "secureBoot": false,
+   "snapshots": [],
+   "tags": [
+    "backup"
+   ]
+  },
+  {
+   "$container": "00000000-0000-4000-8000-000000000002",
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "CPUs": {
+    "max": 4,
+    "number": 4
+   },
+   "VTPMs": [
+    "00000000-0000-4000-8000-000000000015"
+   ],
+   "addresses": {
+    "0/ipv4/0": "203.0.113.14"
+   },
+   "auto_poweron": false,
+   "blockedOperations": {},
+   "boot": {
+    "firmware": "uefi",
+    "order": "cd"
+   },
+   "high_availability": "restart",
+   "id": "00000000-0000-4000-8000-000000000014",
+   "installTime": null,
+   "memory": {
+    "dynamic": [
+     12884901888,
+     12884901888
+    ],
+    "size": 12887015424,
+    "static": [
+     4294967296,
+     12884901888
+    ]
+   },
+   "name_description": "A virtual machine",
+   "name_label": "desk",
+   "os_version": {
+    "distro": "Windows",
+    "major": "10",
+    "minor": "0",
+    "name": "Microsoft Windows 11 Pro",
+    "spmajor": "",
+    "uname": "10.0.26300.10251"
+   },
+   "other": {
+    "base_template_name": "Other install media"
+   },
+   "power_state": "Running",
+   "secureBoot": false,
+   "snapshots": [],
+   "tags": [
+    "backup"
+   ]
+  }
+ ]
+}

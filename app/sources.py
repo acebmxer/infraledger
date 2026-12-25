@@ -1,0 +1,1062 @@
+"""Sources: the systems InfraLedger reads, how each is reached, and how it is doing."""
+
+from __future__ import annotations
+
+import datetime as dt
+import ipaddress
+import re
+import uuid
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+from functools import partial
+from types import ModuleType
+from typing import NamedTuple
+from urllib.parse import urlsplit
+
+from sqlalchemy import ColumnElement, Select, exists, func, or_, select
+from sqlalchemy import delete as sql_delete
+from sqlalchemy.orm import Session, aliased
+
+from app import credentials, sample
+from app.collectors import (
+    ad,
+    device,
+    discovery,
+    kubernetes,
+    ldap,
+    nut,
+    proxmox,
+    recorder,
+    ssh,
+    tls,
+    unifi,
+    vmware,
+    xo,
+)
+from app.collectors.api_systems import System
+from app.collectors.base import CollectorError, Observed, WayRead
+from app.collectors.ways import WAYS, Way
+from app.config import Settings
+from app.crypto import DecryptionError
+from app.known import seen_by_others
+from app.models import Asset, Credential, Identifier, Source, SourceRecord, SourceWay, SyncRun
+from app.security import utcnow
+
+
+class SourceError(ValueError):
+    """The source cannot be saved or deleted; the message is shown to the person."""
+
+
+@dataclass(frozen=True)
+class Kind:
+    label: str
+    # What adding one is called, and what it is for.
+    action: str
+    about: str
+    collector: ModuleType
+    # The kinds of stored login it can sign in with. None: it needs no login.
+    logins: tuple[str, ...]
+    # The page in docs/ that explains it.
+    guide: str
+    interval: int = 60
+    # When sources disagree on a field, the lowest rank is shown.
+    rank: int = 100
+    # Reports changes as they happen.
+    live: bool = False
+    # One device per source, which may just be switched off.
+    single: bool = False
+    # Where its web address looks like this. Without: it is reached in a way of its own.
+    url: str = ""
+    # May also be read unencrypted.
+    plain: bool = False
+    url_hint: str = "The server's own web page on your network."
+    # Without a web address: the port that it usually has.
+    port: int = 0
+    # Which stored login it needs.
+    login_hint: str = ""
+    # The setting for how many days something is kept, if it has one.
+    after: str = ""
+    # What a sync learns about the source itself, by its name in the status, for its page.
+    shows: Mapping[str, str] = field(default_factory=dict)
+    # What it lists is really there. An account of a computer says nothing about that: it
+    # stays behind when the computer is gone.
+    proof: bool = True
+
+
+KINDS = {
+    "xo": Kind(
+        "Xen Orchestra",
+        "Add Xen Orchestra",
+        "Hosts, virtual machines, storage, networks and backup jobs of XCP-ng pools.",
+        xo,
+        ("token",),
+        "xen-orchestra.md",
+        live=True,
+        url="https://xo.example.com",
+        plain=True,
+        url_hint="With http:// the token travels unencrypted.",
+        login_hint="The token of a user that may only read.",
+        after="retire_devices_after_days",
+    ),
+    "proxmox": Kind(
+        "Proxmox VE",
+        "Add Proxmox VE",
+        "The nodes of a Proxmox VE cluster or of a single server, with their virtual machines, "
+        "containers, storage, networks and backup jobs.",
+        proxmox,
+        ("token",),
+        "proxmox.md",
+        url="https://192.0.2.1:8006",
+        url_hint="Any node of the cluster, on your network. Its web page usually has :8006 at the "
+        "end.",
+        login_hint='An API token, stored as "API token or key" in the form user@realm!name=secret.',
+        after="retire_devices_after_days",
+        shows={"cluster": "Cluster", "version": "Version", "offline": "Nodes that are offline"},
+    ),
+    "vmware": Kind(
+        "VMware",
+        "Add VMware",
+        "Hosts, virtual machines, storage and networks of a vCenter Server or a single ESXi host.",
+        vmware,
+        ("password",),
+        "vmware.md",
+        url="https://vcenter.example.com",
+        url_hint="The vCenter Server, which knows all of its hosts, or a single ESXi host.",
+        login_hint="A user with the role Read-only.",
+        after="retire_devices_after_days",
+        shows={"product": "Product", "offline": "Hosts that do not answer"},
+    ),
+    "kubernetes": Kind(
+        "Kubernetes",
+        "Add Kubernetes",
+        "The nodes of a Kubernetes cluster, and what runs on it.",
+        kubernetes,
+        ("token",),
+        "kubernetes.md",
+        # The nodes tell more about themselves in any other way.
+        rank=370,
+        url="https://192.0.2.1:6443",
+        url_hint="The API server of the cluster, usually with :6443 at the end.",
+        login_hint='The token of a service account that may only view, stored as "API token or '
+        'key".',
+        after="retire_devices_after_days",
+        shows={"version": "Version", "pods": "Pods", "volumes": "Persistent volumes"},
+    ),
+    "unifi": Kind(
+        "UniFi",
+        "Add UniFi",
+        "Every gateway, switch and access point that a UniFi console manages, with its networks, "
+        "Wi-Fi and connected clients.",
+        unifi,
+        ("token",),
+        "unifi.md",
+        # What a device tells itself, over SSH or SNMP, is fuller where both have it.
+        rank=350,
+        url="https://192.0.2.1",
+        url_hint="The console's own web page on your network, not unifi.ui.com. A UniFi Network "
+        "server of your own usually has :8443 at the end.",
+        login_hint='An API key, stored as "API token or key". Make it as an admin that may only '
+        "view.",
+    ),
+    "device": Kind(
+        "Device",
+        "Add a device",
+        "A computer, server, NAS, switch, access point, printer or other device, read in every "
+        "way it offers.",
+        device,
+        (),
+        "devices.md",
+        interval=240,
+        rank=200,
+        single=True,
+    ),
+    "ad": Kind(
+        "Active Directory",
+        "Add an Active Directory domain",
+        "Users, groups, computers, organisational units, group policies and DNS of a domain.",
+        ad,
+        ("password",),
+        "active-directory.md",
+        rank=400,
+        proof=False,
+        login_hint="An ordinary user of the domain without any other rights, as name@example.com.",
+        after="forget_people_after_days",
+    ),
+    "nut": Kind(
+        "UPS units (NUT)",
+        "Add UPS units",
+        "Every UPS that a server with Network UPS Tools looks after, such as a NAS or a computer "
+        "with a UPS on its USB port.",
+        nut,
+        (),
+        "ups.md",
+        interval=240,
+        rank=360,
+        port=3493,
+        shows={"version": "Version of the server"},
+    ),
+    "discovery": Kind(
+        "Network discovery",
+        "Look for devices in a network",
+        "Lists what is in the address ranges you enter and how each device can be read, to set it "
+        "up from there.",
+        discovery,
+        (),
+        "discovery.md",
+        interval=1440,
+        rank=900,
+    ),
+}
+
+# In the form, for a way that is read without a login.
+NO_LOGIN = "none"
+
+# How a domain controller is reached. Both are encrypted.
+DIRECTORY_WAYS = {
+    "signed": "LDAP, encrypted by the sign-in (port 389)",
+    "ldaps": "LDAPS, with the server's certificate (port 636)",
+}
+
+INTERVALS = {
+    15: "Every 15 minutes",
+    30: "Every 30 minutes",
+    60: "Every hour",
+    240: "Every 4 hours",
+    1440: "Every day",
+}
+_MAX_NAME = 100
+_MAX_DAYS = 3650
+_TOKEN_WARNING = dt.timedelta(days=14)
+
+
+def collector(source: Source) -> ModuleType:
+    return KINDS[source.kind].collector
+
+
+def open_client(db: Session, source: Source, settings: Settings):
+    """A connection for the collector, signed in with the stored login."""
+    if source.kind == "device":
+        return device.Client([_line(source, way, settings) for way in source.ways])
+    if source.kind == "discovery":
+        return discovery.connect(source.settings | {"seen": seen_by_others(db)}, {})
+    given: dict[str, str] = {}
+    if source.credential_id is not None:
+        given = _login(db.get_one(Credential, source.credential_id), settings)
+    return collector(source).connect(source.settings, given)
+
+
+def take_sample(db: Session, source: Source, settings: Settings) -> str:
+    """Reads a device once more, and gives what it answered as a text, without names,
+    addresses, serial numbers and logins. Nothing of it is kept."""
+    try_again(source)
+    logins = []
+    for way in source.ways:
+        if way.used and way.credential:
+            try:
+                logins.append(_login(way.credential, settings))
+            except CollectorError:
+                pass  # then it is not read either
+    objects: list[Observed] = []
+    error = ""
+    with recorder.recording() as kept, open_client(db, source, settings) as client:
+        try:
+            listing = device.read(client)
+            objects, error = listing.objects, " ".join(listing.problems)
+            ways = listing.ways
+        except CollectorError as exc:
+            error, ways = str(exc), exc.ways or {}
+    # What was told before helps to know what to take out.
+    for outcome in ways.values():
+        objects += outcome.said or []
+    for way in source.ways:
+        objects += device.unpack(way.said)
+    # A refused login counts here too, so that the next sync does not try it at once.
+    remember(source, {key: one for key, one in ways.items() if one.refused})
+    if not kept:
+        raise CollectorError(error or "The device answered nothing.")
+    names = [source.name, *(way_host(source, way) for way in source.ways)]
+    about = next((one for one in objects if one.external_id == device.SELF), None)
+    return sample.make(kind_words(source), kept, objects, about, logins, names, error)
+
+
+def _login(login: Credential, settings: Settings) -> dict[str, str]:
+    try:
+        return login.public | credentials.read_secrets(login, settings.secret_key)
+    except DecryptionError as exc:
+        raise CollectorError(
+            f"The stored login {login.name} cannot be opened with the current key file."
+        ) from exc
+
+
+# ---- the ways of a device ----
+
+# A refused login is tried once more after this, and then not again by itself: devices and
+# firewalls lock out who keeps trying.
+_AFTER_REFUSAL = dt.timedelta(days=1)
+_REFUSALS = 2
+
+
+def _line(source: Source, way: SourceWay, settings: Settings) -> device.Line:
+    before = device.unpack(way.said)
+    if not way.used:
+        return device.Line(way.way, None, before)
+    if waits := waiting_login(way):
+        return device.Line(way.way, None, before, waits)
+    how = {"host": source.settings["host"]} | way.settings
+    try:
+        login = _login(way.credential, settings) if way.credential else {}
+    except CollectorError as exc:
+        return device.Line(way.way, None, before, str(exc))
+    return device.Line(way.way, partial(WAYS[way.way].module.connect, how, login), before)
+
+
+def waiting_login(way: SourceWay) -> str:
+    """Why this login is not tried now, or empty when it can be."""
+    if not way.refusals or way.credential is None:
+        return ""
+    return _waits(way.error, way.refusals, way.refused_at, way.credential)
+
+
+def _waits(error: str, refusals: int, refused_at: dt.datetime, login: Credential) -> str:
+    if login.changed_at > refused_at:
+        return ""
+    if refusals < _REFUSALS:
+        if utcnow() - refused_at >= _AFTER_REFUSAL:
+            return ""
+        return (
+            f"{error} To not get locked out, it is tried again only a day later, or when "
+            "someone changes the login or syncs by hand."
+        )
+    return (
+        f"{error} To not get locked out, it is not tried again by itself. Change the login, "
+        "or sync by hand."
+    )
+
+
+def note_refusal(source: Source, error: str) -> None:
+    """A source with one login: it was refused. The next good read clears this."""
+    before = source.status.get("refused") or {"times": 0}
+    source.status = source.status | {
+        "refused": {
+            "times": before["times"] + 1,
+            "at": utcnow().isoformat(),
+            "error": error,
+        }
+    }
+
+
+def forget_refusal(source: Source) -> None:
+    source.status = {key: value for key, value in source.status.items() if key != "refused"}
+
+
+def waiting_source(db: Session, source: Source) -> str:
+    """Why a source with one login is not read by itself now, or empty when it is."""
+    refused = source.status.get("refused")
+    if not refused or source.credential_id is None:
+        return ""
+    login = db.get_one(Credential, source.credential_id)
+    at = dt.datetime.fromisoformat(refused["at"])
+    return _waits(refused["error"], refused["times"], at, login)
+
+
+def try_again(source: Source) -> None:
+    """A person asked for it, so logins that were refused are tried too."""
+    forget_refusal(source)
+    for way in source.ways:
+        way.refusals = 0
+
+
+def remember(
+    source: Source,
+    outcomes: Mapping[str, WayRead],
+    tidy: Callable[[object], object] = lambda value: value,
+) -> None:
+    """Keep what each way told, or how it failed."""
+    now = utcnow()
+    for way in source.ways:
+        outcome = outcomes.get(way.way)
+        if outcome is None:
+            continue
+        if outcome.outdated:
+            way.said = way.read_at = None
+        if not outcome.tried:
+            continue
+        way.error = str(tidy(outcome.error))[:2000]
+        if outcome.said is not None:
+            way.said, way.read_at = tidy(device.pack(outcome.said)), now
+        if outcome.refused:
+            way.refusals, way.refused_at = way.refusals + 1, now
+        elif not outcome.error:
+            way.refusals = 0
+
+
+def origins(source: Source) -> list[device.Origin]:
+    """Where each detail of a device comes from, by what its ways told last."""
+    ways = sorted(source.ways, key=lambda way: (not way.used, WAYS[way.way].rank))
+    told: list[tuple[str, Observed, bool]] = []
+    for way in ways:
+        one = next((o for o in device.unpack(way.said) if o.external_id == device.SELF), None)
+        if one:
+            told.append((way.way, one, way.used and not way.error))
+    return device.origins(told)
+
+
+def kind_words(source: Source) -> str:
+    """What kind of source it is; for a device with the ways in which it is read."""
+    label = KINDS[source.kind].label
+    used = [way_words(way) for way in source.ways if way.used]
+    return f"{label} ({', '.join(sorted(used))})" if used else label
+
+
+def way_words(way: SourceWay) -> str:
+    """What a way is called, with the system that was chosen for it."""
+    known = WAYS[way.way]
+    chosen = known.choices.get(way.settings.get("system", ""))
+    return f"{known.label} for {chosen.label}" if chosen else known.label
+
+
+def way_host(source: Source, way: SourceWay) -> str:
+    """Where this way is asked: at the address of the device, or one of its own."""
+    return way.settings.get("host") or source.settings["host"]
+
+
+def address(source: Source) -> str:
+    """Where it is, as an admin typed it."""
+    given = source.settings
+    if "url" in given:
+        return given["url"]
+    if source.kind == "discovery":
+        return given["ranges"]
+    if source.kind == "device":
+        return given["host"]
+    host = f"[{given['host']}]" if ":" in given["host"] else given["host"]
+    usual = KINDS[source.kind].port or ldap.PORTS[given["secure"]]
+    return given["host"] if given["port"] == usual else f"{host}:{given['port']}"
+
+
+# ---- settings ----
+
+
+def _check_url(raw: str, example: str, schemes: Sequence[str]) -> str:
+    raw = raw.strip()
+    try:
+        parts = urlsplit(raw if "://" in raw else f"https://{raw}")
+        port = parts.port
+    except ValueError as exc:
+        raise SourceError("The address is not a web address.") from exc
+    host = parts.hostname or ""
+    if (
+        parts.scheme not in schemes
+        or not host
+        or not (raw.isascii() and raw.isprintable())
+        or " " in raw
+    ):
+        raise SourceError(f"The address must look like {example}.")
+    if parts.username is not None or parts.query or parts.fragment or parts.path not in ("", "/"):
+        raise SourceError(f"The address must be only the server, like {example}.")
+    host = f"[{host}]" if ":" in host else host
+    return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
+
+
+_HOST = re.compile(r"[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?")
+
+
+def _check_host(raw: str, port: int) -> tuple[str, int]:
+    """A name or address, with a port behind it if it is not the usual one."""
+    raw = raw.strip()
+    wrong = SourceError("The address must be a name or an IP address, like 192.0.2.10.")
+    try:
+        return str(ipaddress.ip_address(raw.strip("[]"))), port
+    except ValueError:
+        pass
+    host, colon, number = raw.rpartition(":")
+    if colon:
+        if not (number.isascii() and number.isdigit() and 1 <= int(number) <= 65535):
+            raise wrong
+        raw, port = host, int(number)
+        try:
+            return str(ipaddress.ip_address(raw.strip("[]"))), port
+        except ValueError:
+            pass
+    if not _HOST.fullmatch(raw) or re.fullmatch(r"[\d.]+", raw):
+        raise wrong
+    return raw.lower(), port
+
+
+def _where(source: Source, given: Mapping[str, str]) -> dict[str, object]:
+    """How this kind of source is reached, from a submitted form."""
+    kind = KINDS[source.kind]
+    if kind.url:
+        schemes = ("http", "https") if kind.plain else ("https",)
+        return {"url": _check_url(given.get("url", ""), kind.url, schemes)}
+    if source.kind == "discovery":
+        look = given.get("look", "search")
+        if look not in discovery.LOOKS:
+            raise SourceError("Choose how to look from the list.")
+        try:
+            found = discovery.parse_ranges(given.get("ranges", ""), look)
+        except ValueError as exc:
+            raise SourceError(str(exc)) from exc
+        return {"ranges": ", ".join(map(str, found)), "look": look}
+    if source.kind == "device":
+        host, port = _check_host(given.get("address", ""), 0)
+        if port:
+            raise SourceError("Enter only the address there, and the port with its way below.")
+        return {"host": host}
+    if kind.port:
+        host, port = _check_host(given.get("address", ""), kind.port)
+        return {"host": host, "port": port}
+    secure = given.get("secure", "")
+    if secure not in DIRECTORY_WAYS:
+        raise SourceError("Choose how to connect from the list.")
+    host, port = _check_host(given.get("address", ""), ldap.PORTS[secure])
+    return {"host": host, "port": port, "secure": secure}
+
+
+def told_device(source: Source | None) -> Observed | None:
+    """What a device is, as far as its ways have told."""
+    told = []
+    for way in sorted(source.ways if source else (), key=lambda way: WAYS[way.way].rank):
+        told += [one for one in device.unpack(way.said) if one.external_id == device.SELF]
+    return device.combine(told) if told else None
+
+
+def fitting_ways(source: Source | None) -> dict[str, Way]:
+    """The ways that this device can offer: all of them while nothing is known about it."""
+    one = told_device(source)
+    return {key: way for key, way in WAYS.items() if device.fits(way, one)}
+
+
+def fitting_choices(source: Source | None) -> dict[str, dict[str, System]]:
+    """By way: the systems that this device can run, and the one that is chosen now."""
+    one = told_device(source)
+    chosen = {way.way: way.settings.get("system") for way in (source.ways if source else ())}
+    return {
+        key: {
+            name: choice
+            for name, choice in way.choices.items()
+            if name in device.choices(way, one) or name == chosen.get(key)
+        }
+        for key, way in WAYS.items()
+        if way.choices
+    }
+
+
+def _check_ways(
+    db: Session, source: Source, given: Mapping[str, str]
+) -> dict[str, tuple[Credential | None, dict[str, object]]]:
+    """The login of each way that was filled in, and how the device is reached there."""
+    found = {}
+    source_host, _ = _check_host(given.get("address", ""), 0)
+    # Another address can be another device.
+    moved = (source.settings or {}).get("host") != given.get("address", "").strip()
+    for key, way in (WAYS if moved else fitting_ways(source)).items():
+        chosen = given.get(f"{key}_credential_id", "")
+        if not chosen:
+            continue
+        alone = way.open and chosen == NO_LOGIN
+        login = None if alone else _chosen_login(db, chosen, way.logins)
+        system = _check_system(way, given.get(f"{key}_system", ""), login)
+        settings: dict[str, object] = {"port": _check_port(given, key, way.usual_port(system))}
+        if way.board and (own := given.get(f"{key}_address", "").strip()):
+            host, port = _check_host(own, 0)
+            if port:
+                raise SourceError(f"Enter the port for {way.label} in its own field.")
+            if host != source_host:
+                settings["host"] = host
+        if system:
+            settings["system"] = system
+        if alone:
+            settings["open"] = True
+        found[key] = (login, settings)
+    if not found:
+        raise SourceError("Choose at least one way to read it.")
+    return found
+
+
+def _chosen_login(db: Session, chosen: str, kinds: Sequence[str]) -> Credential:
+    login = None
+    try:
+        login = db.get(Credential, uuid.UUID(chosen))
+    except ValueError:
+        pass
+    if login is None or login.kind not in kinds:
+        raise SourceError("Choose a stored login from the list.")
+    return login
+
+
+def _check_system(way: Way, chosen: str, login: Credential | None) -> str:
+    if not way.choices or login is None:
+        return ""
+    if chosen not in way.choices:
+        raise SourceError(f"Choose the system for {way.label} from the list.")
+    system = way.choices[chosen]
+    if login.kind not in system.logins:
+        kinds = " or ".join(f'"{credentials.KINDS[kind][0]}"' for kind in system.logins)
+        raise SourceError(f"{system.label} needs a stored login of the kind {kinds}.")
+    return chosen
+
+
+def _check_port(given: Mapping[str, str], key: str, usual: int) -> int:
+    raw = given.get(f"{key}_port", "").strip()
+    if not raw:
+        return usual
+    if not (raw.isascii() and raw.isdigit() and len(raw) < 6 and 1 <= int(raw) <= 65535):
+        raise SourceError(f"The port for {WAYS[key].label} must be from 1 to 65535.")
+    return int(raw)
+
+
+def _set_ways(
+    source: Source,
+    chosen: Mapping[str, tuple[Credential | None, dict[str, object]]],
+    moved: bool,
+) -> None:
+    here = {way.way: way for way in source.ways}
+    for key, way in here.items():
+        if key in chosen:
+            continue
+        if moved or way.said is None:
+            source.ways.remove(way)
+        else:
+            # What it told stays recorded: that it is not read says nothing about the device.
+            way.credential, way.error, way.refusals = None, "", 0
+            way.settings = {name: value for name, value in way.settings.items() if name != "open"}
+    for key, (login, settings) in chosen.items():
+        way = here.get(key)
+        if way is None:
+            source.ways.append(way := SourceWay(way=key, settings={}, error="", refusals=0))
+        # A management board can have an address of its own.
+        elsewhere = way.settings.get("host") != settings.get("host")
+        if moved or elsewhere:
+            way.said = way.read_at = None
+        other = elsewhere or way.settings.get("system") != settings.get("system")
+        if moved or other or way.settings.get("port") != settings["port"]:
+            way.settings = settings  # what was trusted belongs to one address
+        elif way.settings.get("open") != settings.get("open"):
+            kept = {name: value for name, value in way.settings.items() if name != "open"}
+            way.settings = kept | settings
+        if moved or other or way.credential is not login:
+            way.error, way.refusals = "", 0
+        way.credential = login
+    source.rank = min(WAYS[key].rank for key in chosen)
+
+
+def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
+    """Put a submitted form's values on ``source``, or refuse them all."""
+    name = given.get("name", "").strip()
+    if not 1 <= len(name) <= _MAX_NAME:
+        raise SourceError(f"A name needs 1 to {_MAX_NAME} characters.")
+    taken = db.scalar(select(Source.id).where(func.lower(Source.name) == name.lower()))
+    if taken is not None and taken != source.id:
+        raise SourceError(f"There is already a source named {name}.")
+    kind = KINDS[source.kind]
+    where = _where(source, given)
+    login = None
+    if kind.logins:
+        login = _chosen_login(db, given.get("credential_id", ""), kind.logins)
+    ways = _check_ways(db, source, given) if source.kind == "device" else {}
+    interval = given.get("interval_minutes", "")
+    if interval not in map(str, INTERVALS):
+        raise SourceError("Choose how often to sync from the list.")
+    after = kind.after
+    days = given.get(after, "").strip() if after else ""
+    if days and not (days.isascii() and days.isdigit() and 1 <= int(days) <= _MAX_DAYS):
+        raise SourceError(f"The number of days must be from 1 to {_MAX_DAYS}, or empty.")
+
+    before = source.settings or {}
+    changed = where | {"interval_minutes": int(interval)}
+    if after:
+        changed[after] = int(days) if days else None
+    same = all(before.get(key) == value for key, value in where.items())
+    # A trusted certificate belongs to one address.
+    if same and before.get("certificate"):
+        changed["certificate"] = before["certificate"]
+    if ways:
+        _set_ways(source, ways, moved=not same)
+    source.name, source.settings = name, changed
+    source.credential_id = login.id if login else None
+
+
+def create(db: Session, kind: str, given: Mapping[str, str]) -> Source:
+    if kind not in KINDS:
+        raise SourceError("Choose a kind of source from the list.")
+    source = Source(kind=kind, rank=KINDS[kind].rank)
+    with db.no_autoflush:
+        _checked(db, source, given)
+    db.add(source)
+    db.flush()
+    return source
+
+
+def update(db: Session, source: Source, given: Mapping[str, str]) -> None:
+    before = address(source), source.credential_id
+    with db.no_autoflush:
+        _checked(db, source, given)
+    if (address(source), source.credential_id) != before:
+        forget_refusal(source)
+    db.flush()
+
+
+@dataclass(frozen=True)
+class Offer:
+    """What a server shows to prove who it is, for an admin to look at."""
+
+    # The setting it is kept in once trusted.
+    key: str
+    value: str
+    fingerprint: str
+    about: tuple[tuple[str, str], ...]
+
+
+def way_of(source: Source, key: str) -> SourceWay | None:
+    """One of its ways that can be read now."""
+    return next((way for way in source.ways if way.way == key and way.used), None)
+
+
+def offer(source: Source, way: SourceWay | None = None) -> Offer:
+    """What the server shows now, for one way of a device. No login is sent to it."""
+    if way is not None and WAYS[way.way].proof == "host_key":
+        found = ssh.fetch_key(source.settings["host"], way.settings["port"])
+        return Offer("host_key", found.line, found.fingerprint, (("Kind of key", found.kind),))
+    if "url" in source.settings:
+        cert = tls.fetch(source.settings["url"])
+    else:
+        host = way_host(source, way) if way else source.settings["host"]
+        port = (way or source).settings["port"]
+        cert = tls.fetch(f"tls://{f'[{host}]' if ':' in host else host}:{port}")
+    about = (("For", cert.subject), ("Valid until", cert.expires))
+    return Offer("certificate", cert.pem, cert.fingerprint, about)
+
+
+def trust(source: Source, offered: Offer, way: SourceWay | None = None) -> None:
+    into = source if way is None else way
+    into.settings = into.settings | {offered.key: offered.value}
+
+
+def trusted(what: Source | SourceWay) -> str:
+    """In words, what it must show, or empty when nothing was trusted by hand."""
+    if what.settings.get("certificate"):
+        cert = tls.describe(what.settings["certificate"])
+        return f"{cert.subject}, until {cert.expires}"
+    if what.settings.get("host_key"):
+        found = ssh.describe(what.settings["host_key"])
+        return f"{found.kind}, {found.fingerprint}"
+    return ""
+
+
+def has_records(db: Session, source: Source) -> bool:
+    """Whether anything recorded came from it. A list of what was found does not count."""
+    return db.scalar(
+        select(
+            exists().where(SourceRecord.source_id == source.id, SourceRecord.asset_id.is_not(None))
+        )
+    )
+
+
+def delete(db: Session, source: Source) -> None:
+    """Only a source that never recorded anything: the history refers to the others."""
+    if has_records(db, source):
+        raise SourceError(
+            "This source is part of the history, so it cannot be deleted. Turn it off instead."
+        )
+    if db.scalar(
+        select(exists().where(SyncRun.source_id == source.id, SyncRun.state == "running"))
+    ):
+        raise SourceError("A sync of this source is running. Try again when it is done.")
+    for table in (SourceRecord, SyncRun):
+        db.execute(sql_delete(table).where(table.source_id == source.id))
+    db.flush()
+    db.delete(source)
+
+
+# ---- how it is doing ----
+
+
+def seen_elsewhere() -> ColumnElement[bool]:
+    """For a query of records: whether another source has seen the same thing since. Only
+    an account in a directory proves an account, and it proves nothing else."""
+    other, by, own = aliased(SourceRecord), aliased(Source), aliased(Source)
+    proof = [key for key, kind in KINDS.items() if kind.proof]
+    return exists().where(
+        other.asset_id == SourceRecord.asset_id,
+        other.source_id != SourceRecord.source_id,
+        other.source_id == by.id,
+        by.enabled,
+        own.id == SourceRecord.source_id,
+        or_(by.kind.in_(proof), by.kind == own.kind),
+        other.missing_since.is_(None),
+        other.gone_at.is_(None),
+        other.last_seen_at > SourceRecord.missing_since,
+    )
+
+
+def missing_records(source_id: int) -> Select:
+    """Records of things in service that a complete read lacked."""
+    return (
+        select(SourceRecord)
+        .join(Asset, Asset.id == SourceRecord.asset_id)
+        .where(
+            SourceRecord.source_id == source_id,
+            SourceRecord.missing_since.is_not(None),
+            SourceRecord.gone_at.is_(None),
+            Asset.status == "active",
+            ~seen_elsewhere(),
+        )
+    )
+
+
+def waiting_records(source_id: int) -> Select:
+    """Those that stay so until a person decides. After one miss a second look follows."""
+    return missing_records(source_id).where(SourceRecord.missing_runs != 1)
+
+
+def _retired(db: Session, source: Source) -> bool:
+    """Whether everything it ever reported is out of service."""
+    states = db.scalars(
+        select(Asset.status)
+        .join(SourceRecord, SourceRecord.asset_id == Asset.id)
+        .where(SourceRecord.source_id == source.id, Asset.kind.not_in(("network", "storage")))
+        .where(~SourceRecord.external_id.startswith("vm:"))
+    ).all()
+    return bool(states) and "active" not in states
+
+
+def last_run(db: Session, source: Source) -> SyncRun | None:
+    return db.scalar(
+        select(SyncRun).where(SyncRun.source_id == source.id).order_by(SyncRun.id.desc()).limit(1)
+    )
+
+
+def last_finished(db: Session, source: Source) -> SyncRun | None:
+    return db.scalar(
+        select(SyncRun)
+        .where(SyncRun.source_id == source.id, SyncRun.finished_at.is_not(None))
+        .order_by(SyncRun.id.desc())
+        .limit(1)
+    )
+
+
+def token_expires(source: Source) -> dt.datetime | None:
+    raw = source.status.get("token_expires")
+    return dt.datetime.fromisoformat(raw) if raw else None
+
+
+def problems(db: Session, source: Source) -> list[tuple[str, str]]:
+    """What needs someone's attention: ("crit" or "warn", words)."""
+    if not source.enabled:
+        return []
+    now = utcnow()
+    found = []
+    last = last_finished(db, source)
+    kind = KINDS[source.kind]
+    if kind.single and _retired(db, source):
+        return []  # what it reads is gone, and someone said so
+    old = "crit"
+    if last and last.state == "failed":
+        # A single device that does not answer is often only switched off.
+        old = "warn" if kind.single else "crit"
+        why = waiting_source(db, source) or last.error
+        found.append((old, f"The last sync failed. {why}"))
+    elif last and last.state == "partial":
+        found.append(("warn", f"The last sync did not read everything. {last.error}"))
+    allowed = dt.timedelta(minutes=max(3 * source.settings["interval_minutes"], 60))
+    if now - (source.last_success_at or source.created_at) > allowed:
+        found.append((old, "It has not been read completely for a while: what is shown is old."))
+    waiting = db.scalar(select(func.count()).select_from(waiting_records(source.id).subquery()))
+    if waiting:
+        found.append(
+            (
+                "warn",
+                f"{waiting} {'item is' if waiting == 1 else 'items are'} no longer listed there. "
+                "They stay in service until someone confirms that they are gone.",
+            )
+        )
+    expires = token_expires(source)
+    if expires and expires - now < _TOKEN_WARNING:
+        day = expires.date().isoformat()
+        words = f"expired on {day}" if expires <= now else f"expires on {day}"
+        found.append(("warn", f"Its token {words}. Make a new one and put it in the stored login."))
+    return found
+
+
+def how_it_looks(source: Source) -> str:
+    """For a network discovery."""
+    return source.settings.get("look", "search")
+
+
+# ---- what was found, and how it can be read ----
+
+
+def suggested(raw: str) -> dict[str, str]:
+    """The ways in a list like ``ssh,api:opnsense``, each with its system or nothing. What
+    is not known is left out: the list can come from a web address."""
+    found = {}
+    for one in raw.split(","):
+        key, _, system = one.partition(":")
+        if key in WAYS and (not system or system in WAYS[key].choices):
+            found[key] = system
+    return found
+
+
+class Suggestion(NamedTuple):
+    """A kind of source that fits something that was found."""
+
+    kind: str
+    label: str
+    # With the port, when it is not the usual one of the web.
+    address: str
+
+
+class Found(NamedTuple):
+    """Something that answered, or that a controller sees."""
+
+    record: SourceRecord
+    address: str
+    name: str
+    ports: str
+    # (its page, its name) when it is recorded already
+    owner: tuple[str, str] | None
+    card: str = ""
+    maker: str = ""
+    model: str = ""
+    # In words, all that fit.
+    fitting: str = ""
+    # Those of them that nothing uses yet: ways of a device, as suggested() reads them, and
+    # sources of their own.
+    ways: str = ""
+    kinds: tuple[Suggestion, ...] = ()
+    # The source of the kind "device" that reads it already.
+    reader: int | None = None
+
+
+class _Used:
+    """What is read already, by address, by name and by asset."""
+
+    def __init__(self, db: Session) -> None:
+        self._used: dict[object, set[str]] = {}
+        self._readers: dict[object, int] = {}
+        sources = {source.id: source for source in db.scalars(select(Source).order_by(Source.id))}
+        for source in sources.values():
+            given = source.settings
+            host = urlsplit(given.get("url", "")).hostname or given.get("host", "")
+            self._add(host, source)
+            for way in source.ways:
+                self._add(way_host(source, way), source)
+        # Something with several addresses is read at one of them.
+        rows = db.execute(
+            select(SourceRecord.asset_id, SourceRecord.source_id, SourceRecord.external_id)
+            .join(Asset, Asset.id == SourceRecord.asset_id)
+            .where(Asset.kind == "device", SourceRecord.gone_at.is_(None))
+        )
+        for asset_id, source_id, external_id in rows:
+            source = sources[source_id]
+            if source.kind != "device" or external_id == device.SELF:
+                self._add(asset_id, source)
+
+    def _add(self, key: object, source: Source) -> None:
+        if not key:
+            return
+        ways = {way.way for way in source.ways if way.used}
+        self._used.setdefault(key, set()).update(ways or {f"kind:{source.kind}"})
+        if source.kind == "device":
+            self._readers.setdefault(key, source.id)
+
+    def there(self, *keys: object) -> tuple[set[str], int | None]:
+        """The ways and kinds in use, and the source that reads it as a device."""
+        used = set().union(*(self._used.get(key, ()) for key in keys))
+        return used, next((self._readers[key] for key in keys if key in self._readers), None)
+
+
+def _suggest(
+    fitting: str, address: str, used: Collection[str]
+) -> tuple[str, str, tuple[Suggestion, ...]]:
+    """(all in words, the ways that nothing uses yet, the kinds that nothing uses yet)"""
+    words, ways, kinds = [], [], []
+    for one in filter(None, fitting.split(",")):
+        key, _, more = one.partition(":")
+        if key == "kind":
+            kind, _, port = more.partition(":")
+            if kind not in KINDS:
+                continue
+            words.append(KINDS[kind].label)
+            if address and f"kind:{kind}" not in used:
+                where = f"{address}:{port}" if port else address
+                kinds.append(Suggestion(kind, KINDS[kind].label, where))
+        elif key in suggested(one):
+            chosen = WAYS[key].choices.get(more)
+            words.append(f"{WAYS[key].label} for {chosen.label}" if chosen else WAYS[key].label)
+            if key not in used:
+                ways.append(one)
+    return ", ".join(sorted(words, key=str.lower)), ",".join(ways), tuple(kinds)
+
+
+def found_devices(db: Session, records: Sequence[SourceRecord]) -> dict[str, list]:
+    """What a network discovery or a controller found: ``new``, and ``known`` with the asset
+    or the source that already has the address or the network card."""
+    owners: dict[str, tuple[str, str]] = {}
+    for source in db.scalars(select(Source).order_by(Source.id)):
+        if host := source.settings.get("host"):
+            for one in (host, *(way_host(source, way) for way in source.ways)):
+                owners[one] = (f"/sources/{source.id}", source.name)
+    rows = db.execute(
+        select(
+            Asset.id,
+            Asset.name,
+            Asset.shown["ip_address"].astext,
+            Asset.shown["mac_address"].astext,
+        ).where(
+            Asset.status == "active",
+            or_(Asset.shown.has_key("ip_address"), Asset.shown.has_key("mac_address")),
+        )
+    )
+    for asset_id, name, *addresses in rows:
+        for one in ", ".join(filter(None, addresses)).split(", "):
+            owners[one] = (f"/assets/{asset_id}", name)
+    used = _Used(db)
+    cards = db.execute(
+        select(Identifier.value, Asset.id, Asset.name)
+        .join(SourceRecord, SourceRecord.id == Identifier.source_record_id)
+        .join(Asset, Asset.id == SourceRecord.asset_id)
+        .where(Identifier.kind.in_(("mac", "board")))
+        .where(Asset.status == "active", SourceRecord.gone_at.is_(None))
+    )
+    for card, asset_id, name in cards:
+        owners.setdefault(card, (f"/assets/{asset_id}", name))
+    result: dict[str, list] = {"new": [], "known": []}
+    for record in records:
+        facts = dict(record.raw["facts"])
+        card = facts.get("MAC address", "")
+        address = facts.get("Address") or ("" if card else record.external_id)
+        name = facts.get("Name", "")
+        if card and "Ways" not in facts:
+            owner = owners.get(card)  # a controller always knows it
+        else:
+            owner = owners.get(address) or owners.get(card) or owners.get(name.lower())
+        asset = owner[0].removeprefix("/assets/") if owner else ""
+        there, reader = used.there(address, name.lower(), int(asset) if asset.isdigit() else None)
+        fitting, ways, kinds = _suggest(facts.get("Ways", ""), address, there)
+        result["known" if owner else "new"].append(
+            Found(
+                record,
+                address,
+                name,
+                facts.get("Ports", ""),
+                owner,
+                card,
+                facts.get("Maker", ""),
+                facts.get("Model", ""),
+                fitting,
+                ways,
+                kinds,
+                reader,
+            )
+        )
+    for rows in result.values():
+        rows.sort(key=lambda one: (not one.address, _in_order(one.address), one.name.lower()))
+    return result
+
+
+def _in_order(address: str) -> tuple[int, int]:
+    """IPv4 before IPv6, and each by number."""
+    found = ipaddress.ip_address(address) if address else ipaddress.ip_address(0)
+    return found.version, int(found)

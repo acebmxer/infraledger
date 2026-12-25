@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_parts.html" import rack_side %}
+{% block title %}Rack view{% endblock %}
+{% block buttons %}<span class="button-row">{% if racks %}{% for key, words in views.items() %}<a class="btn" href="/racks{{ "?side=" ~ key if key }}"{% if key == side %} aria-current="true"{% endif %}>{{ words }}</a>{% endfor %}{% endif %}{% if caller.may("editor") %}<a class="btn btn-primary" href="/assets/new?kind=rack">Add a rack</a>{% endif %}</span>{% endblock %}
+{% block content %}
+{% if racks %}
+<div class="racks">
+  {% for rack, sides in racks %}
+  <section class="card">
+    <h2 class="card-title"><a class="as-typed" href="/assets/{{ rack.id }}">{{ rack.name }}</a>{% if caller.may("editor") %} <a class="btn btn-quiet" href="/assets/{{ rack.id }}/panels/new?side={{ side or "front" }}">Add a panel</a>{% endif %}</h2>
+    {% if rack.shown.location %}<p class="hint rack-about">{{ rack.shown.location }}</p>{% endif %}
+    <div class="rack-sides">
+      {% for one, units, free in sides %}
+      <div>
+        <h3>{{ faces[one] }} <span class="dim">{{ free }} of {{ units|length }} units free</span></h3>
+        {{ rack_side(rack, units, one, caller.may("editor")) }}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<section class="card card-flush"><p class="empty">No rack is recorded yet.{% if caller.may("editor") %} <a href="/assets/new?kind=rack">Add a rack</a>, then put devices and panels in it.{% endif %}</p></section>
+{% endif %}
+{% endblock %}

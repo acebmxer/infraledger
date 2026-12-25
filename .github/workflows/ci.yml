@@ -5,6 +5,9 @@ on:
     branches: [main, dev]
   pull_request:
   workflow_dispatch:
+  # A weakness can become known in a week without changes. Runs on main only.
+  schedule:
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
@@ -27,4 +30,112 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
 
-  # The test, Docker and Trivy jobs are added with the first code.
+  tests:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: infraledger
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U infraledger"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      INFRALEDGER_TEST_DATABASE_URL: postgresql://infraledger:ci-only@localhost:5432/infraledger
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install what lays out the text of a PDF
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest -ra
+
+  samba:
+    name: Active Directory (Samba)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - run: pip install -e ".[dev]"
+
+      - name: Start a domain
+        run: |
+          docker build -t samba tests/samba
+          docker run -d --name samba --hostname dc1 samba
+          timeout 120 sh -c 'until docker exec samba test -e /ready; do sleep 1; done'
+
+      - name: Read it
+        run: |
+          address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' samba)
+          INFRALEDGER_TEST_SAMBA="$address" python -m pytest -ra tests/test_samba.py
+
+      - name: Show the log on failure
+        if: failure()
+        run: docker logs samba
+
+  docker:
+    name: Install from the Compose file
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Start the stack
+        run: |
+          cp docker-compose.yml.example docker-compose.yml
+          docker compose up -d --build --wait --wait-timeout 120
+
+      - name: Use it, restart it, and restore a backup in an empty install
+        run: sh .github/smoke-test.sh
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
+
+  trivy:
+    name: Trivy vulnerability scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the image
+        run: docker build -t infraledger:ci .
+
+      - name: Scan the image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: infraledger:ci
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+
+      # The image scan covers the Python packages as they are installed. This one looks for
+      # secrets that were committed, and mistakes in the Dockerfile.
+      - name: Scan the repository
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          # The test domain runs as root, and is never published.
+          skip-files: tests/samba/Dockerfile

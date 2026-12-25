@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Link {{ asset.name }}{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a></p>{% endblock %}
+{% block content %}
+<form method="get" action="/assets/{{ asset.id }}/links/new" class="filters">
+  <label>{{ asset.name }}
+    <select name="kind">
+      {% for key, words in link_kinds.items() %}<option value="{{ key }}"{% if key == kind %} selected{% endif %}>{{ words[0]|lower }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Search <input type="search" name="q" value="{{ q }}" maxlength="200" autocomplete="off" spellcheck="false"></label>
+  <button type="submit" class="btn">Show</button>
+</form>
+<section class="card card-flush">
+  <h2 class="card-title">{{ asset.name }} {{ link_kinds[kind][0]|lower }}…</h2>
+  {% if results %}
+  <table class="table">
+    <tbody>
+      {% for other in results %}
+      <tr>
+        <td class="long">{{ other.name }}</td><td>{{ kinds[other.kind].label }}</td>
+        <td class="end">
+          <form method="post" action="/assets/{{ asset.id }}/links/new" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="kind" value="{{ kind }}">
+            <input type="hidden" name="other" value="{{ other.id }}">
+            <button type="submit" class="btn btn-quiet">Link</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if results|length == limit %}<p class="empty">Only the first {{ limit }} are shown. Search to find others.</p>{% endif %}
+  {% else %}
+  <p class="empty">{{ "Nothing matches." if q else "There is nothing else in service to link to." }}</p>
+  {% endif %}
+</section>
+{% endblock %}

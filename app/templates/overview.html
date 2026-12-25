@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_parts.html" import changes_table %}
+{% block title %}Overview{% endblock %}
+{% block buttons %}{% if caller.may("editor") %}<a class="btn btn-primary" href="/assets/new">Add an asset</a>{% endif %}{% endblock %}
+{% block content %}
+{% for source, level, words in alerts %}
+<p class="alert {{ 'alert-error' if level == 'crit' else 'alert-warn' }}"><a href="/sources/{{ source.id }}">{{ source.name }}</a>: {{ words }}</p>
+{% endfor %}
+{% if duplicates %}
+<p class="alert alert-warn"><a href="/duplicates">Possible duplicates</a>: {{ duplicates }} {{ "pair waits" if duplicates == 1 else "pairs wait" }} for someone to say whether they are the same thing.</p>
+{% endif %}
+<div class="counts">
+{% for directory in (false, true) if not directory or caller.directory %}
+<section>
+{% if caller.directory %}<h2 class="tiles-title">{{ "Active Directory" if directory else "Assets" }}</h2>{% endif %}
+<div class="tiles{% if directory %} tiles-directory{% endif %}">
+  {% for key, kind in kinds.items() if kind.directory == directory %}
+  <a class="tile" href="/assets?kind={{ key }}">
+    <span class="tile-label">{{ kind.plural }}</span>
+    <span class="tile-value">{{ counts[key].active }}</span>
+    <span class="dim">{{ counts[key].retired }} retired</span>
+  </a>
+  {% endfor %}
+</div>
+</section>
+{% endfor %}
+</div>
+<section class="card card-flush">
+  <h2 class="card-title">Latest changes</h2>
+  {% if changes %}
+  {{ changes_table(changes, change_words, when) }}
+  {% else %}
+  <p class="empty">Nothing is recorded yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

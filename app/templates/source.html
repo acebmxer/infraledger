@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+{% from "_parts.html" import alert_list, origin_table, run_badge, table_close, table_half, table_open %}
+{% block title %}{{ source.name }}{% endblock %}
+{% block head %}{% if busy and request.method == "GET" %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/sources">Sources</a></p>{% endblock %}
+{% block heading %}{{ source.name }}{% if not source.enabled %} <span class="badge">Turned off</span>{% endif %}{% endblock %}
+{% block buttons %}
+<div class="button-row">
+  <a class="btn" href="/export?what=source:{{ source.id }}">Export</a>
+  {% if caller.may("admin") %}<a class="btn" href="/sources/{{ source.id }}/test">Test connection</a><a class="btn" href="/sources/{{ source.id }}/edit">Edit</a>{% endif %}
+  {% if caller.may("editor") and source.enabled %}
+  <form method="post" action="/sources/{{ source.id }}/sync" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="btn btn-primary"{% if busy %} disabled{% endif %}>{{ "Syncing…" if busy else "Sync now" }}</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}
+{% block content %}
+{% set lists_only = source.kind == "discovery" %}
+{{ alert_list(problems) }}
+<div class="flow">
+<div class="columns">
+  <section class="card">
+    <h2 class="card-title">Connection</h2>
+    <dl class="facts">
+      <dt>Kind</dt><dd>{{ kind_words }}</dd>
+      <dt>Address</dt><dd>{{ address }}</dd>
+      {% if caller.may("admin") and login %}<dt>Stored login</dt><dd><a href="/logins/{{ login.id }}">{{ login.name }}</a></dd>{% endif %}
+      {% if expires %}<dt>Token works until</dt><dd>{{ when(expires) }}</dd>{% endif %}
+      {% if trusted %}<dt>Trusted certificate</dt><dd>{{ trusted }}</dd>{% endif %}
+      {% if lists_only %}<dt>How it looks</dt><dd>{{ looks[look] }}</dd>{% endif %}
+      <dt>{{ "Looks again" if lists_only else "Reads everything" }}</dt><dd>{{ interval }}</dd>
+      {% if kind.live %}<dt>Changes as they happen</dt><dd>{% if source.live_since %}Yes, since {{ when(source.live_since) }}{% else %}Not now{% endif %}</dd>{% endif %}
+      <dt>Last read completely</dt><dd>{{ when(source.last_success_at) if source.last_success_at else "Never" }}</dd>
+    </dl>
+    {% if caller.may("admin") %}
+    <div class="button-row below">
+      <form method="post" action="/sources/{{ source.id }}/enabled" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="enabled" value="{{ 'no' if source.enabled else 'yes' }}">
+        <button type="submit" class="btn">{{ "Turn off" if source.enabled else "Turn on" }}</button>
+      </form>
+      {% if may_delete %}<a class="btn btn-danger" href="/sources/{{ source.id }}/delete">Delete</a>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2 class="card-title">Found there</h2>
+    <dl class="facts">
+      {% if source.kind == "xo" %}
+      <dt>Pools</dt><dd>{{ source.status.pools|join(", ") if source.status.pools else "None yet" }}</dd>
+      {% if source.status.not_connected %}<dt>Pools it is not connected to</dt><dd>{{ source.status.not_connected|join(", ") }}</dd>{% endif %}
+      {% elif source.kind == "unifi" %}
+      <dt>Sites</dt><dd>{{ source.status.sites|join(", ") if source.status.sites else "None yet" }}</dd>
+      {% if source.status.internet %}<dt>Internet connections</dt><dd>{{ source.status.internet|join(", ") }}</dd>{% endif %}
+      {% if source.status.version %}<dt>Version of UniFi Network</dt><dd>{{ source.status.version }}</dd>{% endif %}
+      {% if source.status.older == false %}<dt>Not offered for this key</dt><dd>Serial numbers, neighbours, and the port that something is on. <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/unifi.md#two-apis">Why</a></dd>{% endif %}
+      {% elif kind.shows %}
+      {% for key, words in kind.shows.items() if source.status[key] %}<dt>{{ words }}</dt><dd>{{ source.status[key] }}</dd>{% else %}<dt>Status</dt><dd>Nothing yet</dd>{% endfor %}
+      {% elif lists_only %}
+      <dt>Devices found</dt><dd>{{ found.new|length + found.known|length }}</dd>
+      {% if source.status.pinged == false %}<dt>Ping</dt><dd>Not allowed in this container, so a device that only answers a ping is not found</dd>{% endif %}
+      {% elif source.kind == "ad" %}
+      <dt>Domain</dt><dd>{{ source.status.domain or "None yet" }}</dd>
+      {% if source.status.domain %}<dt>Forest</dt><dd>{{ source.status.forest }}</dd>
+      <dt>Domain controller</dt><dd>{{ source.status.controller }}</dd>{% endif %}
+      {% for key, words in (("hidden_policies", "Group policies it may not read"), ("hidden_records", "DNS records it may not read"), ("hidden_rules", "Password rules it may not read")) if source.status[key] %}<dt>{{ words }}</dt><dd>{{ source.status[key] }}. <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/active-directory.md#what-an-ordinary-user-may-not-read">What to do about that</a></dd>{% endfor %}
+      {% else %}
+      <dt>Recorded as</dt><dd>{% for asset in described %}<a href="/assets/{{ asset.id }}">{{ asset.name }}</a>{% if asset.status == "retired" %} (retired){% endif %}{% if not loop.last %}, {% endif %}{% else %}Nothing yet{% endfor %}</dd>
+      {% endif %}
+      {% if not lists_only %}<dt>Everything it reports</dt><dd><a href="/changes?who={{ source.name|urlencode }}">What it changed here</a></dd>{% endif %}
+    </dl>
+  </section>
+</div>
+<div class="rest">
+{% if wifi %}
+<section class="card card-flush">
+  <h2 class="card-title">Wi-Fi networks</h2>
+  <table class="table">
+    {% set columns = ("Security", "Network", "Bands", "In use", "Site") %}
+    <thead><tr><th>Name</th>{% for column in columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for one in wifi|sort(attribute="raw.name") %}
+      {% set facts = dict(one.raw.facts) %}
+      <tr><td class="long">{{ one.raw.name }}</td>{% for column in columns %}<td class="long">{{ facts[column] }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if workloads %}
+<section class="card card-flush">
+  <h2 class="card-title">What runs on it</h2>
+  <table class="table">
+    {% set columns = ("Kind", "Namespace", "Ready", "Images", "Reached at") %}
+    <thead><tr><th>Name</th>{% for column in columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for one in workloads|sort(attribute="raw.name") %}
+      {% set facts = dict(one.raw.facts) %}
+      <tr><td class="long">{{ one.raw.name }}</td>{% for column in columns %}<td class="long">{{ facts[column] }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if ways %}
+<section class="card card-flush">
+  <h2 class="card-title">Ways it is read</h2>
+  <table class="table">
+    <thead><tr><th>Way</th>{% if caller.may("admin") %}<th>Stored login</th>{% endif %}<th>Port</th><th>Trusted host key or certificate</th><th>Last answered</th><th>State</th></tr></thead>
+    <tbody>
+      {% for way in ways %}
+      <tr{% if not way.used %} class="gone"{% endif %}>
+        <td>{{ way_words(way) }}</td>
+        {% if caller.may("admin") %}<td>{% if way.credential %}<a href="/logins/{{ way.credential_id }}">{{ way.credential.name }}</a>{% elif way.used %}None needed{% endif %}</td>{% endif %}
+        <td>{{ way.settings.port }}{% if way.settings.host %} at {{ way.settings.host }}{% endif %}</td><td class="long">{{ way_trusted(way) }}</td>
+        <td class="nowrap">{{ when(way.read_at) if way.read_at else "Never" }}</td>
+        <td class="long">{% if not way.used %}Not read any more. What it told stays.{% elif waiting_login(way) or way.error %}{{ waiting_login(way) or way.error }}{% elif way.read_at %}<span class="badge badge-ok">Works</span>{% else %}Not read yet{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% if origins %}
+<section class="card card-flush">
+  <h2 class="card-title">Where each detail comes from</h2>
+  {{ origin_table(origins, way_kinds) }}
+</section>
+{% endif %}
+{% endif %}
+
+{% if waiting %}
+<section class="card card-flush">
+  <h2 class="card-title">No longer listed</h2>
+  <form method="post" action="/sources/{{ source.id }}/confirm">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p class="empty">These stay in service, because it is not certain that they are gone. Tick the ones that are, and retire them. If they come back by themselves, nothing needs doing.</p>
+    <table class="table">
+      <thead><tr>{% if caller.may("editor") %}<th></th>{% endif %}<th>Name</th><th>Kind</th><th>Missing since</th><th>Why it waits</th></tr></thead>
+      <tbody>
+        {% for row in waiting %}
+        <tr>
+          {% if caller.may("editor") %}<td><input type="checkbox" class="tick" name="row_{{ row.id }}" value="yes" aria-label="{{ row.asset.name }} is gone"></td>{% endif %}
+          <td class="long"><a href="/assets/{{ row.asset_id }}">{{ row.asset.name }}</a></td><td>{{ asset_kinds[row.asset.kind].label }}</td><td class="nowrap">{{ when(row.missing_since) }}</td>
+          <td>{{ why_waiting(row) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if caller.may("editor") %}<p class="empty"><button type="submit" class="btn btn-danger">Retire what is ticked</button></p>{% endif %}
+  </form>
+</section>
+{% endif %}
+
+{% if jobs %}
+<section class="card card-flush">
+  <h2 class="card-title">Backup jobs</h2>
+  <table class="table">
+    <thead><tr><th>Name</th><th>Mode</th><th>Virtual machines</th><th>Schedule</th></tr></thead>
+    <tbody>
+      {% for job in jobs %}
+      {% set facts = dict(job.raw.facts) %}
+      <tr><td class="long">{{ job.raw.name }}</td><td>{{ facts["Mode"] }}</td><td class="long">{{ facts["Virtual machines"] }}</td><td class="long">{{ facts["Schedule"] }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+</div>
+</div>
+
+{% if found is not none and source.last_success_at %}
+{% set admin, editor = caller.may("admin"), caller.may("editor") %}
+{% macro found_table(rows, known) %}
+  {% set head %}<th>Address</th><th>Name</th>{% if not lists_only %}<th>MAC address</th><th>Maker</th>{% endif %}<th>{{ "What is known" if lists_only else "Connected" }}</th>{% if lists_only %}<th>Can be read by</th>{% endif %}<th>Last seen</th><th>{{ "Recorded as" if known else "Record it" }}</th>{% endset %}
+  {{ table_open(head, "answered" if lists_only else "clients") }}
+      {% for one in rows %}
+      {{ table_half(loop, head) }}
+      {% set called = (one.name or one.address or one.card)|urlencode %}
+      <tr{% if one.record.missing_since %} class="gone"{% endif %}>
+        <td class="nowrap">{{ one.address }}{% if lists_only and one.card %}{% if one.address %}<br>{% endif %}<span class="dim">{{ one.card }}</span>{% endif %}</td><td class="long">{{ one.name }}{% if lists_only and (one.maker or one.model) %}{% if one.name %}<br>{% endif %}<span class="dim">{{ [one.maker, one.model]|select|join(" ") }}</span>{% endif %}</td>{% if not lists_only %}<td class="nowrap">{{ one.card }}</td><td class="long">{{ one.maker }}</td>{% endif %}<td class="long">{{ one.ports or "Only ping" }}</td>{% if lists_only %}<td class="long">{{ one.fitting }}</td>{% endif %}<td class="nowrap">{{ when(one.record.last_seen_at) }}</td>
+        <td>{% if one.owner %}<a href="{{ one.owner[0] }}">{{ one.owner[1] }}</a>{% endif %}
+          {% if admin %}{% for fit in one.kinds %}<a class="btn btn-quiet" href="/sources/new?kind={{ fit.kind }}&amp;name={{ called }}&amp;address={{ fit.address }}">As {{ fit.label }}</a>
+          {% endfor %}{% endif %}
+          {% if one.owner %}
+          {% if admin and one.ways and one.address %}{% if one.reader %}<a class="btn btn-quiet" href="/sources/{{ one.reader }}/edit?ways={{ one.ways }}">Add a way</a>{% else %}<a class="btn btn-quiet" href="/sources/new?kind=device&amp;name={{ called }}&amp;address={{ one.address }}&amp;ways={{ one.ways }}">Read it too</a>{% endif %}{% endif %}
+          {% else %}
+          {% if admin and one.address %}<a class="btn btn-quiet" href="/sources/new?kind=device&amp;name={{ called }}&amp;address={{ one.address }}{% if one.ways %}&amp;ways={{ one.ways }}{% endif %}">As a device</a>{% endif %}
+          {% if editor %}<a class="btn btn-quiet" href="/assets/new?kind=device&amp;name={{ called }}{% if one.address %}&amp;ip_address={{ one.address }}{% endif %}{% if one.card %}&amp;mac_address={{ one.card }}{% endif %}">By hand</a>{% endif %}{% endif %}</td>
+      </tr>
+      {% endfor %}
+  {{ table_close(rows, head) }}
+{% endmacro %}
+<section class="card card-flush">
+  <h2 class="card-title">{{ "Found, not recorded yet" if lists_only else "Connected clients, not recorded yet" }}</h2>
+  {% if found.new %}{{ found_table(found.new, false) }}{% else %}<p class="empty">Everything that {{ "was found" if lists_only else "is connected" }} is recorded already.</p>{% endif %}
+  {% if found.known %}
+  <details class="empty">
+    <summary>{{ found.known|length }} already recorded</summary>
+    {{ found_table(found.known, true) }}
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="card card-flush">
+  <h2 class="card-title">Latest syncs</h2>
+  {% if runs %}
+  {% set head %}<th>When</th><th>Why</th><th>Result</th>{% if not lists_only %}<th>Listed</th><th>Added</th><th>Changed</th><th>Retired</th><th>Put back</th>{% endif %}<th>Message</th>{% endset %}
+  {{ table_open(head, "runs-short" if lists_only else "runs") }}
+      {% for run in runs %}
+      {{ table_half(loop, head) }}
+      <tr>
+        <td class="nowrap">{{ when(run.started_at or run.requested_at) }}</td>
+        <td>{{ {"schedule": "On schedule", "event": "Something changed there", "check": "Second look at what is missing"}.get(run.cause, "Asked for by " ~ run.requested_by) }}</td>
+        <td>{{ run_badge(run) }}</td>
+        {% if not lists_only %}{% for key in ("listed", "added", "changed", "retired", "restored") %}<td>{{ run.counts.get(key, "") }}</td>{% endfor %}{% endif %}
+        <td class="long">{{ run.error }}</td>
+      </tr>
+      {% endfor %}
+  {{ table_close(runs, head) }}
+  {% else %}
+  <p class="empty">Not synced yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

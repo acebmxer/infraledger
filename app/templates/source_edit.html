@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit " ~ source.name if source else kind.action }}{% endblock %}
+{% block above %}<p class="breadcrumb">{% if source %}<a href="/sources/{{ source.id }}">{{ source.name }}</a>{% else %}<a href="/sources">Sources</a>{% endif %}</p>{% endblock %}
+{% block content %}
+{% set guide = "https://github.com/acebmxer/infraledger/blob/dev/docs/" ~ kind.guide %}
+{% if not source %}
+<nav class="tabs" aria-label="Kind of source">
+  {% for key, item in kinds.items() %}<a href="/sources/new?kind={{ key }}"{% if key == kind_key %} class="on" aria-current="page"{% endif %}>{{ item.label }}</a>{% endfor %}
+</nav>
+<p class="lead">{{ kind.about }} <a href="{{ guide }}">What it needs</a></p>
+{% endif %}
+{% if login_kinds and not logins %}
+<p class="alert alert-warn">First store what InfraLedger signs in with: {% for key, words in login_kinds.items() %}{% if not loop.first %} or {% endif %}<a href="/logins/new?kind={{ key }}">{{ words }}</a>{% endfor %}. Then come back here.</p>
+{% endif %}
+{% if kind_key == "discovery" %}
+<p class="alert alert-warn">Trying every address looks like an attack to a network that watches for one. A firewall that uses decoy addresses, such as UniFi with Device Guard, can cut this server off from the network as soon as the first search starts. Exclude this server there first, or choose the way of looking that tries no address. <a href="{{ guide }}">More about this</a></p>
+{% endif %}
+<form method="post" action="/sources/{{ source.id ~ '/edit' if source else 'new' }}" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if not source %}<input type="hidden" name="kind" value="{{ kind_key }}">{% endif %}
+  <div class="form-grid">
+  <div class="field">
+    <label for="f_name">Name</label>
+    <input id="f_name" name="name" type="text" value="{{ filled.get('name', '') }}" maxlength="100" required autocomplete="off">
+    <p class="hint">Shown in the history as who reported something.</p>
+  </div>
+  {% if kind.url %}
+  <div class="field">
+    <label for="f_url">Address</label>
+    <input id="f_url" name="url" type="text" value="{{ filled.get('url', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="{{ kind.url }}">
+    <p class="hint">{{ kind.url_hint }}</p>
+  </div>
+  {% elif kind_key == "discovery" %}
+  <div class="field">
+    <label for="f_ranges">Address ranges</label>
+    <textarea id="f_ranges" name="ranges" rows="4" maxlength="2000" required autocomplete="off" spellcheck="false" placeholder="192.0.2.0/24">{{ "\n" ~ filled.get('ranges', '') }}</textarea>
+    <p class="hint">Commas or new lines between them, 4096 addresses at most when each is tried. Enter only networks that you may do that in.</p>
+  </div>
+  <div class="field">
+    <label for="f_look">How to look</label>
+    <select id="f_look" name="look">
+      {% for key, words in looks.items() %}<option value="{{ key }}"{% if filled.get("look") == key %} selected{% endif %}>{{ words }}</option>{% endfor %}
+    </select>
+    <p class="hint">The first pings every address, tries common ports, asks what is there, and opens its web page, all without a login. The second only pings and tries fewer ports. All three use what the other sources know.</p>
+  </div>
+  {% elif kind_key == "ad" %}
+  <div class="field">
+    <label for="f_address">Domain controller</label>
+    <input id="f_address" name="address" type="text" value="{{ filled.get('address', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="dc1.example.com">
+    <p class="hint">The name or IP address of one controller of the domain. Each domain is a source of its own.</p>
+  </div>
+  <div class="field">
+    <label for="f_secure">Connect over</label>
+    <select id="f_secure" name="secure">
+      {% for way, words in ways.items() %}<option value="{{ way }}"{% if filled.get("secure") == way %} selected{% endif %}>{{ words }}</option>{% endfor %}
+    </select>
+    <p class="hint">The first needs nothing set up on the server. Choose LDAPS where NTLM is turned off.</p>
+  </div>
+  {% else %}
+  <div class="field">
+    <label for="f_address">Address</label>
+    <input id="f_address" name="address" type="text" value="{{ filled.get('address', '') }}" maxlength="300" required autocomplete="off" spellcheck="false" placeholder="192.0.2.10">
+    <p class="hint">A name or an IP address{% if kind.port %}, with the port behind it if that is not {{ kind.port }}{% endif %}.</p>
+  </div>
+  {% endif %}
+  {% if kind.logins %}
+  <div class="field">
+    <label for="f_login">Stored login</label>
+    <select id="f_login" name="credential_id" required>
+      <option value=""></option>
+      {% for login in logins %}<option value="{{ login.id }}"{% if filled.get("credential_id") == login.id|string %} selected{% endif %}>{{ login.name }}{% if login_kinds|length > 1 %} ({{ login_kinds[login.kind] }}){% endif %}</option>{% endfor %}
+    </select>
+    <p class="hint">{{ kind.login_hint }} <a href="{{ guide }}">How to make one</a></p>
+  </div>
+  {% endif %}
+  <div class="field">
+    <label for="f_interval">{{ "Look again" if kind_key == "discovery" else "Read everything" }}</label>
+    <select id="f_interval" name="interval_minutes">
+      {% for minutes, words in intervals.items() %}<option value="{{ minutes }}"{% if filled.get("interval_minutes") == minutes|string %} selected{% endif %}>{{ words }}</option>{% endfor %}
+    </select>
+    {% if kind.live %}<p class="hint">Changes are picked up within a minute anyway, as long as the connection holds.</p>{% endif %}
+  </div>
+  {% if kind.after == "retire_devices_after_days" %}
+  <div class="field">
+    <label for="f_days">Retire missing hosts after, in days</label>
+    <input id="f_days" name="retire_devices_after_days" type="text" value="{{ filled.get('retire_devices_after_days', '') }}" inputmode="numeric" maxlength="4" autocomplete="off">
+    <p class="hint">Left empty: a host that is no longer listed waits until someone confirms that it is gone.</p>
+  </div>
+  {% endif %}
+  {% if kind.after == "forget_people_after_days" %}
+  <div class="field">
+    <label for="f_forget">Forget people after, in days</label>
+    <input id="f_forget" name="forget_people_after_days" type="text" value="{{ filled.get('forget_people_after_days', '') }}" inputmode="numeric" maxlength="4" autocomplete="off">
+    <p class="hint">Deletes for good what is kept about people for longer than this: the history of user accounts, who was in which group, and accounts that were deleted before then. Left empty: it is all kept.</p>
+  </div>
+  {% endif %}
+  </div>
+  {% if kind_key == "device" %}
+  <h2 class="form-part">Ways to read it</h2>
+  {% if suggested %}<p class="hint form-lead">What was found out about this device fits the ways marked as suggested. Others may work too.</p>{% endif %}
+  <p class="hint form-lead">Choose a stored login for every way that this device offers. What they tell is combined, so more ways give more details. A way that is not used is never tried, and each is tried only once per reading, to not set off a lock.</p>
+  {% if not unifi and not source %}<p class="hint form-lead">For the API key of a UniFi console, <a href="/sources/new?kind=unifi">add UniFi</a> instead.</p>{% endif %}
+  <div class="form-grid">
+  {% if unifi %}
+  <fieldset class="stack">
+    <legend>UniFi API</legend>
+    <p class="hint">One API key of the UniFi console reads this device and every other one that the console manages. The console is a source of its own, and this device stays one asset.</p>
+    <p><a class="btn" href="/sources/new?kind=unifi&amp;name=UniFi&amp;address={{ filled.get('address', '')|urlencode }}">Add the UniFi console</a></p>
+  </fieldset>
+  {% endif %}
+  {% for key, way in way_kinds.items() %}
+  <fieldset class="stack">
+    <legend>{{ way.label }}{% if key in suggested %}<span class="badge badge-ok">Suggested</span>{% endif %}</legend>
+    <p class="hint">{{ way.hint }} <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/{{ way.guide }}">How to set it up</a></p>
+    {% if key in choices %}
+    <label for="f_{{ key }}_system">System</label>
+    <select id="f_{{ key }}_system" name="{{ key }}_system">
+      {% if choices[key]|length > 1 %}<option value=""></option>{% endif %}
+      {% for name, one in choices[key].items() %}<option value="{{ name }}"{% if filled.get(key ~ "_system") == name %} selected{% endif %}>{{ one.label }}{% if one.logins|length < way.logins|length %} ({{ login_kinds[one.logins[0]] }}){% endif %}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <label for="f_{{ key }}_login">{{ "Stored login" if way.logins else "Read it this way" }}</label>
+    <select id="f_{{ key }}_login" name="{{ key }}_credential_id">
+      <option value="">Not used</option>
+      {% if way.open %}<option value="none"{% if filled.get(key ~ "_credential_id") == "none" %} selected{% endif %}>Without a login</option>{% endif %}
+      {% for login in logins if login.kind in way.logins %}<option value="{{ login.id }}"{% if filled.get(key ~ "_credential_id") == login.id|string %} selected{% endif %}>{{ login.name }} ({{ login_kinds[login.kind] }})</option>{% endfor %}
+    </select>
+    {% if way.board %}
+    <label for="f_{{ key }}_address">Address of the management board</label>
+    <input id="f_{{ key }}_address" name="{{ key }}_address" type="text" value="{{ filled.get(key ~ '_address', '') }}" maxlength="300" autocomplete="off" spellcheck="false" placeholder="The same as above">
+    {% endif %}
+    <label for="f_{{ key }}_port">Port</label>
+    <input id="f_{{ key }}_port" name="{{ key }}_port" type="text" value="{{ filled.get(key ~ '_port', '') }}" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="{{ choices[key].values()|map(attribute='port')|unique|join(" or ") if key in choices else way.port }}">
+  </fieldset>
+  {% endfor %}
+  </div>
+  {% endif %}
+  <div class="button-row">
+    <button type="submit" class="btn btn-primary">{{ "Save" if source else "Add" }}</button>
+    <a class="btn" href="{{ '/sources/%d' % source.id if source else '/sources' }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

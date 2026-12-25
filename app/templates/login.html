@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block alone %}
+<form method="post" action="/login" class="stack">
+  <input type="hidden" name="next" value="{{ next_url }}">
+  <label for="username">Username</label>
+  <input id="username" name="username" type="text" value="{{ username }}" autocomplete="username" required autofocus spellcheck="false">
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <button type="submit" class="btn btn-primary">Sign in</button>
+</form>
+{% endblock %}

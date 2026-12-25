@@ -4,10 +4,40 @@
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install ruff
+.venv/bin/pip install -e ".[dev]"
 ```
 
-The app's own dependencies are added to this section with the first code.
+PDF exports need the Pango libraries. On Debian or Ubuntu:
+
+```bash
+sudo apt-get install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+```
+
+The tests need a PostgreSQL server. They make a database of their own on it and
+drop it afterwards:
+
+```bash
+docker run -d --name infraledger-test-db -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_USER=infraledger -e POSTGRES_PASSWORD=test postgres:18
+export INFRALEDGER_TEST_DATABASE_URL=postgresql://infraledger:test@localhost/infraledger
+```
+
+The tests of Active Directory use a made-up domain in memory. `tests/test_samba.py` reads
+a real one, and is skipped without it. This starts one with Samba, which takes about ten
+seconds, and prints "the domain is ready" in its log:
+
+```bash
+docker build -t infraledger-samba tests/samba
+docker run -d --name infraledger-samba --hostname dc1 infraledger-samba
+export INFRALEDGER_TEST_SAMBA=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' infraledger-samba)
+```
+
+To run the whole stack from your copy, see [Try it](README.md#try-it).
+
+**Database changes.** The tables are in `app/models.py`. Every change to them
+needs a new file in `app/migrations/versions/`, numbered after the last one; a
+test fails when the two differ. Never edit a migration that is already on
+`main`: people's databases have run it.
 
 ## Before opening a pull request
 
@@ -16,6 +46,7 @@ The same checks CI runs:
 ```bash
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
+.venv/bin/python -m pytest
 ```
 
 ## Conventions
@@ -30,7 +61,9 @@ entry.
 **Documentation ships with the code**, not after it.
 
 **Nothing changes a scanned system.** InfraLedger only reads from the systems
-it documents. Do not add code that writes to one.
+it documents. Do not add code that writes to one. Each kind of system has a
+module in `app/collectors/`, which only fetches; what that means for the records
+is decided in `app/sync.py`.
 
 **Never commit real infrastructure data.** Replace names, addresses, serial
 numbers and users in samples, tests and screenshots with made-up ones.
@@ -52,8 +85,7 @@ workflow** with the `dev` branch selected. It pushes `:beta`, `:X.Y.Z-beta.N`
 and `:dev-<short sha>` to GHCR, then creates a GitHub pre-release
 `vX.Y.Z-beta.N` whose notes are the `[Unreleased]` section of the changelog.
 N counts up per version, and the run stops once `vX.Y.Z` has been released
-until the version in `pyproject.toml` is bumped. It also stops while
-`pyproject.toml` or the `Dockerfile` does not exist yet.
+until the version in `pyproject.toml` is bumped.
 
 ## Conduct and security
 

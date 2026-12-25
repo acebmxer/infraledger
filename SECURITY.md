@@ -2,23 +2,94 @@
 
 ## Supported versions
 
-There is no release yet. Once there is one, the latest release is supported,
-and fixes go into the next release rather than being backported.
+The latest release is supported. Fixes go into the next release rather than being
+backported.
 
 ## Threat model
 
-InfraLedger is being planned; the points below are what it is designed to do,
-and this section is updated as each part is built.
+**What it holds.** A map of the network and the logins its syncs use on the
+systems on it, which makes it a target worth protecting.
 
-**What it will hold.** Logins for the systems it reads and a detailed map of
-the network, which makes it a target worth protecting. Stored logins are to be
-encrypted with a key kept outside the database, and never shown, logged or
-exported.
+- Stored logins are encrypted (AES-GCM) with a key in a file on its own volume,
+  not in the database. They are never shown again after saving, and never
+  logged. A copy of the database alone does not give them up. Someone who
+  controls the server can read them, and so can someone with both files of a
+  [backup](docs/backup.md).
+- Passwords are stored as Argon2id hashes. Sessions are stored as hashes, end
+  after a time without use and after a longest life, and end at once when an
+  account is disabled or gets a new password.
+- Failed sign-ins are limited per address, whichever account they are for. Behind
+  a reverse proxy, name the proxy in `INFRALEDGER_TRUSTED_PROXIES`, or all
+  visitors share one limit.
+- HTTPS is on by default, with a certificate InfraLedger makes itself or your
+  own. `INFRALEDGER_TLS=off` sends passwords unencrypted.
+- The first account needs a code from the web container's log.
+- The containers run as a normal user without extra rights, on a read-only file
+  system, and the database is not reachable from outside the stack.
 
-**What it will do on other systems.** Read only. It is meant to be given
-accounts that cannot change anything.
+**What it does on other systems.** It only reads. Give it accounts that cannot
+change anything, so that a stolen login cannot either. The guides for
+[Xen Orchestra](docs/xen-orchestra.md), [Proxmox VE](docs/proxmox.md),
+[VMware](docs/vmware.md), [Kubernetes](docs/kubernetes.md), [SSH](docs/ssh.md),
+[Windows](docs/windows.md), [Synology](docs/synology.md), [cameras](docs/cameras.md),
+network equipment over its [command line](docs/cli.md), [web API](docs/api.md) or
+[NETCONF and RESTCONF](docs/netconf.md), the
+[management boards](docs/management-boards.md) of servers, [SNMP](docs/snmp.md) and
+[Active Directory](docs/active-directory.md) show how to make one.
 
-**Where it will belong.** On a trusted management network, not exposed to the
+- A login is sent only to the address an admin entered, and redirects are not
+  followed. With an `http://` address it travels unencrypted, and so does the
+  community of SNMPv2c. Use SNMPv3 with encryption where a device has it.
+- The server's certificate must be one that is publicly trusted or the exact one
+  an admin looked at and trusted. Another one stops the sync before the login is
+  sent. The same goes for the host key of a machine or device read over SSH or
+  NETCONF.
+- IPMI has no certificate or host key. Its sessions are signed and encrypted, and older ones
+  are refused, but by its design a board gives anyone who can reach it something to guess the
+  password from, and so does a sign-in that someone else can listen to. Use Redfish where a
+  board has it, and otherwise a random password that is used nowhere else.
+- Windows is read over WinRM, with a sign-in by NTLM and everything after it encrypted, also
+  without HTTPS. The password itself is not sent, but someone who can pose as the computer gets an
+  answer to guess it from. Use a long password, or HTTPS on port 5986. Hyper-V has no right to
+  only read its virtual machines, so that login can do more than InfraLedger does.
+- A Synology tells most only to a user in its group administrators, which can also change
+  things. [The guide](docs/synology.md) says what works without.
+- Cameras on a port without HTTPS get a value made from the password, from which someone who
+  listens can try to guess it.
+- The API of Docker gives full control of a computer and knows no users that may only read.
+  [The guide](docs/docker.md) puts a proxy in front of it that lets only questions through. What
+  that answers is not encrypted, and how containers were started can have passwords in it.
+  InfraLedger does not store those. Let nothing else reach the proxy.
+- Printers and UPS units are asked without a login, so nothing secret is sent to them. For a
+  printer over HTTPS the certificate is not checked for that reason.
+- Active Directory is only read over an encrypted connection. On port 389 and for
+  the files of group policies, the sign-in is NTLM: the password itself is not
+  sent, but someone who can pose as the server gets an answer to guess it from. Use
+  a long password, and LDAPS where you can.
+- Network discovery sends no logins. It tries only addresses in the ranges an admin
+  entered, and can ask the server's own networks who wants to be found. Web pages are opened
+  without checking the certificate, because nothing secret is sent. Trying addresses is a port
+  scan, and security equipment may block the server for it: [the guide](docs/discovery.md)
+  says what to do first, and what exactly is sent.
+- What a system reports is treated as untrusted text. Passwords that a storage
+  connection contains are not stored. In group policies, a value whose name sounds
+  like a password and the parameters of scripts are left out, but a password under
+  another name is not recognised.
+- User accounts from Active Directory are shown to editors and admins only. A
+  policy that names an account shows that name to viewers too.
+- Everyone who can sign in can [export](docs/exports.md) what they can see to a file,
+  and the activity log says who did. Stored logins are never in it. Text from other
+  systems is written so that Excel does not run it as a formula, and making a PDF
+  fetches nothing. A file that was saved is out of InfraLedger's hands.
+- Once a day InfraLedger asks GitHub (`api.github.com`) for its own list of releases, to tell
+  admins of a [new version](docs/updating.md). Nothing about the network or the installation is
+  sent, and an admin can turn it off. It never installs anything, and has no access to Docker on
+  the machine it is installed on. Release notes are shown as text, without any code in them.
+- An admin can save a [sample](docs/devices.md#send-a-sample) of what a device answers, to give
+  to others. Logins are never in it, and names, addresses and serial numbers are replaced, but
+  not every one may be recognised. Read it before you give it away. InfraLedger sends it nowhere.
+
+**Where it belongs.** On a trusted management network, not exposed to the
 internet.
 
 ## Reporting a vulnerability

@@ -1,0 +1,219 @@
+"""Shared test fixtures.
+
+The tests need a PostgreSQL server, named in INFRALEDGER_TEST_DATABASE_URL.
+They make a database of their own on it and drop it at the end, so several
+runs can share one server and nothing already there is touched.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import secrets
+from collections.abc import Callable, Iterator
+from contextlib import nullcontext
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.engine import URL
+from sqlalchemy.orm import Session
+
+from app import credentials, sources, sync
+from app.collectors.base import Listing, Observed
+from app.config import Settings, database_url
+from app.db import make_engine, upgrade_schema
+from app.main import create_app
+from app.models import Base, Source, SyncRun, User
+from app.security import hash_password
+from tests.fake_xo import TOKEN, FakeXo
+
+PASSWORD = "correct-horse-battery"
+_HASH = hash_password(PASSWORD)  # once: hashing is slow on purpose
+
+
+@pytest.fixture(scope="session")
+def make_database() -> Iterator[Callable[[], URL]]:
+    """Makes empty databases, all dropped at the end of the run."""
+    given = os.environ.get("INFRALEDGER_TEST_DATABASE_URL")
+    if not given:
+        pytest.exit("Set INFRALEDGER_TEST_DATABASE_URL to a PostgreSQL server for the tests.", 2)
+    server = database_url({"INFRALEDGER_DATABASE_URL": given})
+    admin = create_engine(server, isolation_level="AUTOCOMMIT")
+    made: list[str] = []
+
+    def make() -> URL:
+        name = f"infraledger_test_{secrets.token_hex(6)}"
+        with admin.connect() as conn:
+            conn.execute(text(f'CREATE DATABASE "{name}"'))
+        made.append(name)
+        return server.set(database=name)
+
+    yield make
+    with admin.connect() as conn:
+        for name in made:
+            conn.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
+    admin.dispose()
+
+
+@pytest.fixture(scope="session")
+def _engine(make_database: Callable[[], URL]) -> Iterator[Engine]:
+    engine = make_engine(make_database())
+    upgrade_schema(engine)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def engine(_engine: Engine) -> Engine:
+    """The test database, upgraded and empty."""
+    tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
+    with _engine.begin() as conn:
+        conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    return _engine
+
+
+@pytest.fixture
+def db(engine: Engine) -> Iterator[Session]:
+    with Session(engine, expire_on_commit=False) as session:
+        yield session
+
+
+@pytest.fixture
+def settings(engine: Engine, tmp_path: Path) -> Settings:
+    return Settings(
+        database_url=engine.url,
+        secret_key="test-secret-key-not-for-production",
+        keys_dir=tmp_path,
+        tls="off",
+    )
+
+
+class Browser(TestClient):
+    """A test client that fills in the form token, as a page's own form does."""
+
+    def token(self) -> str:
+        found = re.search(r'name="csrf" value="([0-9a-f]+)"', self.get("/account").text)
+        assert found, "no form token: not signed in"
+        return found[1]
+
+    def submit(self, url: str, /, **form: str):
+        return self.post(url, data={"csrf": self.token(), **form})
+
+
+@pytest.fixture
+def open_browser(settings: Settings) -> Iterator[Callable[..., Browser]]:
+    """Opens browsers on one running app; with settings, on an app of their own."""
+    opened: list[Browser] = []
+    shared = create_app(settings)
+
+    def make(**changes: object) -> Browser:
+        app = create_app(replace(settings, **changes)) if changes else shared
+        browser = Browser(app, follow_redirects=False)
+        browser.__enter__()
+        opened.append(browser)
+        return browser
+
+    yield make
+    for browser in opened:
+        browser.__exit__(None, None, None)
+
+
+@pytest.fixture
+def sign_in(db: Session, open_browser: Callable[..., Browser]) -> Callable[[str], Browser]:
+    """A browser signed in with a new account of the given role, named after it."""
+
+    def make(role: str) -> Browser:
+        db.add(User(username=role, password_hash=_HASH, role=role))
+        db.commit()
+        browser = open_browser()
+        answer = browser.post("/login", data={"username": role, "password": PASSWORD})
+        assert answer.status_code == 303, "fixture could not sign in"
+        return browser
+
+    return make
+
+
+@pytest.fixture
+def admin(sign_in: Callable[[str], Browser]) -> Browser:
+    return sign_in("admin")
+
+
+@pytest.fixture
+def editor(sign_in: Callable[[str], Browser]) -> Browser:
+    return sign_in("editor")
+
+
+@pytest.fixture
+def viewer(sign_in: Callable[[str], Browser]) -> Browser:
+    return sign_in("viewer")
+
+
+@pytest.fixture
+def xo() -> Iterator[FakeXo]:
+    """A pretend Xen Orchestra over plain HTTP."""
+    fake = FakeXo()
+    yield fake
+    fake.close()
+
+
+@pytest.fixture
+def source(db: Session, settings: Settings, xo: FakeXo) -> Source:
+    """That Xen Orchestra, set up as a source."""
+    login = credentials.create(
+        db, "token", "xo", {"token": TOKEN}, secret_key=settings.secret_key, by="admin"
+    )
+    form = {
+        "name": "Lab XO",
+        "url": xo.url,
+        "credential_id": str(login.id),
+        "interval_minutes": "60",
+    }
+    found = sources.create(db, "xo", form)
+    db.commit()
+    return found
+
+
+@pytest.fixture
+def reads(monkeypatch) -> dict[int, Listing]:
+    """What each source reports, by its ID, in place of a real connection."""
+    said: dict[int, Listing] = {}
+    monkeypatch.setattr(sources, "open_client", lambda db, source, _: nullcontext(source.id))
+    fake = SimpleNamespace(read=lambda source_id: said[source_id])
+    monkeypatch.setattr(sources, "collector", lambda source: fake)
+    return said
+
+
+@pytest.fixture
+def make(db):
+    def add(name: str, kind: str = "device", **settings: object) -> Source:
+        settings = {"interval_minutes": 60, "host": name} | settings
+        source = Source(
+            name=name, kind=kind, rank=sources.KINDS[kind].rank, settings=settings, status={}
+        )
+        db.add(source)
+        db.commit()
+        return source
+
+    return add
+
+
+@pytest.fixture
+def say(engine, settings, db, reads):
+    """One sync in which this source reports exactly these."""
+
+    def run(source: Source, *objects: Observed, complete: bool = True) -> SyncRun:
+        reads[source.id] = Listing(list(objects), complete=complete, scopes={""})
+        sync.request(db, source.id, "request", "someone")
+        db.commit()
+        (run_id,) = sync.claim(db)
+        sync.run(engine, settings, run_id)
+        db.expire_all()
+        run = db.get(SyncRun, run_id)
+        assert run.state != "failed", run.error
+        return run
+
+    return run

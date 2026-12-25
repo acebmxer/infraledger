@@ -1,0 +1,491 @@
+"""Sources: everyone sees how they are doing, editors sync, admins set them up."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import Response
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app import audit, credentials, sources, sync
+from app.assets import Actor
+from app.collectors import device, discovery
+from app.collectors.base import CollectorError, Refused
+from app.collectors.tls import NotTrusted
+from app.collectors.ways import WAYS
+from app.config import Settings
+from app.dependencies import (
+    Admin,
+    AppSettings,
+    Caller,
+    CheckedForm,
+    Db,
+    Editor,
+    RowId,
+    Viewer,
+    page,
+    redirect,
+)
+from app.fields import KINDS as ASSET_KINDS
+from app.fields import PRIVATE_KINDS
+from app.models import Asset, Credential, Source, SourceRecord, SyncRun
+from app.security import client_ip
+from app.sources import DIRECTORY_WAYS, INTERVALS, KINDS, SourceError
+
+router = APIRouter(prefix="/sources")
+
+_RUNS = 15
+Short = Annotated[str, Query(max_length=300)]
+
+
+def _load(db: Session, source_id: int) -> Source:
+    source = db.get(Source, source_id)
+    if source is None:
+        raise HTTPException(404)
+    return source
+
+
+def _note(db: Session, request: Request, caller: Caller, event: str, source: Source) -> None:
+    audit.record(db, event, username=caller.name, ip=client_ip(request), detail=source.name)
+
+
+# ---- looking ----
+
+
+@router.get("")
+def source_list(request: Request, db: Db, caller: Viewer) -> Response:
+    rows = [
+        (source, sources.last_run(db, source), sources.problems(db, source))
+        for source in db.scalars(select(Source).order_by(func.lower(Source.name)))
+    ]
+    return page(
+        request,
+        "sources.html",
+        caller,
+        rows=rows,
+        kind_words=sources.kind_words,
+        address=sources.address,
+    )
+
+
+def _show(
+    request: Request, db: Session, caller: Caller, source: Source, *, status: int = 200, **extra
+) -> Response:
+    runs = db.scalars(
+        select(SyncRun)
+        .where(SyncRun.source_id == source.id)
+        .order_by(SyncRun.id.desc())
+        .limit(_RUNS)
+    ).all()
+    others = db.scalars(
+        select(SourceRecord)
+        .where(SourceRecord.source_id == source.id, SourceRecord.asset_id.is_(None))
+        .order_by(SourceRecord.id)
+    ).all()
+    return page(
+        request,
+        "source.html",
+        caller,
+        source=source,
+        kind=KINDS[source.kind],
+        kind_words=sources.kind_words(source),
+        ways=sorted(source.ways, key=lambda way: (not way.used, WAYS[way.way].rank)),
+        way_kinds=WAYS,
+        way_words=sources.way_words,
+        way_trusted=sources.trusted,
+        waiting_login=sources.waiting_login,
+        origins=sources.origins(source),
+        interval=INTERVALS[source.settings["interval_minutes"]],
+        look=sources.how_it_looks(source),
+        looks=discovery.LOOKS,
+        address=sources.address(source),
+        login=db.get(Credential, source.credential_id) if source.credential_id else None,
+        trusted=sources.trusted(source),
+        expires=sources.token_expires(source),
+        runs=runs,
+        busy=any(run.state in ("queued", "running") for run in runs),
+        problems=sources.problems(db, source),
+        waiting=[
+            row
+            for row in sync.waiting(db, source.id)
+            if caller.may("editor") or row.asset.kind not in PRIVATE_KINDS
+        ],
+        why_waiting=sync.why_waiting,
+        jobs=[row for row in others if row.raw.get("kind") == "backup_job"],
+        described=_described(db, source) if KINDS[source.kind].single else [],
+        found=sources.found_devices(db, [row for row in others if row.raw.get("kind") == "found"])
+        if source.kind in ("discovery", "unifi")
+        else None,
+        wifi=[row for row in others if row.raw.get("kind") == "wifi"],
+        workloads=[row for row in others if row.raw.get("kind") == "workload"],
+        asset_kinds=ASSET_KINDS,
+        may_delete=not sources.has_records(db, source),
+        status=status,
+        **extra,
+    )
+
+
+def _described(db: Session, source: Source) -> list[Asset]:
+    """What a source for one device has reported: more than one when it was replaced."""
+    return list(
+        db.scalars(
+            select(Asset)
+            .join(SourceRecord, SourceRecord.asset_id == Asset.id)
+            .where(SourceRecord.source_id == source.id, Asset.status != "joined")
+            .where(Asset.kind.not_in(("network", "storage")))  # what it has or is in
+            .where(~SourceRecord.external_id.startswith("vm:"))  # what runs on it
+            .order_by(SourceRecord.last_seen_at.desc())
+        )
+    )
+
+
+# ---- setting up ----
+
+
+def _form(
+    request: Request,
+    db: Session,
+    caller: Caller,
+    kind: str,
+    source: Source | None,
+    filled: dict,
+    *,
+    status: int = 200,
+    error: str | None = None,
+    suggested: Mapping[str, str] | None = None,
+) -> Response:
+    wanted = KINDS[kind].logins
+    if kind == "device":
+        wanted = tuple(login for way in WAYS.values() for login in way.logins)
+    logins = db.scalars(
+        select(Credential).where(Credential.kind.in_(wanted)).order_by(func.lower(Credential.name))
+    ).all()
+    fitting = sources.fitting_ways(source)
+    hints = [key for key in fitting if key in (suggested or ())]
+    return page(
+        request,
+        "source_edit.html",
+        caller,
+        source=source,
+        kind_key=kind,
+        kind=KINDS[kind],
+        kinds=KINDS,
+        logins=logins,
+        login_kinds={key: credentials.KINDS[key][0] for key in wanted},
+        # What fits best comes first.
+        way_kinds={key: fitting[key] for key in (*hints, *fitting)},
+        suggested=hints,
+        choices=sources.fitting_choices(source),
+        unifi=device.is_unifi(sources.told_device(source)),
+        intervals=INTERVALS,
+        ways=DIRECTORY_WAYS,
+        looks=discovery.LOOKS,
+        filled=filled,
+        error=error,
+        status=status,
+    )
+
+
+@router.get("/new")
+def new(
+    request: Request,
+    db: Db,
+    caller: Admin,
+    kind: str = "xo",
+    name: Short = "",
+    address: Short = "",
+    ways: Short = "",
+) -> Response:
+    if kind not in KINDS:
+        raise HTTPException(404)
+    filled = {"interval_minutes": str(KINDS[kind].interval), "name": name, "address": address}
+    filled["look"] = next(iter(discovery.LOOKS))
+    if address and KINDS[kind].url:
+        filled["url"] = f"https://{address}"
+    suggested = sources.suggested(ways)
+    filled |= _systems(suggested)
+    return _form(request, db, caller, kind, None, filled, suggested=suggested)
+
+
+def _systems(suggested: Mapping[str, str]) -> dict[str, str]:
+    """For the form: the system of each way that has one."""
+    return {f"{key}_system": system for key, system in suggested.items() if system}
+
+
+@router.post("/new")
+def add(request: Request, db: Db, caller: Admin, form: CheckedForm) -> Response:
+    kind = form.get("kind", "")
+    if kind not in KINDS:
+        raise HTTPException(400)
+    try:
+        source = sources.create(db, kind, form)
+    except SourceError as exc:
+        db.rollback()
+        return _form(request, db, caller, kind, None, form, error=str(exc), status=400)
+    _note(db, request, caller, "source added", source)
+    db.commit()
+    # Straight to whether it works, where an unknown certificate can be looked at.
+    return redirect(f"/sources/{source.id}/test")
+
+
+@router.get("/{source_id}")
+def source_page(request: Request, db: Db, caller: Viewer, source_id: RowId) -> Response:
+    return _show(request, db, caller, _load(db, source_id))
+
+
+def _connection(source: Source) -> tuple:
+    """What decides whether it can be read."""
+    ways = [(way.way, way.credential_id, way.settings) for way in source.ways]
+    return source.settings, source.credential_id, ways
+
+
+@router.get("/{source_id}/edit")
+def edit_form(
+    request: Request, db: Db, caller: Admin, source_id: RowId, ways: Short = ""
+) -> Response:
+    source = _load(db, source_id)
+    days = {
+        key: str(source.settings.get(key) or "")
+        for key in ("retire_devices_after_days", "forget_people_after_days")
+    }
+    filled = {
+        "name": source.name,
+        # One of these is the field that this kind of source has.
+        **dict.fromkeys(("url", "address", "ranges"), sources.address(source)),
+        "credential_id": str(source.credential_id),
+        "interval_minutes": str(source.settings["interval_minutes"]),
+        "secure": source.settings.get("secure", ""),
+        "look": sources.how_it_looks(source),
+        **days,
+    }
+    suggested = sources.suggested(ways)
+    filled |= _systems(suggested)
+    for way in source.ways:
+        if way.used:
+            system = way.settings.get("system", "")
+            usual = way.settings["port"] == WAYS[way.way].usual_port(system)
+            filled[f"{way.way}_system"] = system
+            filled[f"{way.way}_credential_id"] = str(way.credential_id or sources.NO_LOGIN)
+            filled[f"{way.way}_address"] = way.settings.get("host", "")
+            filled[f"{way.way}_port"] = "" if usual else str(way.settings["port"])
+    return _form(request, db, caller, source.kind, source, filled, suggested=suggested)
+
+
+@router.post("/{source_id}/edit")
+def edit(request: Request, db: Db, caller: Admin, form: CheckedForm, source_id: RowId) -> Response:
+    source = _load(db, source_id)
+    before = _connection(source)
+    try:
+        sources.update(db, source, form)
+    except SourceError as exc:
+        db.rollback()
+        return _form(request, db, caller, source.kind, source, form, error=str(exc), status=400)
+    _note(db, request, caller, "source changed", source)
+    db.commit()
+    if _connection(source) == before:
+        return redirect(f"/sources/{source.id}")
+    return redirect(f"/sources/{source.id}/test")
+
+
+@router.post("/{source_id}/enabled")
+def enabled(request: Request, db: Db, caller: Admin, form: CheckedForm, source_id: RowId):
+    source = _load(db, source_id)
+    source.enabled = form.get("enabled") == "yes"
+    if not source.enabled:
+        source.live_since = None
+    _note(db, request, caller, f"source turned {'on' if source.enabled else 'off'}", source)
+    db.commit()
+    return redirect(f"/sources/{source.id}")
+
+
+@router.get("/{source_id}/delete")
+def confirm_delete(request: Request, db: Db, caller: Admin, source_id: RowId) -> Response:
+    return page(request, "source_delete.html", caller, source=_load(db, source_id))
+
+
+@router.post("/{source_id}/delete")
+def delete(
+    request: Request, db: Db, caller: Admin, form: CheckedForm, source_id: RowId
+) -> Response:
+    source = _load(db, source_id)
+    try:
+        sources.delete(db, source)
+    except SourceError as exc:
+        db.rollback()
+        return page(
+            request, "source_delete.html", caller, source=source, error=str(exc), status=400
+        )
+    _note(db, request, caller, "source deleted", source)
+    db.commit()
+    return redirect("/sources")
+
+
+# ---- testing the connection ----
+
+
+@router.get("/{source_id}/test")
+def test(
+    request: Request, db: Db, settings: AppSettings, caller: Admin, source_id: RowId
+) -> Response:
+    """Tries it now, from this container. It only reads, like a sync."""
+    source = _load(db, source_id)
+    if source.kind == "device":
+        return _test_device(request, db, settings, caller, source)
+    found, expires, error, offered = [], None, None, None
+    try:
+        with sources.open_client(db, source, settings) as client:
+            found, expires = sources.collector(source).check(client)
+        sources.forget_refusal(source)
+    except CollectorError as exc:
+        error = str(exc)
+        if isinstance(exc, Refused):
+            # It counts here too, so that the next sync does not try it at once.
+            sources.note_refusal(source, error)
+        if isinstance(exc, NotTrusted):
+            try:
+                offered = sources.offer(source)
+            except CollectorError as problem:
+                error = str(problem)
+    db.commit()
+    return page(
+        request,
+        "source_test.html",
+        caller,
+        source=source,
+        kind=KINDS[source.kind],
+        address=sources.address(source),
+        found=found,
+        expires=expires,
+        offered=offered,
+        replaces=bool(offered and source.settings.get(offered.key)),
+        error=None if offered else error,
+        reason=error,
+    )
+
+
+def _test_device(
+    request: Request, db: Session, settings: Settings, caller: Caller, source: Source
+) -> Response:
+    sources.try_again(source)
+    with sources.open_client(db, source, settings) as client:
+        checks, origins = device.check(client)
+    # A refused login counts here too, so that the next sync does not try it at once.
+    sources.remember(source, {one.way: one.read for one in checks if one.read.refused})
+    db.commit()
+    offers = {}
+    for one in checks:
+        if one.not_trusted:
+            try:
+                offers[one.way] = sources.offer(source, sources.way_of(source, one.way))
+            except CollectorError as problem:
+                one.error = str(problem)
+    # Not even opened: its login cannot be decrypted.
+    unopened = [(WAYS[line.way].label, line.waits) for line in client.lines if line.waits]
+    return page(
+        request,
+        "device_test.html",
+        caller,
+        source=source,
+        addresses={way.way: sources.way_host(source, way) for way in source.ways},
+        checks=checks,
+        unopened=unopened,
+        offers=offers,
+        known={way.way for way in source.ways if sources.trusted(way)},
+        origins=origins,
+        way_kinds=WAYS,
+        works=any(not one.error for one in checks),
+        whole=not unopened
+        and all(not one.error and not any(row[2] for row in one.found) for one in checks)
+        and all(one.way for one in origins),
+    )
+
+
+@router.post("/{source_id}/sample")
+def save_sample(
+    request: Request,
+    db: Db,
+    settings: AppSettings,
+    caller: Admin,
+    form: CheckedForm,
+    source_id: RowId,
+) -> Response:
+    """What a device answers, as a file to give to whoever works on reading that kind."""
+    source = _load(db, source_id)
+    if source.kind != "device":
+        raise HTTPException(404)
+    try:
+        words = sources.take_sample(db, source, settings)
+    except CollectorError as exc:
+        db.commit()  # a refused login was counted
+        return _show(request, db, caller, source, error=str(exc), status=400)
+    _note(db, request, caller, "sample of a device saved", source)
+    db.commit()
+    headers = {"Content-Disposition": 'attachment; filename="infraledger-sample.txt"'}
+    return Response(words, media_type="text/plain; charset=utf-8", headers=headers)
+
+
+@router.post("/{source_id}/trust")
+def trust(request: Request, db: Db, caller: Admin, form: CheckedForm, source_id: RowId) -> Response:
+    """Trust the certificate or host key whose fingerprint the person was shown, and no
+    other."""
+    source = _load(db, source_id)
+    way = sources.way_of(source, form.get("way", "")) if source.kind == "device" else None
+    proof = WAYS[way.way].proof if way else "certificate"
+    if not (KINDS[source.kind].logins or (way and proof)):
+        raise HTTPException(404)
+    what = proof.replace("_", " ")
+    error = f"The server showed another {what} this time. Look at it again."
+    try:
+        offered = sources.offer(source, way)
+        if offered.fingerprint == form.get("fingerprint"):
+            sources.trust(source, offered, way)
+            _note(db, request, caller, f"source {what} trusted", source)
+            db.commit()
+            return redirect(f"/sources/{source.id}/test")
+    except CollectorError as exc:
+        error = str(exc)
+    return _show(request, db, caller, source, error=error, status=400)
+
+
+# ---- syncing ----
+
+
+@router.post("/{source_id}/sync")
+def sync_now(
+    request: Request, db: Db, caller: Editor, form: CheckedForm, source_id: RowId
+) -> Response:
+    source = _load(db, source_id)
+    if not source.enabled:
+        error = "This source is turned off."
+        return _show(request, db, caller, source, error=error, status=400)
+    sources.try_again(source)
+    sync.request(db, source.id, "request", caller.name)
+    db.commit()
+    return redirect(f"/sources/{source.id}")
+
+
+@router.post("/{source_id}/confirm")
+def confirm(
+    request: Request,
+    db: Db,
+    settings: AppSettings,
+    caller: Editor,
+    form: CheckedForm,
+    source_id: RowId,
+) -> Response:
+    """Retire the missing things that were ticked."""
+    source = _load(db, source_id)
+    ticked = [
+        int(key[4:])
+        for key in form
+        if key.startswith("row_") and key[4:].isascii() and key[4:].isdigit() and len(key) < 22
+    ]
+    if not ticked:
+        error = "Tick what is really gone first."
+        return _show(request, db, caller, source, error=error, status=400)
+    sync.confirm_gone(db, source.id, ticked, Actor(caller.name), settings)
+    db.commit()
+    return redirect(f"/sources/{source.id}")

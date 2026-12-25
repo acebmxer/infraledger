@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}First account{% endblock %}
+{% block alone %}
+<p>Make the first account. It is an admin and can add the others.</p>
+<p>The setup code is in the web container's log. On the server, in the folder with <code>docker-compose.yml</code>:</p>
+<pre>docker compose logs web</pre>
+<form method="post" action="/setup" class="stack">
+  <label for="code">Setup code</label>
+  <input id="code" name="code" type="text" autocomplete="off" required autofocus spellcheck="false">
+  <label for="username">Username</label>
+  <input id="username" name="username" type="text" value="{{ username }}" autocomplete="username" required maxlength="64" spellcheck="false">
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="new-password" required minlength="12">
+  <p class="hint">At least 12 characters.</p>
+  <label for="password_again">Password again</label>
+  <input id="password_again" name="password_again" type="password" autocomplete="new-password" required minlength="12">
+  <button type="submit" class="btn btn-primary">Make the account</button>
+</form>
+{% endblock %}

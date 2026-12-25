@@ -17,7 +17,7 @@ the state of the repository; leave the rest unticked with a note saying why.
 - [ ] README and other documentation updated alongside the code
 - [ ] No real names, addresses, serial numbers or logins in samples, tests or
       screenshots
-- [ ] `ruff check .` and `ruff format --check .` pass
+- [ ] `ruff check .`, `ruff format --check .` and `pytest` pass
 
 ## Testing
 

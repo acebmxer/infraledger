@@ -1,0 +1,130 @@
+{#- Pieces used on more than one page. -#}
+
+{% macro kind_badge(kinds, kind) %}{{ kinds[kind].label if kind in kinds else kind }}{% endmacro %}
+
+{% macro status_badge(asset) %}
+{%- if asset.status == "active" %}<span class="badge badge-ok">In service</span>{% else %}<span class="badge">Retired</span>{% endif -%}
+{% endmacro %}
+
+{#- A list that stands in two halves side by side in a wide window, each under its own
+    headings. Both halves have the same rows and columns, so all lines meet: `cols` names
+    the widths of the columns (style.css, .cols-…), and a half that is a row short gets
+    an empty one. Goes with table_half, first thing in the loop over the rows, and
+    table_close after it. -#}
+{% macro table_open(head, cols) %}
+<table class="table halves cols-{{ cols }}">
+  <thead><tr>{{ head }}</tr></thead>
+  <tbody>
+    <tr class="head-again">{{ head }}</tr>
+{% endmacro %}
+
+{% macro table_half(loop, head) %}
+{% if loop.index0 == (loop.length + 1) // 2 %}
+  </tbody>
+  <tbody>
+    <tr class="head-again">{{ head }}</tr>
+{% endif %}
+{% endmacro %}
+
+{% macro table_close(rows, head) %}
+    {% if rows|length == 1 %}
+  </tbody>
+  <tbody>
+    <tr class="head-again">{{ head }}</tr>
+    {% endif %}
+    {% if rows|length % 2 %}<tr class="filler"><td></td></tr>{% endif %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro changes_table(changes, change_words, when, with_asset=true) %}
+{% set head %}<th>When</th><th>Who</th>{% if with_asset %}<th>Asset</th>{% endif %}<th>What</th>{% endset %}
+{{ table_open(head, "changes" if with_asset else "history") }}
+    {% for change in changes %}
+    {{ table_half(loop, head) }}
+    <tr>
+      <td class="nowrap">{{ when(change.at) }}</td>
+      <td class="nowrap">{{ change.actor }}{% if change.actor_kind == "source" %} <span class="dim">(sync)</span>{% endif %}</td>
+      {% if with_asset %}<td class="long"><a href="/assets/{{ change.asset_id }}">{{ change.asset.name }}</a></td>{% endif %}
+      <td class="long">{{ change_words(change) }}</td>
+    </tr>
+    {% endfor %}
+{{ table_close(changes, head) }}
+{% endmacro %}
+
+{% macro run_badge(run) %}
+{%- if run.state == "ok" %}<span class="badge badge-ok">Done</span>
+{%- elif run.state == "partial" %}<span class="badge badge-warn">Not everything read</span>
+{%- elif run.state == "failed" %}<span class="badge badge-crit">Failed</span>
+{%- elif run.state == "running" %}<span class="badge">Reading…</span>
+{%- else %}<span class="badge">Waiting to start</span>{% endif -%}
+{% endmacro %}
+
+{% macro alert_list(problems) %}
+{% for level, words in problems %}
+<p class="alert {{ 'alert-error' if level == 'crit' else 'alert-warn' }}">{{ words }}</p>
+{% endfor %}
+{% endmacro %}
+
+{% macro pager(found, chosen) %}
+{% if found.number > 1 or found.more %}
+<nav class="pager" aria-label="Pages">
+  {% if found.number > 1 %}<a class="btn" href="{{ found.link(found.number - 1, chosen) }}">Previous</a>{% endif %}
+  <span class="dim">Page {{ found.number }}</span>
+  {% if found.more %}<a class="btn" href="{{ found.link(found.number + 1, chosen) }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}
+
+{#- One side of a rack: a table, so that it needs no script and reads well aloud. -#}
+{% macro rack_side(asset, units, side, may_place) %}
+<table class="rack">
+  <caption class="sr-only">{{ asset.name }} from the {{ side }}, from the highest unit down</caption>
+  <colgroup><col class="rack-numbers"><col></colgroup>
+  <thead class="sr-only"><tr><th>Unit</th><th>Device or panel</th></tr></thead>
+  <tbody>
+    {% for unit in units %}
+    <tr>
+      <th scope="row">{{ unit.number }}</th>
+      {% if unit.starts %}
+      {% set device, panel = unit.place.asset if unit.place, unit.panel %}
+      <td class="{{ "rack-device" if device else "rack-panel rack-" ~ panel.kind }}"{% if unit.item.height > 1 %} rowspan="{{ unit.item.height }}"{% endif %}>
+        {%- if device %}<a href="/assets/{{ device.id }}"><span class="rack-name">{{ device.name }}</span> <span class="dim">{{ device.shown.model or device.shown.device_type }}</span></a>
+        {%- elif may_place %}<a href="/assets/{{ asset.id }}/panels/{{ panel.id }}" title="Change or take out">{{ panel.label }} <span class="dim">{{ panel.about }}</span></a>
+        {%- else %}<span class="rack-words">{{ panel.label }} <span class="dim">{{ panel.about }}</span></span>{% endif %}</td>
+      {% elif not unit.item %}
+      <td class="rack-free">{% if may_place %}<div><a href="/assets/{{ asset.id }}/place?unit={{ unit.number }}&amp;side={{ side }}" aria-label="Put a device in unit {{ unit.number }}">Put a device here</a><a href="/assets/{{ asset.id }}/panels/new?unit={{ unit.number }}&amp;side={{ side }}" aria-label="Put a panel in unit {{ unit.number }}">Panel</a></div>{% endif %}</td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{# Where the details of a device come from, and how to get those that are missing. #}
+{% macro origin_table(origins, way_kinds) %}
+<table class="table">
+  <thead><tr><th>Detail</th><th>Comes from</th><th>What would give it</th></tr></thead>
+  <tbody>
+    {% for one in origins %}
+    <tr>
+      <td class="nowrap">{{ one.label }}</td>
+      <td>{% if one.way %}{{ one.way }}{% if one.old %} <span class="dim">(from an earlier reading)</span>{% endif %}{% else %}<span class="badge badge-warn">Not told</span>{% endif %}</td>
+      <td class="long">{% for words, way in one.how %}{% set words = words[0]|upper ~ words[1:] if loop.first else words %}{% if way %}<a href="https://github.com/acebmxer/infraledger/blob/dev/docs/{{ "unifi.md" if way == "unifi" else way_kinds[way].guide }}">{{ words }}</a>{% else %}{{ words }}{% endif %}{% if not loop.last %}, or {% endif %}{% endfor %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{# What a connection test found: (what, how many, what is wrong). #}
+{% macro check_table(found) %}
+<table class="table">
+  <thead><tr><th>What</th><th>Found</th><th>Problem</th></tr></thead>
+  <tbody>
+    {% for what, number, problem in found %}
+    <tr><td>{{ what }}</td><td>{{ number if number is not none else "" }}</td><td>{% if problem %}<span class="badge badge-warn">{{ problem }}</span>{% endif %}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}

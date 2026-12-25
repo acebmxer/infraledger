@@ -1,0 +1,243 @@
+"""The first account, signing in and out, sessions, passwords and users."""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+
+import pytest
+from sqlalchemy import select, update
+
+from app.dependencies import safe_next
+from app.models import AuditEvent, LoginAttempt, User, UserSession
+from app.resetpw import reset
+from app.security import purge_expired, utcnow
+from tests.conftest import PASSWORD
+
+NEW = "another-long-password"
+
+
+def login(browser, username="admin", password=PASSWORD, **more):
+    return browser.post("/login", data={"username": username, "password": password, **more})
+
+
+# ---- first account ----
+
+
+def _first(browser, code, **more):
+    form = {"code": code, "username": "boss", "password": NEW, "password_again": NEW, **more}
+    return browser.post("/setup", data=form)
+
+
+def test_the_first_account_needs_the_code_from_the_log(open_browser, db, caplog):
+    with caplog.at_level(logging.WARNING, "infraledger.web"):
+        browser = open_browser()
+    assert browser.get("/").headers["location"].startswith("/login")
+    assert browser.get("/login").headers["location"] == "/setup"
+    assert _first(browser, "wrong").status_code == 401
+    assert db.scalar(select(User)) is None
+
+    code = caplog.text.split("setup code: ")[1].split()[0]
+    assert _first(browser, code, password_again="different").status_code == 400
+    assert _first(browser, code).status_code == 303
+    assert "boss" in browser.get("/").text
+    assert db.scalar(select(User)).role == "admin"
+    # Once there is an account the page is closed, code or not.
+    assert _first(browser, code, username="second").headers["location"] == "/"
+    assert len(db.scalars(select(User)).all()) == 1
+
+
+def test_the_setup_code_cannot_be_guessed_endlessly(open_browser):
+    browser = open_browser()
+    answers = [_first(browser, f"guess-{n}").status_code for n in range(6)]
+    assert answers == [401] * 5 + [429]
+    assert _first(browser, browser.app.state.setup_code).status_code == 429
+
+
+def test_the_first_account_can_be_made_only_once(open_browser, admin, db):
+    """Two web containers, or two people at once: the database decides."""
+    late = open_browser()
+    late.app.state.setup_code = "code"
+    assert _first(late, "code").headers["location"] == "/"
+    assert [user.username for user in db.scalars(select(User))] == ["admin"]
+
+
+# ---- signing in and out ----
+
+
+def test_wrong_passwords_and_unknown_names_answer_alike(admin, open_browser):
+    browser = open_browser()
+    wrong, unknown = login(browser, password="no"), login(browser, username="admix", password="no")
+    assert wrong.status_code == unknown.status_code == 401
+    assert wrong.text.replace("admin", "admix") == unknown.text
+
+
+def test_too_many_tries_lock_an_address_for_a_while(admin, open_browser, db):
+    browser = open_browser()
+    assert [login(browser, password="no").status_code for _ in range(6)] == [401] * 5 + [429]
+    assert login(browser).status_code == 429  # even with the right password
+    # The refused tries did not count, so the wait is over on time.
+    db.execute(update(LoginAttempt).values(attempted_at=utcnow() - dt.timedelta(minutes=16)))
+    db.commit()
+    assert login(browser).status_code == 303
+
+
+def test_an_own_account_does_not_buy_more_guesses_at_another(admin, viewer, open_browser):
+    browser = open_browser()
+    assert [login(browser, password="no").status_code for _ in range(4)] == [401] * 4
+    assert login(browser, "viewer").status_code == 303
+    form = {"current": PASSWORD, "password": NEW, "password_again": NEW}
+    assert viewer.submit("/account/password", **form).status_code == 303
+    assert [login(browser, password="no").status_code for _ in range(2)] == [401, 429]
+
+
+def test_signing_in_does_not_use_up_tries(admin, open_browser):
+    assert [login(open_browser()).status_code for _ in range(7)] == [303] * 7
+
+
+def test_signing_out_ends_the_session_for_real(admin):
+    cookie = admin.cookies["infraledger_session"]
+    assert admin.submit("/logout").status_code == 303
+    admin.cookies.set("infraledger_session", cookie)
+    assert admin.get("/").status_code == 303
+
+
+def test_the_database_holds_no_usable_session(admin, db):
+    assert admin.cookies["infraledger_session"] != db.scalar(select(UserSession)).token_hash
+
+
+@pytest.mark.parametrize(
+    "aged", [{"expires_at": dt.timedelta(seconds=1)}, {"created_at": dt.timedelta(hours=169)}]
+)
+def test_sessions_end(admin, db, aged):
+    assert admin.get("/").status_code == 200
+    db.execute(update(UserSession).values({k: utcnow() - v for k, v in aged.items()}))
+    db.commit()
+    assert admin.get("/").status_code == 303
+    assert db.scalar(select(UserSession)) is None
+
+
+def test_use_keeps_a_session_open_but_never_past_its_longest_life(admin, db, settings):
+    started = utcnow() - dt.timedelta(hours=settings.session_max_hours - 1)
+    soon = utcnow() + dt.timedelta(minutes=5)
+    db.execute(update(UserSession).values(created_at=started, expires_at=soon))
+    db.commit()
+    assert admin.get("/").status_code == 200
+    left = db.scalar(select(UserSession.expires_at)) - utcnow()
+    assert dt.timedelta(minutes=55) < left <= dt.timedelta(hours=1)
+
+
+def test_the_cookie_is_protected(admin, open_browser):
+    plain = login(open_browser()).headers["set-cookie"].lower()
+    assert "httponly" in plain and "samesite=lax" in plain and "secure" not in plain
+    for mode in ("self", "proxy"):
+        assert "secure" in login(open_browser(tls=mode)).headers["set-cookie"].lower()
+
+
+def test_signing_in_returns_to_the_page_asked_for(admin, open_browser):
+    browser = open_browser()
+    assert browser.get("/assets?kind=vm").headers["location"] == "/login?next=/assets%3Fkind%3Dvm"
+    assert login(browser, next="/assets?kind=vm").headers["location"] == "/assets?kind=vm"
+
+
+@pytest.mark.parametrize("url", ["//evil.example", "https://evil.example", "/\\evil", "/a\nb", ""])
+def test_signing_in_never_leads_to_another_site(url):
+    assert safe_next(url) == "/"
+
+
+# ---- passwords ----
+
+
+def test_changing_a_password_signs_other_browsers_out(admin, open_browser, db):
+    other = open_browser()
+    login(other)
+    form = {"current": PASSWORD, "password": NEW, "password_again": NEW}
+    assert admin.submit("/account/password", **form | {"current": "no"}).status_code == 400
+    assert admin.submit("/account/password", **form | {"password": "short"}).status_code == 400
+    assert other.get("/").status_code == 200
+    assert admin.submit("/account/password", **form).status_code == 303
+    assert admin.get("/").status_code == 200 and other.get("/").status_code == 303
+    assert login(other).status_code == 401 and login(other, password=NEW).status_code == 303
+
+
+def test_resetting_a_password_on_the_server(admin, open_browser, db):
+    db.execute(update(User).values(disabled=True))
+    db.commit()
+    assert reset(db, "ADMIN", NEW, NEW) == "admin"
+    assert admin.get("/").status_code == 303
+    assert login(open_browser(), password=NEW).status_code == 303
+
+
+# ---- users ----
+
+
+def _id(db, username) -> int:
+    return db.scalar(select(User.id).where(User.username == username))
+
+
+def test_an_admin_manages_accounts(admin, open_browser, db):
+    form = {"username": "pat", "password": NEW, "password_again": NEW, "role": "viewer"}
+    assert admin.submit("/users", **form).status_code == 303
+    assert admin.submit("/users", **form | {"username": "PAT"}).status_code == 400
+    assert admin.submit("/users", **form | {"username": "a b"}).status_code == 400
+    assert admin.submit("/users", **form | {"username": "x", "role": "root"}).status_code == 400
+    pat, url = open_browser(), f"/users/{_id(db, 'pat')}"
+    login(pat, "pat", NEW)
+    assert pat.get("/assets/new").status_code == 403
+    admin.submit(f"{url}/role", role="editor")
+    assert pat.get("/assets/new").status_code == 200
+    admin.submit(f"{url}/disabled", disabled="yes")
+    assert pat.get("/").status_code == 303 and login(pat, "pat", NEW).status_code == 401
+    admin.submit(f"{url}/disabled", disabled="no")
+    admin.submit(f"{url}/password", password=PASSWORD, password_again=PASSWORD)
+    assert login(pat, "pat").status_code == 303
+    assert "pat" in admin.get(f"{url}/delete").text
+    assert admin.submit(f"{url}/delete").status_code == 303
+    assert pat.get("/").status_code == 303 and _id(db, "pat") is None
+
+
+def test_history_keeps_the_name_of_a_deleted_user(admin, editor, db):
+    editor.submit("/assets/new", kind="device", name="box")
+    admin.submit(f"/users/{_id(db, 'editor')}/delete")
+    assert '<td class="nowrap">editor</td>' in admin.get("/changes").text
+
+
+def test_nobody_changes_their_own_account_from_the_users_page(admin, db):
+    url = f"/users/{_id(db, 'admin')}"
+    for path, form in (("role", {"role": "viewer"}), ("disabled", {"disabled": "yes"})):
+        assert admin.submit(f"{url}/{path}", **form).status_code == 400
+    assert admin.submit(f"{url}/delete").status_code == 400
+    assert db.get(User, _id(db, "admin")).role == "admin"
+
+
+def test_the_activity_log_names_who_did_what_and_no_password(admin, open_browser, db, caplog):
+    with caplog.at_level(logging.INFO):
+        login(open_browser(), "nobody\nfake line", "a-typed-password")
+        form = {"username": "pat", "password": NEW, "password_again": NEW, "role": "viewer"}
+        admin.submit("/users", **form)
+    events = [(e.username, e.event) for e in db.scalars(select(AuditEvent).order_by(AuditEvent.id))]
+    assert ("nobody\nfake line", "sign-in failed") in events and ("admin", "user added") in events
+    page = admin.get("/activity").text
+    assert "user added" in page
+    for text in (page, caplog.text):
+        assert NEW not in text and "a-typed-password" not in text
+    assert "nobody\nfake" not in caplog.text
+
+
+def test_the_worker_clears_what_has_expired(admin, db, settings):
+    db.add(LoginAttempt(ip="192.0.2.1", attempted_at=utcnow() - dt.timedelta(hours=1)))
+    db.add(LoginAttempt(ip="192.0.2.2"))
+    old = utcnow() - dt.timedelta(days=1)
+    db.add(UserSession(token_hash="x", user_id=1, created_at=old, expires_at=old))
+    db.commit()
+    purge_expired(db, settings)
+    db.commit()
+    assert db.scalars(select(LoginAttempt.ip)).all() == ["192.0.2.2"]
+    assert len(db.scalars(select(UserSession)).all()) == 1
+
+
+def test_the_theme_is_remembered(admin):
+    assert 'data-theme="system"' in admin.get("/").text
+    answer = admin.submit("/theme", theme="dark", next="/assets")
+    assert answer.headers["location"] == "/assets"
+    assert 'data-theme="dark"' in admin.get("/").text

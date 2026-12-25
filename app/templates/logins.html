@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_parts.html" import table_close, table_half, table_open %}
+{% block title %}Stored logins{% endblock %}
+{% block buttons %}<a class="btn btn-primary" href="/logins/new">Add a login</a>{% endblock %}
+{% block content %}
+<p class="lead">What a sync signs in with. Passwords and keys are encrypted and never shown again. Use accounts that can only read.</p>
+{% if unreadable %}
+<p class="alert alert-error" role="alert">Some logins cannot be opened: they were saved with a different key file. Put the original key back, or open each one and type its secrets again.</p>
+{% endif %}
+<section class="card card-flush">
+  {% if rows %}
+  {% set head %}<th>Name</th><th>Kind</th><th>Username</th><th>Last changed</th><th></th>{% endset %}
+  {{ table_open(head, "logins") }}
+      {% for row in rows %}
+      {{ table_half(loop, head) }}
+      <tr>
+        <td class="long"><a href="/logins/{{ row.id }}">{{ row.name }}</a>{% if row.id in unreadable %} <span class="badge badge-crit">Cannot be opened</span>{% endif %}</td>
+        <td>{{ kinds[row.kind][0] }}</td><td class="long">{{ row.public.username or "" }}</td>
+        <td class="nowrap">{{ when(row.changed_at) }}, {{ row.changed_by }}</td>
+        <td class="end"><a href="/logins/{{ row.id }}/delete">Delete</a></td>
+      </tr>
+      {% endfor %}
+  {{ table_close(rows, head) }}
+  {% else %}
+  <p class="empty">No logins stored.</p>
+  {% endif %}
+</section>
+{% endblock %}

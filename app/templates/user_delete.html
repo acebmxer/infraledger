@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ user.username }}?{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/users">Users</a></p>{% endblock %}
+{% block content %}
+<form method="post" action="/users/{{ user.id }}/delete" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p class="lead">The account is erased and signed out. Everything it changed stays in the history under the name {{ user.username }}.</p>
+  <div class="button-row">
+    <button type="submit" class="btn btn-danger">Delete the user</button>
+    <a class="btn" href="/users">Cancel</a>
+  </div>
+</form>
+{% endblock %}

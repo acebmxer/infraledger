@@ -9,3 +9,193 @@ InfraLedger is a self-hosted app that documents IT infrastructure and records
 what changes in it.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-24
+
+**The first release: a self-hosted record of IT infrastructure that fills itself in and keeps
+every change.**
+
+Coming from a beta: make a [backup](docs/backup.md), change `INFRALEDGER_TAG=beta` to
+`INFRALEDGER_TAG=latest` in `.env`, and [update](docs/updating.md). The database is brought up to
+date by itself, and cannot be used by an older version after that.
+
+### Added
+
+- **A notice of new versions.** Admins see a badge when a new version of InfraLedger is out, and a
+  page with its release notes, a reminder to make a backup, and the commands to update. Beta
+  versions can be included. For this, GitHub is asked for the list of releases once a day, which
+  can be turned off (#11). A beta now also shows its own version, such as 0.1.0-beta.3, instead
+  of that of the release it leads to. See [the guide](docs/updating.md).
+- **Backup and restore.** A guide with the commands to back up the database and the key for
+  stored logins, and to restore both on the same or another server. See
+  [the guide](docs/backup.md).
+- **Synology.** A Synology NAS can be read over the API of its own pages: model, serial number,
+  DSM version, disks, volumes, network ports, shared folders, virtual machines and packages. Most
+  of it needs a user in the group administrators. Not yet tried on a real Synology (#2). See
+  [the guide](docs/synology.md).
+- **A sample of what a device answers.** When something is missing or wrong, an admin can save
+  what the device answered to a file and add it to a report. Names, addresses, serial numbers and
+  logins are replaced; read it through before giving it away (#2). See
+  [the guide](docs/devices.md#send-a-sample).
+- **Wider network discovery.** A search now also tells how each device it finds can be read, and
+  offers to add it that way: the form starts with the ways that fit. It asks devices over mDNS,
+  UPnP, ONVIF, SNMP and IPMI what they are, looks at their first web page, and adds what the
+  other sources know, such as the clients of a UniFi console. It can also look without trying
+  any address. A discovery that was set up before keeps sending only what it did (#2). See
+  [the guide](docs/discovery.md).
+- **Addresses given out by DHCP.** They are listed for FortiGate, OPNsense, pfSense, RouterOS,
+  Cisco IOS, and computers with dnsmasq, Pi-hole, ISC DHCP or Kea. Not yet tried on real
+  devices (#2).
+- **Windows and Hyper-V.** Windows computers and servers can be read over WinRM: model, serial
+  number, processors, memory modules, disks, ports, networks and roles, and with administrator
+  rights also installed programs and updates. The virtual machines of Hyper-V are recorded with
+  the computer that they run on. Tested with Windows Server 2022 (#2). See
+  [the guide](docs/windows.md).
+- **Proxmox VE.** One token reads the nodes of a cluster or a single server, with their virtual
+  machines, containers, storage, networks and backup jobs. Tested with Proxmox VE 9.3 on one
+  node (#2). See [the guide](docs/proxmox.md).
+- **VMware.** The hosts, virtual machines, datastores and networks of a vCenter Server or a single
+  ESXi host can be read. Tried with VMware's simulator only, not yet with a real one (#2). See
+  [the guide](docs/vmware.md).
+- **Kubernetes.** The nodes of a cluster become assets, and what runs on it is listed on the
+  source's page. Tested with K3s (#2). See [the guide](docs/kubernetes.md).
+- **Containers.** The containers, images, networks and volumes of a computer with Docker or Podman
+  are listed on its page, read through a proxy that lets only questions through. Tested with
+  Docker, not yet with Podman (#2). See [the guide](docs/docker.md).
+- **Printers over IPP.** A printer tells its model, state, pages printed and what is left of the ink
+  or toner, without a login. Not yet tried on a real printer (#2). See
+  [the guide](docs/printers.md).
+- **UPS units.** Every UPS that a server with Network UPS Tools looks after becomes a device, with
+  its battery, load and state. Not yet tried with a real UPS (#2). See [the guide](docs/ups.md).
+- **Cameras and video recorders over ONVIF.** Model, serial number, firmware, network ports and
+  video streams of any maker that follows this standard, and **Camera** is a type of device now.
+  Not yet tried on a real camera (#2). See [the guide](docs/cameras.md).
+- **Management boards of servers.** Servers can be read from their iDRAC, iLO, XClarity
+  Controller or other management board over Redfish or IPMI, also while they are off:
+  model and serial number, and over Redfish also processors, memory modules, disks behind a RAID
+  controller, power supplies, cards and firmware. The board can have an address of its own, and
+  is combined with SSH to the server's system. Not yet tried on a real server (#2). See
+  [the guide](docs/management-boards.md).
+- **The full width of the window.** On a wide screen, a list stands in two halves side by
+  side whose rows and columns line up, the counts of the Overview are one row, and the
+  sections of a device or a source stand in two columns. Forms have their fields beside
+  each other at every size. In a smaller window, a list has a line under every row, also in
+  its middle (#8).
+- **Switches, routers and firewalls over SSH.** InfraLedger can sign in to network
+  equipment and read it with the commands of its own system: Cisco, Arista, Aruba, HP, H3C,
+  Juniper, Fortinet, Palo Alto, MikroTik, Extreme and Huawei. It can stand alone or be
+  combined with SNMP. Tested with a Cisco Nexus, not yet with the others (#2). See [the guide](docs/cli.md).
+- **Web APIs of firewalls, switches and routers.** InfraLedger can read Fortinet, Palo Alto,
+  OPNsense, pfSense, MikroTik, Aruba AOS-CX, Arista, Cisco NX-OS and Juniper over the web API
+  of their own system, always over HTTPS. Tested with a Cisco Nexus, not yet with the others
+  (#2). See [the guide](docs/api.md).
+- **NETCONF and RESTCONF.** Switches and routers can be read with these two standards, with
+  the data models of Cisco IOS XE, OpenConfig and the IETF, and over NETCONF also Juniper and
+  Comware. Not yet tried on real devices (#2). See [the guide](docs/netconf.md).
+- **More makers over SNMP.** The model, serial number and version are found on devices of
+  many more makers, such as Juniper, Fortinet, MikroTik, Dell and Huawei. A device is asked
+  only for the values of its own maker (#2).
+- **UniFi.** One API key reads everything that a UniFi console manages: gateways,
+  switches, access points, networks, Wi-Fi networks and connected clients. The devices
+  and networks become assets with their ports and cables, and clients can be recorded
+  with one click (#2). See [the guide](docs/unifi.md).
+- **TrueNAS API.** A TrueNAS can be read with an API key: system, disks and their pools,
+  ports, networks, apps, virtual machines and alerts, alone or together with SSH and SNMP
+  (#2). See [the guide](docs/truenas.md).
+- **Networks of every device.** Switches, gateways, NAS units, computers and any other
+  device list their VLANs and subnets, read over SNMP, SSH or the TrueNAS API. The Networks
+  page has a section for each source, so those of one device are apart from another's (#2).
+- **Storage pools, and the device a storage is on.** ZFS pools of a TrueNAS or another
+  server, read over the TrueNAS API or SSH, are listed under Storage with their
+  capacity, state, layout and disks. The Storage page has a section for each source that
+  reports storage, such as Xen Orchestra and each NAS. Every storage shows the device it
+  is on, and the page of a device lists its storage (#3).
+- **One device, every way it offers.** A device is added once with a login for each way
+  it can be read, such as SSH, SNMP and the TrueNAS API, and what they tell becomes one
+  record. What one way lacks comes from the other, and a way that does not answer takes nothing with it.
+  The source shows where each detail comes from and what would give the missing ones.
+  Sources over SSH or SNMP that were set up before keep working, with their history (#2).
+  See [the guide](docs/devices.md).
+- **No lock-outs.** The ways of a device are read one after the other, with one sign-in
+  each. A login that was refused is tried once more a day later, and then not again until
+  someone changes it or asks for it (#2).
+- **Network map.** A drawing and a list of which device is connected to which, and on
+  which port, from the neighbours that switches report and the links made by hand. Where
+  only a network card was seen on a port, the connection is suggested as a dashed line,
+  to be confirmed with one click. Devices that someone moves in the drawing stay there for that
+  person, and it can also be arranged as a tree from the router down, or in the order of the
+  racks (#6). A neighbour that two sources name by different addresses is there once (#9), and
+  the list has the ports of each switch together in their order (#10). See
+  [the guide](docs/network-map.md).
+- **Rack view.** Devices, and patch, blank and passthrough panels, are placed in the units of a
+  rack, on its front or its back, and both sides are shown beside each other (#7). Moving a device is in
+  its history and in that of the rack, and the exports have the positions too. See [the guide](docs/racks.md).
+- **Exports to Excel and PDF.** Everything, one kind, what a source reports, a filtered
+  list, one asset or the changes between two dates, for everyone who can sign in. The file
+  says when each source was last read. See [the guide](docs/exports.md).
+- **Active Directory.** The user accounts, groups, computers, organisational
+  units, sites, group policies with their settings, DNS records, password rules
+  and trusts of a domain are read with an ordinary user, always encrypted. Deleted
+  accounts are retired with a date. The Preferences of a policy, such as drive
+  mappings, are listed item by item, and changes to them are in its history (#1).
+  See [the guide](docs/active-directory.md).
+- **Computer accounts and their machines are one asset.** An account in Active
+  Directory with the name or address of a recorded device or virtual machine is
+  suggested on the Duplicates page.
+- **User accounts are for editors and admins only.** Viewers do not see them, or
+  who is in a group. An admin can set after how many days the history of people is
+  deleted.
+- **SSH.** Linux and FreeBSD machines are read with a normal account: maker,
+  model, serial number, processor, memory modules, disks, network cards, system,
+  packages, services and containers. The host key has to be trusted by an admin
+  before a login is sent. The memory is the size of the fitted modules once those can
+  be read (#4). See [the guide](docs/ssh.md).
+- **SNMP.** Switches, printers, access points, power strips and other devices
+  are read over SNMPv3 or v2c, with their parts, ports, VLANs and the devices
+  their ports are connected to. See [the guide](docs/snmp.md).
+- **Network discovery.** Searches address ranges and lists what answers and is
+  not recorded yet, ready to be added as a device. See
+  [the guide](docs/discovery.md).
+- **One record per device.** A device that several sources report is one asset,
+  recognised by its serial number, hardware ID or network addresses. Doubtful
+  cases wait on the new Duplicates page for someone to decide, and two records
+  can be joined or separated by hand. See [the guide](docs/duplicates.md).
+- **Replaced parts and devices.** A swapped disk or memory module is in the
+  history with the old and new serial number, and a different device found at a
+  source's address gets its own record.
+- **Xen Orchestra.** Hosts, virtual machines, storage, networks and backup jobs
+  are read with a token that can only read, and kept up to date as they change.
+  Each source has a page with its last syncs, a "Sync now" button and a
+  connection test, and the front page says when a source needs attention. A
+  self-built host goes by the model and serial number of its mainboard (#5). See
+  [the guide](docs/xen-orchestra.md).
+- **Retired by itself.** A virtual machine, storage or network that is deleted
+  is marked as retired with the date, also when that happened while InfraLedger
+  was off. A missing host, or many things at once, wait for someone to confirm.
+  Nothing is retired when a source cannot be read completely.
+- **Typed values win.** A sync never replaces a value that someone typed. The
+  asset's page shows where each value comes from, and what the source says when
+  that differs.
+- **Parts of virtual machines**, such as disks and network cards, the link
+  "stored on", and fields for firmware, memory, description and tags.
+- **Install with one Compose file.** The web pages, a background worker and a
+  PostgreSQL database. The key for stored logins and the database password are
+  made at the first start, HTTPS is on from the start, and the first account
+  needs a setup code from the web container's log, so there is no default
+  password.
+- **Users and roles.** Viewers look, editors add, edit and retire, admins also
+  manage users and stored logins. Failed sign-ins are limited per address, also for someone
+  who signs in to an account of their own in between (GHSA-pw5p-2g3q-3h8m), and an
+  activity log lists sign-ins, exports and every change to users and stored logins.
+- **Assets by hand.** Physical devices, virtual machines, networks, storage and
+  racks, with search, the parts of a device, and links such as "runs on"
+  between them.
+- **Installed and removed dates.** Something that is gone is marked as retired
+  with a date, never deleted, and can be put back, which starts a second period.
+  A date nobody entered is shown as assumed until it is corrected.
+- **History.** Every change to an asset with who made it, the old and new value
+  and the time, on the asset's page and on a Changes page that filters by date
+  and person. The database refuses to alter or delete an entry.
+- **Stored logins** for the syncs: username and password, API token, SSH
+  key, SNMPv3 and SNMPv2c. They are encrypted with a key kept outside the
+  database and never shown again.

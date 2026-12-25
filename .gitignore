@@ -8,6 +8,9 @@ CLAUDE.md
 *.key
 *.pem
 
+# A local install. Only the .example is committed.
+docker-compose.yml
+
 # Local data: database files, backups, exports.
 data/
 *.db
