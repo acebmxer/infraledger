@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-There is no release yet. Once there is one, the latest release is supported,
-and fixes go into the next release rather than being backported.
+The latest release is supported. Fixes go into the next release rather than being
+backported.
 
 ## Threat model
 

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml/badge.svg)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![Status: in development](https://img.shields.io/badge/status-in%20development-orange.svg)](https://github.com/acebmxer/infraledger/releases)
+[![Release](https://img.shields.io/github/v/release/acebmxer/infraledger)](https://github.com/acebmxer/infraledger/releases)
 [![Last commit](https://img.shields.io/github/last-commit/acebmxer/infraledger)](https://github.com/acebmxer/infraledger/commits)
 [![Issues](https://img.shields.io/github/issues/acebmxer/infraledger)](https://github.com/acebmxer/infraledger/issues)
 [![Stars](https://img.shields.io/github/stars/acebmxer/infraledger)](https://github.com/acebmxer/infraledger/stargazers)
@@ -17,13 +17,10 @@
 A self-hosted app that documents IT infrastructure by itself and records what
 changes in it, for home labs and small or medium businesses.
 
-**Status:** in development, with a [beta](https://github.com/acebmxer/infraledger/releases) to
-try. There is no full release yet. What works today: installing it,
-users and roles, records kept by hand, reading Xen Orchestra, Proxmox VE, VMware, Hyper-V,
-Kubernetes, containers, Active Directory, Linux, FreeBSD and Windows machines, the management
-boards of servers, SNMP devices, network equipment, printers, UPS units, cameras, UniFi,
-TrueNAS and Synology by itself, the history of all of it, a rack view, a network map, and exports
-to Excel and PDF.
+It reads Xen Orchestra, Proxmox VE, VMware, Hyper-V, Kubernetes, containers, Active Directory,
+Linux, FreeBSD and Windows machines, the management boards of servers, SNMP devices, network
+equipment, printers, UPS units, cameras, UniFi, TrueNAS and Synology. Some of these have not been
+tried on a real device yet: the [guide](docs) of each says what it was tested with.
 
 ![The overview in the dark theme: how many devices, virtual machines, networks and Active Directory objects are recorded, above the latest changes](docs/images/overview-dark.png)
 
@@ -131,20 +128,16 @@ real.
 ## Try it
 
 You need Docker with the Compose plugin, on a 64-bit Intel or AMD computer. The
-beta image is not built for ARM, such as a Raspberry Pi.
+image is not built for ARM, such as a Raspberry Pi.
 
-1. Get the Compose file, choose the beta and start it:
+1. Get the Compose file and start it:
 
    ```bash
    mkdir infraledger
    cd infraledger
-   curl -fL -o docker-compose.yml https://raw.githubusercontent.com/acebmxer/infraledger/dev/docker-compose.yml.example
-   echo "INFRALEDGER_TAG=beta" > .env
+   curl -fL -o docker-compose.yml https://raw.githubusercontent.com/acebmxer/infraledger/main/docker-compose.yml.example
    docker compose up -d --wait
    ```
-
-   The `.env` file is needed until the first full release: without it, Compose
-   asks for the `latest` image, which does not exist yet.
 
 2. Read the setup code from the log:
 
@@ -166,7 +159,7 @@ The settings are in `docker-compose.yml`, each with an explanation: the name in
 the certificate, your own certificate or a reverse proxy, the time zone, and how
 long a sign-in lasts.
 
-**Updating** to the newest beta, from the same folder. Make a [backup](docs/backup.md) first: an
+**Updating** to the newest version, from the same folder. Make a [backup](docs/backup.md) first: an
 update can change the database, and an older version cannot use it after that.
 
 ```bash
@@ -178,8 +171,9 @@ Admins see a badge at the top of the page when a new version is out, and **Updat
 shows its release notes. For that, InfraLedger asks GitHub for the list of releases once a day,
 which can be turned off there. See [the guide](docs/updating.md).
 
-To stay on one beta instead, put its version in `.env`, such as
-`INFRALEDGER_TAG=0.1.0-beta.1`.
+To stay on one version instead, put it in a file `.env` beside `docker-compose.yml`, such as
+`INFRALEDGER_TAG=0.1.0`. With `INFRALEDGER_TAG=beta` you get the newest beta, to try what comes
+next.
 
 **Building it yourself** from the newest code, instead of step 1:
 

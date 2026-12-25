@@ -10,6 +10,15 @@ what changes in it.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-24
+
+**The first release: a self-hosted record of IT infrastructure that fills itself in and keeps
+every change.**
+
+Coming from a beta: make a [backup](docs/backup.md), change `INFRALEDGER_TAG=beta` to
+`INFRALEDGER_TAG=latest` in `.env`, and [update](docs/updating.md). The database is brought up to
+date by itself, and cannot be used by an older version after that.
+
 ### Added
 
 - **A notice of new versions.** Admins see a badge when a new version of InfraLedger is out, and a
