@@ -28,6 +28,10 @@ systems on it, which makes it a target worth protecting.
 - Adding or removing an app or key needs the password again, and turning on multi-factor
   authentication signs the account out in other browsers. An admin can turn it off for someone
   else, and so can anyone who controls the server.
+- An admin's password is asked for again before a stored login goes to an address that the source
+  did not use it for, before a new admin or another role, and before setting someone else's
+  password or turning off their multi-factor authentication. It then counts for 10 minutes in that
+  browser: someone who finds it open within that time is not stopped.
 - Failed sign-ins are limited per address, whichever account they are for, and over
   IPv6 per network (/64). Behind a reverse proxy, name the proxy in
   `INFRALEDGER_TRUSTED_PROXIES`, or all visitors share one limit, and let nothing

@@ -437,6 +437,20 @@ def address(source: Source) -> str:
 # ---- settings ----
 
 
+def sign_ins(source: Source) -> set[tuple[object, ...]]:
+    """Which stored login is sent to which address, for a source that is saved."""
+    given = source.settings
+    found: set[tuple[object, ...]] = {
+        (way.credential_id, way_host(source, way), way.settings["port"])
+        for way in source.ways
+        if way.credential_id
+    }
+    if source.credential_id:
+        where = (given.get(key) for key in ("url", "host", "port", "secure"))
+        found.add((source.credential_id, *where))
+    return found
+
+
 def _check_url(raw: str, example: str, schemes: Sequence[str]) -> str:
     raw = raw.strip()
     try:

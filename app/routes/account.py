@@ -20,7 +20,15 @@ from app.dependencies import (
     redirect,
     safe_next,
 )
-from app.security import client_ip, start_attempt, take_back, verify_password
+from app.security import (
+    CONFIRMED_MINUTES,
+    client_ip,
+    confirm,
+    confirmed,
+    start_attempt,
+    take_back,
+    verify_password,
+)
 from app.users import MAX_PASSWORD, MIN_PASSWORD, ROLES, UserError, set_password
 
 router = APIRouter()
@@ -31,6 +39,8 @@ _NOTICES = {
     "2": "It is added. You can sign in with it from now on.",
     "3": "It is removed.",
 }
+# Beside the field for the password, where confirm_problem() asks for it.
+CONFIRM_HINT = f"It is not asked again in this browser for {CONFIRMED_MINUTES} minutes."
 _LATE = "That took too long, so nothing was added. Start again."
 
 
@@ -63,6 +73,22 @@ def password_problem(
     if not verify_password(form.get("current", "")[: MAX_PASSWORD + 1], caller.user.password_hash):
         return "Your current password is not right.", 400
     take_back(db, attempt)
+    db.commit()
+    return None
+
+
+def confirm_problem(
+    request: Request, db: Session, settings: Settings, caller: Caller, form: dict[str, str]
+) -> tuple[str, int] | None:
+    """Like password_problem(), but a right password then counts for a while in this browser, so
+    that adding many devices asks once. Commits."""
+    if confirmed(db, caller.token):
+        return None
+    if not form.get("current"):
+        return "Type your current password as well.", 400  # not a try
+    if problem := password_problem(request, db, settings, caller, form):
+        return problem
+    confirm(db, caller.token)
     db.commit()
     return None
 

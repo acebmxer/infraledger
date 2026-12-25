@@ -22,6 +22,9 @@ SESSION_COOKIE = "infraledger_session"
 # A page opened moments ago already moved the expiry; no need to write it again.
 _TOUCH_EVERY = dt.timedelta(minutes=1)
 
+# For so long, a password that was given again counts in that browser.
+CONFIRMED_MINUTES = 10
+
 _hasher = PasswordHasher()
 
 # Checked when there is no such account, so a wrong name and a wrong password
@@ -93,6 +96,21 @@ def session_user(db: Session, token: str, settings: Settings) -> User | None:
         found.expires_at = expires
         db.commit()
     return found.user
+
+
+def confirmed(db: Session, token: str) -> bool:
+    """Whether the password was given again in this session a moment ago."""
+    found = db.get(UserSession, token_hash(token))
+    if found is None or found.confirmed_at is None:
+        return False
+    return utcnow() - found.confirmed_at < dt.timedelta(minutes=CONFIRMED_MINUTES)
+
+
+def confirm(db: Session, token: str) -> None:
+    """The password was given again in this session, and it was right."""
+    found = db.get(UserSession, token_hash(token))
+    if found is not None:
+        found.confirmed_at = utcnow()
 
 
 def end_session(db: Session, token: str) -> None:

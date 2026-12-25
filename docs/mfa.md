@@ -60,7 +60,7 @@ Your account page says how many are left. **Make new recovery codes** there repl
 
 ## When everything is lost
 
-- **An admin can turn it off for you**, under **Users**. You then sign in with your password, and
+- **An admin can turn it off for you**, under **Users**, with their own password. You then sign in with your password, and
   can set it up again. An admin cannot do this to their own account there.
 - **On the server**, in the folder with `docker-compose.yml`, this turns it off for any account:
 

@@ -43,6 +43,7 @@
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <input type="password" name="password" autocomplete="new-password" required minlength="{{ min_password }}" placeholder="New password" aria-label="New password for {{ user.username }}">
             <input type="password" name="password_again" autocomplete="new-password" required minlength="{{ min_password }}" placeholder="Again" aria-label="New password for {{ user.username }}, again">
+            {% if ask %}<input type="password" name="current" autocomplete="current-password" required placeholder="Your current password" aria-label="Your current password">{% endif %}
             <button type="submit" class="btn btn-quiet">Set</button>
           </form>
         </td>
@@ -74,6 +75,13 @@
     <label for="f_again">Password again</label>
     <input id="f_again" name="password_again" type="password" autocomplete="new-password" required minlength="{{ min_password }}">
   </div>
+  {% if ask %}
+  <div class="field">
+    <label for="f_current">Your current password</label>
+    <input id="f_current" name="current" type="password" autocomplete="current-password">
+    <p class="hint">Only needed for a new admin. {{ confirm_hint }}</p>
+  </div>
+  {% endif %}
   </div>
   <button type="submit" class="btn btn-primary">Add</button>
 </form>

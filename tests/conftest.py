@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, text, update
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
@@ -27,8 +27,8 @@ from app.collectors.base import Listing, Observed
 from app.config import Settings, database_url
 from app.db import make_engine, upgrade_schema
 from app.main import create_app
-from app.models import Base, Source, SyncRun, User
-from app.security import hash_password
+from app.models import Base, Source, SyncRun, User, UserSession
+from app.security import hash_password, utcnow
 from tests.fake_xo import TOKEN, FakeXo
 
 PASSWORD = "correct-horse-battery"
@@ -143,8 +143,17 @@ def sign_in(db: Session, open_browser: Callable[..., Browser]) -> Callable[[str]
 
 
 @pytest.fixture
-def admin(sign_in: Callable[[str], Browser]) -> Browser:
+def new_admin(sign_in: Callable[[str], Browser]) -> Browser:
+    """An admin who has only signed in."""
     return sign_in("admin")
+
+
+@pytest.fixture
+def admin(db: Session, new_admin: Browser) -> Browser:
+    """An admin who also gave the password again a moment ago, so that is not asked for."""
+    db.execute(update(UserSession).values(confirmed_at=utcnow()))
+    db.commit()
+    return new_admin
 
 
 @pytest.fixture

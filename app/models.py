@@ -101,6 +101,8 @@ class UserSession(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[dt.datetime]
     expires_at: Mapped[dt.datetime]
+    # When the password was last given again in it, for what asks for that.
+    confirmed_at: Mapped[dt.datetime | None]
 
     user: Mapped[User] = relationship()
 

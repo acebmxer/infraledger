@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ question }}{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/users">Users</a></p>{% endblock %}
+{% block content %}
+<form method="post" action="/users/{{ user.id }}/{{ action }}" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for key, value in sent.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+  <div class="form-grid form-one">
+  <div class="field">
+    <label for="f_current">Your current password</label>
+    <input id="f_current" name="current" type="password" autocomplete="current-password" required autofocus>
+    <p class="hint">{{ confirm_hint }}</p>
+  </div>
+  </div>
+  <div class="button-row">
+    <button type="submit" class="btn btn-primary">{{ button }}</button>
+    <a class="btn" href="/users">Cancel</a>
+  </div>
+</form>
+{% endblock %}
