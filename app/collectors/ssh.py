@@ -693,13 +693,14 @@ class _Computer:
         """Network cards that exist as such: (name, MAC address, state, speed in Mb/s)."""
         found = []
         if self.linux:
+            permanent = self._permanent()
             for line in self.answers["nics"].lines:
                 name, physical, address, state, speed = (line.split("|") + [""] * 5)[:5]
                 # A container's own card is not a piece of hardware either.
                 own = physical == "yes" or (self.contained and re.match(r"e(th|n)", name))
                 if own and mac(address):
                     fast = int(speed) if speed.isdigit() else 0
-                    found.append((name, mac(address), state, fast))
+                    found.append((name, permanent.get(name) or mac(address), state, fast))
             return found
         for name, block in self._ifconfig():
             address = re.search(r"\bether ([0-9a-f:]{17})", block)
@@ -710,6 +711,26 @@ class _Computer:
                 state = "up" if "status: active" in block else "down"
                 found.append((name, mac((perm or address)[1]), state, 0))
         return found
+
+    def _permanent(self) -> dict[str, str]:
+        """The address each card was made with, of those that use another one now. For its
+        privacy, a wifi card gets a new made-up one every few minutes."""
+        found = {}
+        for line in self.answers["links"].lines:
+            told = re.match(r"\d+: ([^\s:@]+).*? permaddr ([0-9a-f:]{17})\b", line)
+            if told and mac(told[2]):
+                found[told[1]] = mac(told[2])
+        return found
+
+    def _in_use(self) -> str:
+        """The addresses that are not those of the cards themselves, with their ports."""
+        rows = [line.split("|") for line in self.answers["nics"].lines]
+        now = {row[0]: mac(row[2]) for row in rows if len(row) > 2 and row[1] == "yes"}
+        return ", ".join(
+            f"{now[name]} on {name}"
+            for name, own in self._permanent().items()
+            if now.get(name, own) not in ("", own)
+        )
 
     def _ifconfig(self) -> list[tuple[str, str]]:
         blocks = re.split(r"^(?=\S+: flags)", self.answers["nics"].out, flags=re.MULTILINE)
@@ -982,6 +1003,7 @@ class _Computer:
         found.facts = [
             ("Kernel", next(iter(answers["kernel"].lines), "")),
             ("All addresses", ", ".join(addresses)),
+            ("MAC address in use now", self._in_use() if self.linux else ""),
             ("Packages", str(len(packages)) if packages else ""),
         ]
         disks = [

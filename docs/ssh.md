@@ -123,6 +123,9 @@ written to the history.
   asset with it, not a second one. See [duplicates](duplicates.md).
 - When a disk, memory module or network port is replaced, the old one gets an end
   date and the new one a start date, and both show in the history.
+- A wifi card often uses a made-up MAC address, for privacy, and gets another one every few
+  minutes. InfraLedger records the one it was made with, and shows the one in use beside it,
+  without a history. This needs `ip` of iproute2 5.6 or newer on the computer.
 - Updated packages are shown as they are now. They are not written to the history,
   because there would be hundreds of lines a week.
 - A computer that gives out addresses with dnsmasq, Pi-hole, ISC DHCP or Kea shows them

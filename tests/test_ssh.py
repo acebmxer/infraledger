@@ -198,6 +198,29 @@ def test_a_command_that_fails_keeps_what_was_known(start):
     assert "disk" in listing.objects[0].keep_parts
 
 
+def test_a_card_goes_by_the_address_it_was_made_with(start):
+    """A wifi card uses made-up addresses, and another one every few minutes."""
+    seen = []
+    for now in ("ca:95:27:00:00:01", "82:26:3b:00:00:02"):
+        nics = f"eno1|yes|3c:ec:ef:00:01:01|up|1000\nwlp1s0|yes|{now}|up|\n"
+        links = (
+            "2: eno1: <UP> mtu 1500 state UP \\    link/ether 3c:ec:ef:00:01:01 brd ff\n"
+            f"3: wlp1s0: <UP> mtu 1500 state UP \\    link/ether {now} brd ff:ff:ff:ff:ff:ff "
+            "permaddr 3c:ec:ef:00:01:09 promiscuity 0 \\    altname wlx3cecef000109\n"
+        )
+        seen.append(read(start(SERVER | {"nics": nics, "links": links})))
+        assert dict(seen[-1].facts)["MAC address in use now"] == f"{now} on wlp1s0"
+    first, second = seen
+    assert first.fields == second.fields and first.parts == second.parts
+    assert first.fields["mac_address"] == "3c:ec:ef:00:01:01, 3c:ec:ef:00:01:09"
+    assert ("wlp1s0", "", "", "3c:ec:ef:00:01:09") in parts(first, "port")
+    assert ("mac", "3c:ec:ef:00:01:09") in first.identifiers
+
+
+def test_a_card_that_uses_its_own_address_says_nothing_of_another(start):
+    assert dict(read(start(SERVER)).facts)["MAC address in use now"] == ""
+
+
 # ---- accounts ----
 
 

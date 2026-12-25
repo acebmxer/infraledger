@@ -40,6 +40,10 @@ what changes in it.
   was no longer read over HTTPS or LDAPS, and trusting the certificate again did not help. Now the
   exact certificate that an admin trusted is accepted whatever its dates are. Any other one is
   still refused (#14).
+- **A wifi port no longer fills the history of a Linux computer.** Its random MAC addresses, a new
+  one every few minutes, were recorded as changes. Now the address that the card was made with is
+  recorded, and the one in use is only shown. A computer with wifi gets these lines one last time,
+  when its address is put right (#19).
 
 ## [0.1.0] - 2026-12-24
 
