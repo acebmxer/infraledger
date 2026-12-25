@@ -25,6 +25,19 @@ git pull
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build --wait
 ```
 
+## Check where the image comes from
+
+Images from 0.2.0-beta.3 on are signed. The signature says that GitHub built the image from the
+code of InfraLedger, and that nobody changed it since. Checking it is optional, and needs the
+[GitHub CLI](https://cli.github.com), signed in to any GitHub account with `gh auth login`:
+
+```bash
+gh attestation verify oci://ghcr.io/acebmxer/infraledger:latest --repo acebmxer/infraledger
+```
+
+It checks the image as it is on GitHub now: do it just before `docker compose pull`, and with
+your own tag in place of `latest` if you use another one. When it reports an error, do not update.
+
 ## Take over the new docker-compose.yml
 
 An update never changes your `docker-compose.yml`, and InfraLedger keeps working with the one you

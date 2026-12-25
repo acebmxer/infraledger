@@ -49,6 +49,9 @@ systems on it, which makes it a target worth protecting.
   database. The key for the stored logins cannot be replaced from the web pages.
 - An install that still has a `docker-compose.yml` from before 0.2.0 does not have the last point,
   nor these limits for PostgreSQL. [Take over the new one](docs/updating.md#take-over-the-new-docker-composeyml).
+- Images are published only after all tests and a scan for known holes passed, and are signed from
+  0.2.0-beta.3 on. [The guide](docs/updating.md#check-where-the-image-comes-from) says how to check
+  that an image was built from this repository.
 
 **What it does on other systems.** It only reads. Give it accounts that cannot
 change anything, so that a stolen login cannot either. The guides for

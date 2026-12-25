@@ -74,6 +74,10 @@ what changes in it.
   another login or another address. It asks the same before making a new admin, changing a role,
   setting someone else's password or turning off their MFA. A right password then counts for 10
   minutes in that browser, so adding many devices asks once (#33).
+- **Images are signed.** Anyone can check that an image was built from the code of InfraLedger and
+  was not changed since: see [the guide](docs/updating.md#check-where-the-image-comes-from). An
+  image is now only published after all tests passed for the same code, and the scanner for known
+  holes can no longer reach what publishes it (#30).
 - **A new `docker-compose.yml` that protects the database better.** The web pages and the worker get
   an account in the database that cannot change the history or turn off its protection, in place of
   the main one. The database runs without extra rights on a read-only file system, and the web pages
