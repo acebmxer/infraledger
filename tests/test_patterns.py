@@ -1,5 +1,6 @@
 """No pattern may take long on what a device answers: Python runs one without letting any
-other thread go on, so a slow one stops the whole worker."""
+other thread go on. A slow one keeps its source from being read until that is stopped, and a
+connection test with it holds up the web pages."""
 
 from __future__ import annotations
 

@@ -1,7 +1,8 @@
 """The worker container: work that happens without anyone opening a page.
 
 Each source that is on has a listener, which hears of changes as they happen and asks for
-a sync. A sync always reads the whole source: that is quick, and leaves nothing to miss.
+a sync. A sync always reads the whole source: that is quick, and leaves nothing to miss. The
+reading itself has a process of its own (app/reading.py), so one that hangs stops no other.
 """
 
 from __future__ import annotations

@@ -7,6 +7,7 @@ import ipaddress
 import re
 import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from functools import partial
 from types import ModuleType
@@ -233,16 +234,24 @@ def collector(source: Source) -> ModuleType:
     return KINDS[source.kind].collector
 
 
-def open_client(db: Session, source: Source, settings: Settings):
-    """A connection for the collector, signed in with the stored login."""
+def opening(
+    db: Session, source: Source, settings: Settings
+) -> Callable[[], AbstractContextManager]:
+    """Makes the connection for the collector, signed in with the stored login. It needs
+    nothing from here any more, so app/reading.py can send it to another process."""
     if source.kind == "device":
-        return device.Client([_line(source, way, settings) for way in source.ways])
+        return partial(device.Client, [_line(source, way, settings) for way in source.ways])
     if source.kind == "discovery":
-        return discovery.connect(source.settings | {"seen": seen_by_others(db)}, {})
+        return partial(discovery.connect, source.settings | {"seen": seen_by_others(db)}, {})
     given: dict[str, str] = {}
     if source.credential_id is not None:
         given = _login(db.get_one(Credential, source.credential_id), settings)
-    return collector(source).connect(source.settings, given)
+    return partial(collector(source).connect, source.settings, given)
+
+
+def open_client(db: Session, source: Source, settings: Settings):
+    """That connection, in this process."""
+    return opening(db, source, settings)()
 
 
 def take_sample(db: Session, source: Source, settings: Settings) -> str:

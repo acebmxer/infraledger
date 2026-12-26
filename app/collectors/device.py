@@ -58,6 +58,9 @@ class Client:
         self.lines = sorted(
             lines, key=lambda line: (not (line.open or line.waits), WAYS[line.way].rank)
         )
+        # Called before a way is read, with None, and after it with how that went. When the
+        # rest takes too long and is stopped, a refused login still counts.
+        self.progress: Callable[[str, WayRead | None], None] = lambda way, outcome: None
 
     def __enter__(self) -> Client:
         return self
@@ -96,7 +99,9 @@ def read(client: Client) -> Listing:
                 problem(line, line.waits)
                 listing.complete = False
             continue
+        client.progress(line.way, None)
         found, outcome = _said(line, WAYS[line.way].module.read)
+        client.progress(line.way, outcome)
         listing.ways[line.way] = outcome
         if found is None:
             problem(line, outcome.error)

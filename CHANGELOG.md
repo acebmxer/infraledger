@@ -14,6 +14,10 @@ An update to this version changes the database, so make a [backup](docs/backup.m
 
 ### Added
 
+- **A source that takes too long is stopped.** Each source is now read in a process of its own.
+  One that hangs, or keeps InfraLedger busy with what it answers, is stopped after 30 minutes and
+  shown as failed, while the others are read as usual. Before, one busy source could hold up all
+  of them (#42).
 - **Choose how long the activity log is kept.** At the top of **Activity log**, an admin can have its
   lines deleted after a number of days, 30 or more. Until then all are kept, as before. A shorter
   time than now asks for the admin's password, and each change of it is in the log. The history of

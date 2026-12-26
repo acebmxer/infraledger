@@ -58,6 +58,8 @@ A way can be added later, or taken away: open the source and choose **Edit**.
   to the ones that the system itself sees.
 - When a way does not answer, what it told before stays, and the others are still read.
   The source then says what went wrong.
+- When reading a source takes longer than 30 minutes, it is stopped and shown as failed. What
+  is recorded stays, other sources are read meanwhile, and it is tried again later.
 - When a way is taken away, what it told stays too.
 - When two ways turn out to reach different devices, such as behind one shared address,
   they are not mixed. Only the first is used, and the source says so.

@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass, field
+from typing import Any
+
+# What a reader wants to know the next time, for as long as the worker runs. Each reading has a
+# process of its own, and app/reading.py carries this from one to the next.
+remembered: dict[tuple, Any] = {}
 
 
 class CollectorError(Exception):

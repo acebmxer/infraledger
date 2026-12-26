@@ -16,7 +16,7 @@ from pysnmp.hlapi.v3arch import asyncio as hlapi
 from pysnmp.proto import errind, rfc1905
 
 from app.collectors import recorder
-from app.collectors.base import CollectorError, Refused
+from app.collectors.base import CollectorError, Refused, remembered
 
 Oid = tuple[int, ...]
 
@@ -34,7 +34,8 @@ _PRIVACY = {
     "AES-256": (hlapi.usmAesBlumenthalCfb256Protocol, hlapi.usmAesCfb256Protocol),
 }
 # Which one it was, so that a device does not count a wrong one at every read.
-_worked: dict[tuple[str, int, str], Any] = {}
+# By host, port and user.
+_worked = remembered
 _TIMEOUT = 3
 _RETRIES = 2
 _ROWS_AT_ONCE = 25
@@ -82,7 +83,7 @@ class Session:
         self._address = (host, port)
         self._logins = self._sign_ins(kind, login)
         self._known = (host, port, login.get("username", ""))
-        self._logins.sort(key=lambda one: _privacy(one) is not _worked.get(self._known))
+        self._logins.sort(key=lambda one: _privacy(one) != _worked.get(self._known))
         self._engine = hlapi.SnmpEngine()
         self._until = time.monotonic() + _LONGEST
 

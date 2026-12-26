@@ -27,7 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app import assets as ledger
-from app import happened, matching, sources
+from app import happened, matching, reading, sources
 from app.assets import Actor
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused
 from app.collectors.values import contradict
@@ -190,10 +190,10 @@ def run(engine: Engine, settings: Settings, run_id: int) -> None:
         source = db.get_one(Source, current.source_id)
         name = source.name
         try:
-            collector = sources.collector(source)
-            with sources.open_client(db, source, settings) as client:
-                db.commit()  # nothing stays open during a long read
-                listing = collector.read(client)
+            opening = sources.opening(db, source, settings)
+            reader = sources.collector(source).read
+            db.commit()  # nothing stays open during a long read
+            listing = reading.read(opening, reader)
             counts = _apply(db, source, current, listing, settings)
             whole = listing.complete and not listing.problems
             current.state = "ok" if whole else "partial"
@@ -210,7 +210,7 @@ def run(engine: Engine, settings: Settings, run_id: int) -> None:
                 message = _tidy(str(exc))
             else:
                 log.exception("the sync of %r failed", name)
-                message = "Something unexpected went wrong. The worker's log has the details."
+                message = reading.UNEXPECTED
             current = db.get_one(SyncRun, run_id)
             current.state, current.error = "failed", message[:2000]
             if isinstance(exc, CollectorError) and exc.ways:
