@@ -33,7 +33,9 @@ systems on it, which makes it a target worth protecting.
   password or turning off their multi-factor authentication. It then counts for 10 minutes in that
   browser: someone who finds it open within that time is not stopped.
 - Failed sign-ins are limited per address, whichever account they are for, and over
-  IPv6 per network (/64). Behind a reverse proxy, name the proxy in
+  IPv6 per network (/64). Wrong passwords are also limited per account, from all addresses
+  together. A browser that signed in to the account before has tries of its own, so someone
+  else's guesses do not keep it out. They can keep out a new browser for as long as they go on. Behind a reverse proxy, name the proxy in
   `INFRALEDGER_TRUSTED_PROXIES`, or all visitors share one limit, and let nothing
   but the proxy reach the port, as `docker-compose.yml.example` says.
 - HTTPS is on by default, with a certificate InfraLedger makes itself or your

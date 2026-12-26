@@ -160,7 +160,8 @@ class LoginAttempt(Base):
     __tablename__ = "login_attempts"
 
     id: Mapped[int] = _id()
-    # Or an account, for the codes of its app (app/mfa.py, code_attempts_of).
+    # Or an account or a browser, for the codes of its app (app/mfa.py, code_attempts_of) and for
+    # passwords (app/security.py, password_attempts_of).
     ip: Mapped[str] = mapped_column(index=True)
     attempted_at: Mapped[dt.datetime] = _now()
 

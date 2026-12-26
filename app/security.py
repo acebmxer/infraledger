@@ -11,6 +11,7 @@ import secrets
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Request
+from fastapi.responses import Response
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
@@ -18,6 +19,11 @@ from app.config import Settings
 from app.models import LoginAttempt, MfaStep, User, UserSession
 
 SESSION_COOKIE = "infraledger_session"
+# Tells that an account signed in with this browser before. It lets nobody in.
+_KNOWN_COOKIE = "infraledger_known_"
+_KNOWN_FOR = dt.timedelta(days=180)
+# So many times the tries of one address are for all unknown browsers together, for one account.
+_FROM_ANYWHERE = 4
 
 # A page opened moments ago already moved the expiry; no need to write it again.
 _TOUCH_EVERY = dt.timedelta(minutes=1)
@@ -168,8 +174,47 @@ def _counted(who: str) -> str:
     return str(ipaddress.IPv6Network((int(address), 64), strict=False))
 
 
-def start_attempt(db: Session, ip: str, settings: Settings) -> LoginAttempt | None:
-    """Count one try from ``ip``; None when it has used up its tries.
+def _known_sign(user: User, browser: str, settings: Settings) -> str:
+    words = f"known-browser:{user.id}:{browser}".encode()
+    return hmac.digest(settings.secret_key.encode(), words, "sha256").hex()
+
+
+def remember_browser(response: Response, user: User, settings: Settings) -> None:
+    """This browser signed in to this account, so guesses from elsewhere cannot keep it out."""
+    browser = secrets.token_hex(16)
+    response.set_cookie(
+        f"{_KNOWN_COOKIE}{user.id}",
+        f"{browser}.{_known_sign(user, browser, settings)}",
+        max_age=int(_KNOWN_FOR.total_seconds()),
+        httponly=True,
+        samesite="lax",
+        secure=settings.secure_cookies,
+        path="/login",
+    )
+
+
+def password_attempts_of(
+    request: Request, username: str, user: User | None, settings: Settings
+) -> tuple[str, int]:
+    """What wrong passwords are counted under besides the address, and how many there may be. A
+    password can be guessed from many addresses at once.
+
+    A browser that signed in to the account before has tries of its own. All others share
+    theirs, also for a name that has no account, so that the answer does not tell which exist.
+    """
+    if user is not None:
+        given = request.cookies.get(f"{_KNOWN_COOKIE}{user.id}", "")
+        browser, _, sign = given.partition(".")
+        if hmac.compare_digest(sign.encode(), _known_sign(user, browser, settings).encode()):
+            return f"browser {token_hash(browser)}", settings.login_max_attempts
+    return f"username {token_hash(username.lower())}", settings.login_max_attempts * _FROM_ANYWHERE
+
+
+def start_attempt(
+    db: Session, ip: str, settings: Settings, *, most: int | None = None
+) -> LoginAttempt | None:
+    """Count one try from ``ip``; None when it has used up its tries. ``most``: how many those
+    are, when not as many as for an address.
 
     The try is stored before the password is checked, so many tries sent at the
     same moment cannot all slip past the limit. Commits.
@@ -184,7 +229,7 @@ def start_attempt(db: Session, ip: str, settings: Settings) -> LoginAttempt | No
         .select_from(LoginAttempt)
         .where(LoginAttempt.ip == ip, LoginAttempt.attempted_at > since)
     )
-    if tries <= settings.login_max_attempts:
+    if tries <= (most or settings.login_max_attempts):
         return attempt
     # A refused try does not make the wait longer.
     db.delete(attempt)

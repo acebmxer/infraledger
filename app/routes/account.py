@@ -27,6 +27,7 @@ from app.security import (
     confirmed,
     start_attempt,
     take_back,
+    token_hash,
     verify_password,
 )
 from app.users import MAX_PASSWORD, MIN_PASSWORD, ROLES, UserError, set_password
@@ -64,15 +65,22 @@ def password_problem(
     """What is wrong with the current password that someone signed in has to give again, and
     the status to answer with. Commits.
 
-    Counted like a sign-in: a browser left open must not allow endless guesses.
+    Counted like a sign-in, for the address and for the session: a browser left open must not
+    allow endless guesses.
     """
-    attempt = start_attempt(db, client_ip(request), settings)
-    if attempt is None:
+    session = f"session {token_hash(caller.token)}"
+    attempts = [start_attempt(db, who, settings) for who in (client_ip(request), session)]
+    if None in attempts:
+        # Not checked, so not a try.
+        for attempt in filter(None, attempts):
+            take_back(db, attempt)
+        db.commit()
         minutes = settings.login_lockout_minutes
         return f"Too many failed tries. Wait {minutes} minutes and try again.", 429
     if not verify_password(form.get("current", "")[: MAX_PASSWORD + 1], caller.user.password_hash):
         return "Your current password is not right.", 400
-    take_back(db, attempt)
+    for attempt in filter(None, attempts):
+        take_back(db, attempt)
     db.commit()
     return None
 

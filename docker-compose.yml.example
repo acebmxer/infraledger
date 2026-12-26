@@ -63,7 +63,8 @@ x-settings: &settings
   # INFRALEDGER_SESSION_HOURS: "12"
   # INFRALEDGER_SESSION_MAX_HOURS: "168"
 
-  # Failed sign-ins allowed from one address, and the minutes they count for.
+  # Failed sign-ins allowed from one address, and the minutes they count for. One
+  # account may have four times as many, from all addresses together.
   # INFRALEDGER_LOGIN_MAX_ATTEMPTS: "5"
   # INFRALEDGER_LOGIN_LOCKOUT_MINUTES: "15"
 

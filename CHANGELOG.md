@@ -10,6 +10,13 @@ what changes in it.
 
 ## [Unreleased]
 
+### Security
+
+- **Wrong passwords are also limited per account.** Someone with many addresses got new tries at the
+  same account with each of them. Now one account takes 20 wrong passwords in 15 minutes from all
+  addresses together, or four times what `INFRALEDGER_LOGIN_MAX_ATTEMPTS` says. A browser that
+  signed in to the account with this version before is not kept out by that (#40).
+
 ## [0.2.0] - 2026-12-25
 
 **Shows what was changed on a computer before a problem, and protects the sign-in, the stored
