@@ -69,6 +69,28 @@ def test_a_switch_with_its_modules_and_neighbours(start):
     assert {what for what, _ in fake.asked} == {"get", "next"}
 
 
+def test_ports_that_a_switch_leaves_out_of_its_table_of_numbers(start):
+    fake = start("switch-cisco")
+    seen = (1, 0x3C, 0xEC, 0xEF, 0, 0, 0x21)
+    # Ethernet1/33 and 1/48 are not in it, and nor is what has no such port.
+    for last, number in ((0x21, 129), (0x22, 189), (0x23, 133), (0x24, 4136)):
+        fake.rows[(*COLUMN["seen_vlan"], *seen[:-1], last)] = number
+    fake.rows[(*COLUMN["bridge_port"], 4136)] = 369098792
+    assert not {(*COLUMN["bridge_port"], n) for n in (129, 189, 133)} & set(fake.rows)
+
+    def ports() -> list[str]:
+        rows = {mac: port for _, mac, port in table(read(fake), "MAC addresses seen")}
+        return [rows[f"3c:ec:ef:00:00:{last}"] for last in (21, 22, 23, 24)]
+
+    assert ports() == ["Ethernet1/33", "Ethernet1/48", "133", "369098792"]
+    # Without the same steps everywhere, nothing is made up.
+    fake.rows[(*COLUMN["bridge_port"], 9)], fake.rows[(*COLUMN["bridge_port"], 13)] = (
+        fake.rows[(*COLUMN["bridge_port"], 13)],
+        fake.rows[(*COLUMN["bridge_port"], 9)],
+    )
+    assert ports() == ["129", "189", "133", "369098792"]
+
+
 def test_where_a_neighbour_can_be_managed(start):
     fake = start("switch-cisco")
     row = "1.0.8802.1.1.2.1.4.2.1.3.0.436231168.1"
