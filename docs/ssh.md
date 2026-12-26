@@ -5,7 +5,7 @@ network ports, addresses, [networks](devices.md#networks), operating system, ins
 packages, [local accounts](#local-accounts) and [how it is set up](#services-startup-disks-jobs-and-network-settings).
 It runs a fixed list of commands that only read, and changes nothing.
 
-Tested with Debian 13, Fedora 45, Alpine 3.25 and TrueNAS 27.0.1. Made for XCP-ng hosts,
+Tested with Debian 13, Fedora 45, Alpine 3.25, TrueNAS 27.0.1 and XCP-ng hosts. Made for
 Synology and FreeBSD too, but not yet tried on real ones. Reading ZFS pools over SSH is
 not yet tried on a real computer either.
 

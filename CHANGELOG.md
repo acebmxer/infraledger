@@ -10,6 +10,13 @@ what changes in it.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The SSH guide lists XCP-ng as tested.** It said that XCP-ng hosts were not yet tried over SSH,
+  but real ones are read that way (#48).
+- **The guide to signing in with a passkey says that it works on a real server.** It said that this
+  was only tested with a security key in software (#48).
+
 ## [0.2.1] - 2026-12-26
 
 **One slow or hostile device can no longer hold up the others or the web pages, and guessing the
