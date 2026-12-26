@@ -23,6 +23,13 @@ An update to this version changes the database, so make a [backup](docs/backup.m
   time than now asks for the admin's password, and each change of it is in the log. The history of
   assets is not touched (#41).
 
+### Fixed
+
+- **A connection test no longer holds up the web pages.** **Test connection** and **Save a sample**
+  now read in a process of their own too, and are stopped after 30 minutes. Before, a device that
+  kept InfraLedger busy with what it answers could stop the pages for everyone. When a test is
+  stopped, it shows what the ways before told (#43).
+
 ### Security
 
 - **Wrong passwords are also limited per account.** Someone with many addresses got new tries at the

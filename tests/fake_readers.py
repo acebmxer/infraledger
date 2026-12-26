@@ -10,6 +10,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from app.collectors.base import CollectorError, Listing, Observed, Refused, remembered
+from app.collectors.tls import NotTrusted
 
 
 def opened(what: object = None):
@@ -46,6 +47,10 @@ def learning(client: object) -> Listing:
 
 def refused(client: object) -> Listing:
     raise Refused("no")
+
+
+def not_trusted(client: object) -> Listing:
+    raise NotTrusted("unknown certificate")
 
 
 class Odd(CollectorError):

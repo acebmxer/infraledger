@@ -11,14 +11,14 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from functools import partial
 from types import ModuleType
-from typing import NamedTuple
+from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
 from sqlalchemy import ColumnElement, Select, exists, func, or_, select
 from sqlalchemy import delete as sql_delete
 from sqlalchemy.orm import Session, aliased
 
-from app import credentials, sample
+from app import credentials, reading, sample
 from app.collectors import (
     ad,
     device,
@@ -27,7 +27,6 @@ from app.collectors import (
     ldap,
     nut,
     proxmox,
-    recorder,
     ssh,
     tls,
     unifi,
@@ -254,38 +253,46 @@ def open_client(db: Session, source: Source, settings: Settings):
     return opening(db, source, settings)()
 
 
+def read_now[Found](
+    db: Session, source: Source, settings: Settings, reader: Callable[[Any], Found]
+) -> Found:
+    """What ``reader`` finds, for a page that waits for it. As in a sync, app/reading.py does it
+    in another process, which is stopped when it takes too long."""
+    connect = opening(db, source, settings)
+    db.commit()  # nothing stays open or locked during a long read
+    try:
+        return reading.read(connect, reader)
+    finally:
+        db.expire_all()  # a sync may have changed the source meanwhile
+
+
 def take_sample(db: Session, source: Source, settings: Settings) -> str:
     """Reads a device once more, and gives what it answered as a text, without names,
     addresses, serial numbers and logins. Nothing of it is kept."""
     try_again(source)
-    logins = []
+    logins, before = [], []
     for way in source.ways:
+        before += device.unpack(way.said)
         if way.used and way.credential:
             try:
                 logins.append(_login(way.credential, settings))
             except CollectorError:
                 pass  # then it is not read either
-    objects: list[Observed] = []
-    error = ""
-    with recorder.recording() as kept, open_client(db, source, settings) as client:
-        try:
-            listing = device.read(client)
-            objects, error = listing.objects, " ".join(listing.problems)
-            ways = listing.ways
-        except CollectorError as exc:
-            error, ways = str(exc), exc.ways or {}
-    # What was told before helps to know what to take out.
-    for outcome in ways.values():
-        objects += outcome.said or []
-    for way in source.ways:
-        objects += device.unpack(way.said)
+    reader = partial(
+        sample.take,
+        source_words=kind_words(source),
+        before=before,
+        logins=logins,
+        names=[source.name, *(way_host(source, way) for way in source.ways)],
+    )
     # A refused login counts here too, so that the next sync does not try it at once.
-    remember(source, {key: one for key, one in ways.items() if one.refused})
-    if not kept:
-        raise CollectorError(error or "The device answered nothing.")
-    names = [source.name, *(way_host(source, way) for way in source.ways)]
-    about = next((one for one in objects if one.external_id == device.SELF), None)
-    return sample.make(kind_words(source), kept, objects, about, logins, names, error)
+    try:
+        words, refused = read_now(db, source, settings, reader)
+    except CollectorError as exc:
+        remember(source, {way: one for way, one in (exc.ways or {}).items() if one.refused})
+        raise
+    remember(source, refused)
+    return words
 
 
 def _login(login: Credential, settings: Settings) -> dict[str, str]:

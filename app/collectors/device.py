@@ -60,7 +60,7 @@ class Client:
         )
         # Called before a way is read, with None, and after it with how that went. When the
         # rest takes too long and is stopped, a refused login still counts.
-        self.progress: Callable[[str, WayRead | None], None] = lambda way, outcome: None
+        self.progress: Callable[[str, WayRead | WayCheck | None], None] = lambda way, how: None
 
     def __enter__(self) -> Client:
         return self
@@ -566,8 +566,10 @@ def check(client: Client) -> tuple[list[WayCheck], list[Origin]]:
                 result.not_trusted = True
                 raise
 
+        client.progress(line.way, None)
         listing, result.read = _said(line, use)
         result.error = result.read.error
+        client.progress(line.way, result)
         if listing and (one := _main(listing.objects)):
             told.append((line.way, one, True))
     if told and any(_different(told[0][1], one) for _, one, _ in told[1:]):
@@ -575,6 +577,25 @@ def check(client: Client) -> tuple[list[WayCheck], list[Origin]]:
             other.error = other.error or "Another device answers here than in the first way."
         told = told[:1]
     return checks, origins(told)
+
+
+def broken_off(lines: Iterable[Line], exc: CollectorError) -> list[WayCheck]:
+    """What is known of a test that was stopped, or ended early. ``exc.ways`` has a WayCheck
+    for each way that was done, and a WayRead for the one it ended at."""
+    ways: dict[str, Any] = exc.ways or {}
+    checks = []
+    for line in lines:
+        if line.open is None:
+            continue
+        got = ways.get(line.way)
+        if not isinstance(got, WayCheck):
+            words = "Not tried, because the test ended before." if ways else str(exc)
+            read = got or WayRead(error=words)
+            got = WayCheck(line.way, WAYS[line.way].label, error=read.error, read=read)
+        checks.append(got)
+    if checks and not any(one.error for one in checks):
+        checks[-1].error = str(exc)
+    return checks
 
 
 # ---- what is remembered ----

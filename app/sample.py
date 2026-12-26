@@ -17,8 +17,8 @@ from typing import Any
 from urllib.parse import quote
 
 from app import __version__
-from app.collectors import snmp
-from app.collectors.base import Observed
+from app.collectors import device, recorder, snmp
+from app.collectors.base import CollectorError, Observed, WayRead
 from app.collectors.products import PRODUCTS
 from app.collectors.recorder import Exchange
 from app.fields import COMPONENT_KINDS
@@ -601,3 +601,32 @@ def make(
     for name in names:
         cleaner.learn("name", name)
     return write(source_words, cleaner, exchanges, about, error)
+
+
+def take(
+    client: device.Client,
+    source_words: str,
+    before: list[Observed],
+    logins: Iterable[Mapping[str, Any]],
+    names: Iterable[str],
+) -> tuple[str, dict[str, WayRead]]:
+    """Reads a device, and gives the sample and the ways whose login was refused. All of it is
+    for app/reading.py: going through long answers keeps Python busy too. ``before``: what the
+    device told earlier, which helps to know what to take out."""
+    objects: list[Observed] = []
+    with recorder.recording() as kept:
+        try:
+            listing = device.read(client)
+            objects, error, ways = listing.objects, " ".join(listing.problems), listing.ways
+        except CollectorError as exc:
+            error, ways = str(exc), exc.ways or {}
+    refused = {way: one for way, one in ways.items() if one.refused}
+    if not kept:
+        failed = CollectorError(error or "The device answered nothing.")
+        failed.ways = refused
+        raise failed
+    for outcome in ways.values():
+        objects += outcome.said or []
+    objects += before
+    about = next((one for one in objects if one.external_id == device.SELF), None)
+    return make(source_words, kept, objects, about, logins, names, error), refused

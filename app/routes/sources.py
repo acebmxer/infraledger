@@ -408,13 +408,13 @@ def test(
 def _test(
     request: Request, db: Session, settings: Settings, caller: Caller, source: Source
 ) -> Response:
-    """Tries it now, from this container. It only reads, like a sync."""
+    """Tries it now, from this container. It only reads, like a sync, and is stopped like one
+    when it takes too long."""
     if source.kind == "device":
         return _test_device(request, db, settings, caller, source)
     found, expires, error, offered = [], None, None, None
     try:
-        with sources.open_client(db, source, settings) as client:
-            found, expires = sources.collector(source).check(client)
+        found, expires = sources.read_now(db, source, settings, sources.collector(source).check)
         sources.forget_refusal(source)
     except CollectorError as exc:
         error = str(exc)
@@ -447,8 +447,12 @@ def _test_device(
     request: Request, db: Session, settings: Settings, caller: Caller, source: Source
 ) -> Response:
     sources.try_again(source)
-    with sources.open_client(db, source, settings) as client:
-        checks, origins = device.check(client)
+    lines = sources.opening(db, source, settings)().lines  # nothing is connected by this
+    ended = False
+    try:
+        checks, origins = sources.read_now(db, source, settings, device.check)
+    except CollectorError as exc:
+        checks, origins, ended = device.broken_off(lines, exc), [], True
     # A refused login counts here too, so that the next sync does not try it at once.
     sources.remember(source, {one.way: one.read for one in checks if one.read.refused})
     db.commit()
@@ -460,7 +464,7 @@ def _test_device(
             except CollectorError as problem:
                 one.error = str(problem)
     # Not even opened: its login cannot be decrypted.
-    unopened = [(WAYS[line.way].label, line.waits) for line in client.lines if line.waits]
+    unopened = [(WAYS[line.way].label, line.waits) for line in lines if line.waits]
     return page(
         request,
         "device_test.html",
@@ -474,7 +478,7 @@ def _test_device(
         origins=origins,
         way_kinds=WAYS,
         works=any(not one.error for one in checks),
-        whole=not unopened
+        whole=not (unopened or ended)
         and all(not one.error and not any(row[2] for row in one.found) for one in checks)
         and all(one.way for one in origins),
     )

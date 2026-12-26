@@ -102,7 +102,8 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   says what to do first, and what exactly is sent.
 - Each source is read in a process of its own, without access to the database. One that hangs,
   or whose answers take too long to work through, is stopped after 30 minutes and does not hold
-  up the others. Up to four are read at a time.
+  up the others. Up to four are read at a time. A connection test and a sample are read the same
+  way, so they do not hold up the web pages.
 - What a system reports is treated as untrusted text. Passwords that a storage
   connection contains are not stored. In group policies, a value whose name sounds
   like a password, the communities of SNMP and the parameters of scripts are left out,

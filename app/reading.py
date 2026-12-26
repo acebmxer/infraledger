@@ -3,7 +3,8 @@
 Python lets only one thread work at a time, so an answer that keeps it busy would hold up all
 other sources, and a thread cannot be stopped. A process can. It gets what to read, with the
 login for it, on standard input, and gives what it found on standard output. It never sees
-the database, and app/sync.py does all the writing.
+the database: app/sync.py does all the writing. A connection test and a sample are read the
+same way, so that they cannot hold up the web pages.
 """
 
 from __future__ import annotations
@@ -19,7 +20,8 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
-from app.collectors.base import CollectorError, Listing, Refused, WayRead, remembered
+from app.collectors.base import CollectorError, Refused, WayRead, remembered
+from app.collectors.tls import NotTrusted
 from app.logging_conf import configure_logging
 
 log = logging.getLogger("infraledger.reading")
@@ -27,13 +29,14 @@ log = logging.getLogger("infraledger.reading")
 # For everything of one source. Reading a device in all ways, each as slow as it may be, stays
 # under this.
 LONGEST = 30 * 60
-UNEXPECTED = "Something unexpected went wrong. The worker's log has the details."
+UNEXPECTED = "Something unexpected went wrong. The log has the details."
 
 Opening = Callable[[], AbstractContextManager]
-Reader = Callable[[Any], Listing]
+# What a failure can be besides a CollectorError, for who asks. Others arrive as that one.
+_KINDS = (Refused, NotTrusted)
 
 
-def read(opening: Opening, reader: Reader) -> Listing:
+def read[Found](opening: Opening, reader: Callable[[Any], Found]) -> Found:
     """What ``reader`` finds over the connection, or CollectorError. Both are sent to the
     other process, so they have to be functions of a module, or a ``partial`` of one."""
     # The settings of this container are not for it.
@@ -43,7 +46,7 @@ def read(opening: Opening, reader: Reader) -> Listing:
         done = subprocess.run(
             [sys.executable, "-m", "app.reading", level],
             input=pickle.dumps((opening, reader, dict(remembered))),
-            stdout=subprocess.PIPE,  # and its log goes where that of the worker goes
+            stdout=subprocess.PIPE,  # and its log goes where that of this process goes
             cwd=Path(__file__).parents[1],
             env=env,
             timeout=LONGEST,
@@ -55,11 +58,11 @@ def read(opening: Opening, reader: Reader) -> Listing:
     trying, ways = "", {}
     for kind, what, learned in _messages(said):
         remembered.update(learned)
-        if kind == "listing":
+        if kind == "found":
             return what
         if kind == "failed":
-            words, refused, ways = what
-            raise _failure(words, ways, Refused if refused else CollectorError)
+            words, sort, ways = what
+            raise _failure(words, ways, sort)
         # A device: the way that is tried now, or how that went.
         trying, outcome = what
         if outcome is not None:
@@ -114,11 +117,12 @@ def main() -> None:
         with opening() as client:
             if hasattr(client, "progress"):
                 client.progress = lambda way, outcome: tell("way", (way, outcome))
-            listing = reader(client)
-        tell("listing", listing)
+            found = reader(client)
+        tell("found", found)
     except CollectorError as exc:
         # Not the exception itself: some are made from something else than their words.
-        tell("failed", (str(exc), isinstance(exc, Refused), exc.ways))
+        sort = next((one for one in _KINDS if isinstance(exc, one)), CollectorError)
+        tell("failed", (str(exc), sort, exc.ways))
     except Exception:
         log.exception("reading failed")
         code = 1
