@@ -160,7 +160,8 @@ class LoginAttempt(Base):
     __tablename__ = "login_attempts"
 
     id: Mapped[int] = _id()
-    # Or an account, for the codes of its app (app/mfa.py, code_attempts_of).
+    # Or an account or a browser, for the codes of its app (app/mfa.py, code_attempts_of) and for
+    # passwords (app/security.py, password_attempts_of).
     ip: Mapped[str] = mapped_column(index=True)
     attempted_at: Mapped[dt.datetime] = _now()
 
@@ -172,7 +173,7 @@ class AuditEvent(Base):
     __tablename__ = "audit_events"
 
     id: Mapped[int] = _id()
-    at: Mapped[dt.datetime] = _now()
+    at: Mapped[dt.datetime] = mapped_column(server_default=func.now(), index=True)
     # A name, not a link: the entry outlives the account.
     username: Mapped[str]
     ip: Mapped[str]
@@ -671,3 +672,5 @@ class Preferences(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     # Goes before INFRALEDGER_TIMEZONE (app/zone.py).
     timezone: Mapped[str | None]
+    # Older lines of the activity log are deleted (app/audit.py). Nothing: all are kept.
+    activity_days: Mapped[int | None]

@@ -2,7 +2,7 @@
 {% from "_parts.html" import pager, table_close, table_half, table_open %}
 {% block title %}Activity log{% endblock %}
 {% block content %}
-<p class="lead">Sign-ins, exports, and changes to users, stored logins, sources, the time zone and the check for updates. Changes to assets are under <a href="/changes">Changes</a>.</p>
+<p class="lead">Sign-ins, exports, and changes to users, stored logins, sources, the time zone and the check for updates. Changes to assets are under <a href="/changes">Changes</a>. {% if days %}Lines are deleted after {{ days }} days{% else %}All lines are kept{% endif %}: <a href="/activity/keep">change that</a>.</p>
 <section class="card card-flush">
   {% set head %}<th>When</th><th>User</th><th>Address</th><th>What</th><th>About</th>{% endset %}
   {{ table_open(head, "activity") }}

@@ -10,7 +10,7 @@
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml.example)
 [![Platform: Linux](https://img.shields.io/badge/platform-linux-333333?logo=linux&logoColor=white)](#try-it)
-[![Tests](https://img.shields.io/badge/tests-2039%20unit-informational)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-2080%20unit-informational)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/badge/ruff-clean-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![Trivy](https://img.shields.io/badge/trivy-scanned-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 
@@ -87,6 +87,8 @@ tried on a real device yet: the [guide](docs) of each says what it was tested wi
 - Export everything, or a part of it, to Excel or PDF. See [exports](docs/exports.md).
 - Retire something with a removal date, and put it back later. Nothing recorded
   is deleted, except what is kept about people when an admin sets a time for it.
+- See in the activity log who signed in, exported something or changed a user, login or source,
+  and choose after how many days its lines are deleted.
 - Three roles: viewer, editor and admin.
 - Sign in with [multi-factor authentication](docs/mfa.md), which each person can turn on: codes
   from an app on a phone, security keys, and passkeys, also those in a password manager.
@@ -190,7 +192,7 @@ shows its release notes. For that, InfraLedger asks GitHub for the list of relea
 which can be turned off there. See [the guide](docs/updating.md).
 
 To stay on one version instead, put it in a file `.env` beside `docker-compose.yml`, such as
-`INFRALEDGER_TAG=0.2.0`. With `INFRALEDGER_TAG=beta` you always get the newest version:
+`INFRALEDGER_TAG=0.2.1`. With `INFRALEDGER_TAG=beta` you always get the newest version:
 a beta when there is one to try, and the full release when that comes out.
 
 **Building it yourself** from the newest code, instead of step 1:

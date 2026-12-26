@@ -10,6 +10,47 @@ what changes in it.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-26
+
+**One slow or hostile device can no longer hold up the others or the web pages, and guessing the
+password of an account from many addresses is limited.**
+
+Make a [backup](docs/backup.md) first, then [update](docs/updating.md). The database is brought up
+to date by itself, and cannot be used by an older version after that. Your `docker-compose.yml`
+keeps working. Behind a reverse proxy, look in **Activity log** after the update: if every sign-in
+has the same address, put that address in `INFRALEDGER_TRUSTED_PROXIES`. Coming from 0.1.0, also do
+what is listed under 0.2.0 below.
+
+### Added
+
+- **A source that takes too long is stopped.** Each source is now read in a process of its own.
+  One that hangs, or keeps InfraLedger busy with what it answers, is stopped after 30 minutes and
+  shown as failed, while the others are read as usual. Before, one busy source could hold up all
+  of them (#42).
+- **Choose how long the activity log is kept.** At the top of **Activity log**, an admin can have its
+  lines deleted after a number of days, 30 or more. Until then all are kept, as before. A shorter
+  time than now asks for the admin's password, and each change of it is in the log. The history of
+  assets is not touched (#41).
+
+### Fixed
+
+- **The sample `docker-compose.yml` names the right address for a reverse proxy.** The text at
+  `INFRALEDGER_TRUSTED_PROXIES` said that a proxy in a container always has an address of its own.
+  One that comes in through the published port has that of the gateway of InfraLedger's network
+  instead. With the wrong one, all visitors shared one limit on failed sign-ins. The text now says
+  which address to use, and that the activity log shows it (#46).
+- **A connection test no longer holds up the web pages.** **Test connection** and **Save a sample**
+  now read in a process of their own too, and are stopped after 30 minutes. Before, a device that
+  kept InfraLedger busy with what it answers could stop the pages for everyone. When a test is
+  stopped, it shows what the ways before told (#43).
+
+### Security
+
+- **Wrong passwords are also limited per account.** Someone with many addresses got new tries at the
+  same account with each of them. Now one account takes 20 wrong passwords in 15 minutes from all
+  addresses together, or four times what `INFRALEDGER_LOGIN_MAX_ATTEMPTS` says. A browser that
+  signed in to the account with this version before is not kept out by that (#40).
+
 ## [0.2.0] - 2026-12-25
 
 **Shows what was changed on a computer before a problem, and protects the sign-in, the stored

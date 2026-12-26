@@ -33,7 +33,9 @@ systems on it, which makes it a target worth protecting.
   password or turning off their multi-factor authentication. It then counts for 10 minutes in that
   browser: someone who finds it open within that time is not stopped.
 - Failed sign-ins are limited per address, whichever account they are for, and over
-  IPv6 per network (/64). Behind a reverse proxy, name the proxy in
+  IPv6 per network (/64). Wrong passwords are also limited per account, from all addresses
+  together. A browser that signed in to the account before has tries of its own, so someone
+  else's guesses do not keep it out. They can keep out a new browser for as long as they go on. Behind a reverse proxy, name the proxy in
   `INFRALEDGER_TRUSTED_PROXIES`, or all visitors share one limit, and let nothing
   but the proxy reach the port, as `docker-compose.yml.example` says.
 - HTTPS is on by default, with a certificate InfraLedger makes itself or your
@@ -98,6 +100,10 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   without checking the certificate, because nothing secret is sent. Trying addresses is a port
   scan, and security equipment may block the server for it: [the guide](docs/discovery.md)
   says what to do first, and what exactly is sent.
+- Each source is read in a process of its own, without access to the database. One that hangs,
+  or whose answers take too long to work through, is stopped after 30 minutes and does not hold
+  up the others. Up to four are read at a time. A connection test and a sample are read the same
+  way, so they do not hold up the web pages.
 - What a system reports is treated as untrusted text. Passwords that a storage
   connection contains are not stored. In group policies, a value whose name sounds
   like a password, the communities of SNMP and the parameters of scripts are left out,
@@ -108,6 +114,9 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   and the activity log says who did. Stored logins are never in it. Text from other
   systems is written so that Excel does not run it as a formula, and making a PDF
   fetches nothing. A file that was saved is out of InfraLedger's hands.
+- The activity log is kept until an admin chooses after how many days its lines are deleted. That
+  is never less than 30, and a shorter time asks for the password again, so someone who finds an
+  admin's browser open cannot remove what they just did.
 - Once a day InfraLedger asks GitHub (`api.github.com`) for its own list of releases, to tell
   admins of a [new version](docs/updating.md). Nothing about the network or the installation is
   sent, and an admin can turn it off. It never installs anything, and has no access to Docker on

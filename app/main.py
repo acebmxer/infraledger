@@ -14,6 +14,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import exists, select
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm.exc import ObjectDeletedError
 from starlette.exceptions import HTTPException
 
 from app import __version__, zone
@@ -122,6 +123,11 @@ def create_app(settings: Settings) -> FastAPI:
             message=message,
             status=exc.status_code,
         )
+
+    @app.exception_handler(ObjectDeletedError)
+    def _gone(request: Request, exc: ObjectDeletedError) -> Response:
+        message = "It was deleted while InfraLedger was working on this page."
+        return page(request, "error.html", title="Not found", message=message, status=404)
 
     @app.exception_handler(RequestValidationError)
     def _bad_address(request: Request, exc: RequestValidationError) -> Response:

@@ -8,6 +8,7 @@ runs can share one server and nothing already there is touched.
 from __future__ import annotations
 
 import os
+import pickle
 import re
 import secrets
 from collections.abc import Callable, Iterator
@@ -22,7 +23,7 @@ from sqlalchemy import Engine, create_engine, text, update
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
-from app import credentials, sources, sync
+from app import credentials, reading, sources, sync
 from app.collectors.base import Listing, Observed
 from app.config import Settings, database_url
 from app.db import allow_app, make_engine, upgrade_schema
@@ -207,11 +208,23 @@ def source(db: Session, settings: Settings, xo: FakeXo) -> Source:
     return found
 
 
+@pytest.fixture(autouse=True)
+def read_here(monkeypatch) -> None:
+    """Reads in this process, where a test can replace parts of it, and packs what was found as
+    for the way back from another one. tests/test_reading.py uses the real thing."""
+
+    def read(opening, reader) -> Listing:
+        with opening() as client:
+            return pickle.loads(pickle.dumps(reader(client)))
+
+    monkeypatch.setattr(reading, "read", read)
+
+
 @pytest.fixture
 def reads(monkeypatch) -> dict[int, Listing]:
     """What each source reports, by its ID, in place of a real connection."""
     said: dict[int, Listing] = {}
-    monkeypatch.setattr(sources, "open_client", lambda db, source, _: nullcontext(source.id))
+    monkeypatch.setattr(sources, "opening", lambda db, source, _: lambda: nullcontext(source.id))
     fake = SimpleNamespace(read=lambda source_id: said[source_id])
     monkeypatch.setattr(sources, "collector", lambda source: fake)
     return said

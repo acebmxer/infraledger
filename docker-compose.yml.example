@@ -21,7 +21,7 @@ x-logging: &logging
 
 x-app: &app
   # :latest tracks every release. Pin a version instead to stay on it until you
-  # choose to move: ghcr.io/acebmxer/infraledger:0.2.0
+  # choose to move: ghcr.io/acebmxer/infraledger:0.2.1
   image: ghcr.io/acebmxer/infraledger:${INFRALEDGER_TAG:-latest}
   logging: *logging
   read_only: true
@@ -41,13 +41,19 @@ x-settings: &settings
 
   # self   HTTPS, answered by InfraLedger itself (the default)
   # proxy  plain HTTP on the same port, for behind a reverse proxy that does
-  #        HTTPS. Also set INFRALEDGER_TRUSTED_PROXIES to the proxy's address, or
+  #        HTTPS. Also set INFRALEDGER_TRUSTED_PROXIES, as it says there, or
   #        every visitor shares one limit on failed sign-ins. Then nothing but the
   #        proxy may reach the port: change "ports" of web as it says there.
   # off    plain HTTP with nothing encrypted, passwords included
   INFRALEDGER_TLS: "self"
-  # The proxy is believed about who a visitor is. This is what one on this server
-  # looks like from in here; one in a container has an address of its own.
+  # The address that a reverse proxy has as seen from in here. It is believed about
+  # who a visitor is. Which address that is depends on how the proxy gets here:
+  #   through "ports" of web, from this server: the gateway of the Docker network
+  #     that web is in, also when the proxy is in a container on another network
+  #   in a Docker network with web: the address of the proxy's container there
+  #   from another server: the address of that server
+  # Until this is right, the activity log shows that address for everyone who signs
+  # in through the proxy, so you can read there what to fill in.
   # INFRALEDGER_TRUSTED_PROXIES: "172.18.0.1"
 
   # A certificate of your own for "self": mount both files into web, readable by
@@ -63,7 +69,8 @@ x-settings: &settings
   # INFRALEDGER_SESSION_HOURS: "12"
   # INFRALEDGER_SESSION_MAX_HOURS: "168"
 
-  # Failed sign-ins allowed from one address, and the minutes they count for.
+  # Failed sign-ins allowed from one address, and the minutes they count for. One
+  # account may have four times as many, from all addresses together.
   # INFRALEDGER_LOGIN_MAX_ATTEMPTS: "5"
   # INFRALEDGER_LOGIN_LOCKOUT_MINUTES: "15"
 

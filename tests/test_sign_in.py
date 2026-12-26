@@ -14,7 +14,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from app.dependencies import safe_next
 from app.models import AuditEvent, LoginAttempt, User, UserSession
 from app.resetpw import reset
-from app.security import client_ip, purge_expired, start_attempt, utcnow
+from app.security import client_ip, purge_expired, start_attempt, token_hash, utcnow
 from tests.conftest import PASSWORD, Browser
 
 NEW = "another-long-password"
@@ -317,6 +317,95 @@ def test_a_visitor_behind_a_proxy_cannot_make_up_who_it_is(admin, db):
         "2001:db8::/64",
         "refused 2001:db8::/64",
         "192.0.2.1",
+        f"username {token_hash('admin')}",
     }
     # The activity log has the whole address, not the network.
     assert "2001:db8::3" in set(db.scalars(select(AuditEvent.ip)))
+
+
+# ---- guesses at one account from many addresses ----
+
+
+@pytest.fixture
+def guess(admin):
+    """Tries from a new address each time, as someone with many of them does."""
+    proxy = ProxyHeadersMiddleware(admin.app, trusted_hosts="testclient")
+    count = iter(range(1, 250))
+
+    def make(browser=None, username="admin", password="no") -> int:
+        browser = browser or Browser(proxy, follow_redirects=False)
+        form = {"username": username, "password": password}
+        said = {"X-Forwarded-For": f"192.0.2.{next(count)}"}
+        return browser.post("/login", data=form, headers=said).status_code
+
+    make.new_browser = lambda: Browser(proxy, follow_redirects=False)
+    return make
+
+
+def _later(db):
+    db.execute(update(LoginAttempt).values(attempted_at=utcnow() - dt.timedelta(minutes=16)))
+    db.commit()
+
+
+def test_many_addresses_do_not_get_more_guesses_at_one_account(guess, viewer, db):
+    assert [guess() for _ in range(22)] == [401] * 20 + [429] * 2
+    assert guess(username="ADMIN", password=PASSWORD) == 429  # even with the right password
+    assert guess(username="viewer", password=PASSWORD) == 303
+    blocked = select(AuditEvent.detail).where(AuditEvent.event == "sign-in blocked")
+    assert db.scalars(blocked).all() == ["too many wrong passwords for this account"]
+    # The refused tries did not count, so the wait is over on time.
+    _later(db)
+    assert guess(password=PASSWORD) == 303
+
+
+def test_guesses_from_elsewhere_do_not_keep_out_a_browser_that_signed_in_before(guess):
+    known = guess.new_browser()
+    assert guess(known, password=PASSWORD) == 303
+    assert [guess() for _ in range(21)][-1] == 429
+    known.cookies.delete("infraledger_session")
+    assert guess(known, password=PASSWORD) == 303
+
+
+def test_a_browser_that_signed_in_before_has_no_endless_guesses(guess):
+    known = guess.new_browser()
+    assert guess(known, password=PASSWORD) == 303
+    assert [guess(known) for _ in range(6)] == [401] * 5 + [429]
+    assert guess(password=PASSWORD) == 303  # its tries are its own
+
+
+def test_a_browser_is_only_known_for_the_account_it_signed_in_to(guess, viewer, db):
+    known = guess.new_browser()
+    assert guess(known, "viewer", PASSWORD) == 303
+    name = f"infraledger_known_{_id(db, 'viewer')}"
+    own = f"infraledger_known_{_id(db, 'admin')}"
+    given = known.cookies[name]
+    assert [guess() for _ in range(21)][-1] == 429
+    assert guess(known, password=PASSWORD) == 429
+    for made_up in (given, "x", ".", "", given.partition(".")[0] + "."):
+        known.cookies.set(own, made_up, path="/login")
+        assert guess(known, password=PASSWORD) == 429
+
+
+def test_a_name_without_an_account_is_refused_alike(guess):
+    assert [guess(username="admix") for _ in range(21)] == [401] * 20 + [429]
+
+
+def test_an_open_session_has_no_endless_guesses_from_many_addresses(admin, open_browser, db):
+    owner = open_browser()
+    login(owner)
+    proxy = ProxyHeadersMiddleware(admin.app, trusted_hosts="testclient")
+    thief = Browser(proxy, follow_redirects=False)
+    thief.cookies.set("infraledger_session", admin.cookies["infraledger_session"])
+    form = {"csrf": thief.token(), "password": NEW, "password_again": NEW}
+
+    def tries(number: int, current: str) -> int:
+        said = {"X-Forwarded-For": f"192.0.2.{number}"}
+        data = form | {"current": current}
+        return thief.post("/account/password", data=data, headers=said).status_code
+
+    assert [tries(n, "no") for n in range(6)] == [400] * 5 + [429]
+    assert tries(7, PASSWORD) == 429
+    # The owner can still change the password in another browser, which ends that session.
+    new = {"current": PASSWORD, "password": NEW, "password_again": NEW}
+    assert owner.submit("/account/password", **new).status_code == 303
+    assert thief.get("/").status_code == 303

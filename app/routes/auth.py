@@ -28,10 +28,12 @@ from app.security import (
     create_session,
     end_session,
     first_refusal,
+    password_attempts_of,
+    remember_browser,
     start_attempt,
     take_back,
 )
-from app.users import authenticate
+from app.users import authenticate, find_user
 
 router = APIRouter()
 
@@ -48,6 +50,7 @@ def signed_in(db: Session, user: User, settings: Settings, next_url: str) -> Res
         secure=settings.secure_cookies,
         path="/",
     )
+    remember_browser(response, user, settings)
     return response
 
 
@@ -65,6 +68,7 @@ def login_submit(request: Request, db: Db, settings: AppSettings, form: OpenForm
     ip = client_ip(request)
     username = form.get("username", "").strip()
     next_url = safe_next(form.get("next", "/"))
+    minutes = settings.login_lockout_minutes
 
     def again(message: str, status: int) -> Response:
         return page(
@@ -81,14 +85,27 @@ def login_submit(request: Request, db: Db, settings: AppSettings, form: OpenForm
         if first_refusal(db, ip, settings):
             audit.record(db, "sign-in blocked", username=username, ip=ip, detail="too many tries")
             db.commit()
-        minutes = settings.login_lockout_minutes
         return again(f"Too many failed tries. Wait {minutes} minutes and try again.", 429)
+    who, most = password_attempts_of(request, username, find_user(db, username), settings)
+    of_account = start_attempt(db, who, settings, most=most)
+    if of_account is None:
+        take_back(db, attempt)
+        if first_refusal(db, who, settings):
+            detail = "too many wrong passwords for this account"
+            audit.record(db, "sign-in blocked", username=username, ip=ip, detail=detail)
+        db.commit()
+        return again(
+            f"Too many failed tries for this account. Wait {minutes} minutes, or use a browser "
+            "that you signed in with before.",
+            429,
+        )
     user = authenticate(db, username, form.get("password", ""))
     if user is None:
         audit.record(db, "sign-in failed", username=username, ip=ip)
         db.commit()
         return again("Wrong username or password, or the account is disabled.", 401)
     take_back(db, attempt)
+    take_back(db, of_account)
     if mfa.factors(db, user):
         response = redirect(f"/login/second?next={quote(next_url, safe='/')}")
         response.set_cookie(
