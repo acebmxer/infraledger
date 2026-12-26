@@ -26,6 +26,7 @@ _SYSTEM: dict[str | tuple[str, str], str] = {
     "about": "1.3.6.1.2.1.1.1.0",
     "maker_id": "1.3.6.1.2.1.1.2.0",
     "uptime": "1.3.6.1.2.1.1.3.0",
+    "uptime_computer": "1.3.6.1.2.1.25.1.1.0",
     "contact": "1.3.6.1.2.1.1.4.0",
     "name": "1.3.6.1.2.1.1.5.0",
     "location": "1.3.6.1.2.1.1.6.0",
@@ -127,6 +128,8 @@ _NOTHING = {"", "unknown", "location", "null", "contact", "not set", "root", "ro
 _NOTHING |= {"unknown@localhost"}
 _CLASSES = {6: "psu", 7: "other", 9: "other", 12: "cpu"}
 _CELSIUS = 8
+# The usual SNMP service of Linux and FreeBSD, which gives itself this maker's number.
+_NET_SNMP = 8072
 
 
 def _words(value: object) -> str:
@@ -637,14 +640,24 @@ class _Device:
 
     # -- for the page --
 
+    def _running(self) -> int:
+        """How long it runs, in hundredths of a second, or 0. The first value is that of what
+        answers over SNMP: on a computer a service, which can be restarted by itself."""
+        service, computer = (
+            value if isinstance(value, int) else 0
+            for value in (self.system["uptime"], self.system["uptime_computer"])
+        )
+        if not computer and self.maker_number == _NET_SNMP:
+            return 0
+        return max(service, computer)
+
     def _facts(self) -> list[tuple[str, str]]:
         facts = [
             ("Description", self.about),
             ("Location set there", _meant(self.system["location"])),
             ("Contact set there", _meant(self.system["contact"])),
         ]
-        ticks = self.system["uptime"]
-        if isinstance(ticks, int) and ticks > 0:
+        if ticks := self._running():
             started = dt.datetime.now(dt.UTC) - dt.timedelta(seconds=ticks / 100)
             facts.append(("Running since", started.strftime("%Y-%m-%d %H:%M UTC")))
         pages = [v for v in self.tables["printer_pages"].values() if isinstance(v, int)]

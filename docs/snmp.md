@@ -66,6 +66,8 @@ The disks of a NAS are not read over SNMP. Give the device a login for
 
 ## Good to know
 
+- On a computer that is read over [SSH](ssh.md) too, SNMP adds little: mostly the IP
+  addresses that it has seen, the descriptions of its ports, and its location and contact.
 - Many devices stay silent when the login is wrong, just as when they are off.
 - A device that Xen Orchestra or another source already reports becomes one asset
   with it. See [duplicates](duplicates.md).

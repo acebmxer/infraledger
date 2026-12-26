@@ -163,6 +163,154 @@ def test_each_detail_comes_from_the_best_way_that_has_it():
     assert device.combine([second, first]).fields["os"] == "Debian 13"
 
 
+def over_ssh_and_snmp() -> list[Observed]:
+    """A Linux server, as each of the two tells it."""
+    first = box(
+        Part("port:eth0", "port", "eth0"),
+        os="Debian 13",
+        device_type="Computer",
+        facts=[("Kernel", "6.12.1-amd64"), ("Last started", "2026-12-01 10:00")],
+        tables=[
+            Table(
+                "Port status",
+                ("Port", "State", "Speed", "MAC address"),
+                [
+                    ("eth0", "Up", "10 Gb/s", "3c:ec:ef:00:00:01"),
+                    ("eth1", "Down", "", "3c:ec:ef:00:00:02"),
+                    ("ib0", "Up", "", "3c:ec:ef:00:00:03"),
+                    ("lan", "Up", "", "3c:ec:ef:00:00:04"),
+                ],
+            )
+        ],
+    )
+    second = box(
+        os="Linux",
+        facts=[
+            ("Description", "Linux box 6.12.1-amd64 #1 SMP x86_64"),
+            ("Location set there", "Room 1"),
+            ("Running since", "2026-12-20 08:00 UTC"),
+            ("Pool tank", "ONLINE"),
+        ],
+        tables=[
+            Table(
+                "Port status",
+                ("Port", "State", "Speed", "Description", "MAC address"),
+                [
+                    ("eth0", "Up", "1 Gb/s", "uplink", "3c:ec:ef:00:00:01"),
+                    ("eth1", "Up", "1 Gb/s", "", "3c:ec:ef:00:00:02"),
+                    ("Port 4", "Up", "1 Gb/s", "desk", "3c:ec:ef:00:00:04"),
+                    ("eth9", "Up", "1 Gb/s", "", "3c:ec:ef:00:00:09"),
+                    ("nameless", "Up", "", "", ""),
+                ],
+            ),
+            Table("IP addresses seen", ("IP address",), [("192.0.2.1",)]),
+        ],
+    )
+    return [first, second]
+
+
+def test_nothing_is_there_twice():
+    told = over_ssh_and_snmp()
+    found = device.combine(told, {"tank"})
+    facts = dict(found.facts)
+    assert facts.pop("Not told by the device")
+    assert facts == {
+        "Kernel": "6.12.1-amd64",
+        "Last started": "2026-12-01 10:00",
+        "Location set there": "Room 1",
+    }
+    ports, seen = found.tables
+    assert ports.columns == ("Port", "State", "Speed", "Description", "MAC address")
+    assert ports.rows == [
+        ("eth0", "Up", "10 Gb/s", "uplink", "3c:ec:ef:00:00:01"),
+        ("eth1", "Down", "", "", "3c:ec:ef:00:00:02"),  # not the speed it had while it was up
+        ("ib0", "Up", "", "", "3c:ec:ef:00:00:03"),
+        ("lan", "Up", "1 Gb/s", "desk", "3c:ec:ef:00:00:04"),
+        ("eth9", "Up", "1 Gb/s", "", "3c:ec:ef:00:00:09"),
+    ]
+    assert seen.title == "IP addresses seen"
+    # What the best way lacks still comes from the next, whatever it is called there.
+    told[0].facts = [("Kernel", "5.0"), ("Last started", "")]
+    facts = dict(device.combine(told).facts)
+    assert facts["Running since"] == "2026-12-20 08:00 UTC" and facts["Pool tank"] == "ONLINE"
+    assert facts["Description"].startswith("Linux box")
+
+
+def test_ports_with_one_address_for_all_are_told_apart_by_name():
+    def ports(*rows: tuple[str, str]) -> Observed:
+        columns = ("Port", "Description", "MAC address")
+        filled = [(name, words, "3c:ec:ef:00:00:01") for name, words in rows]
+        return box(tables=[Table("Port status", columns, filled)])
+
+    found = device.combine([ports(("1", ""), ("2", "")), ports(("2", "desk"), ("Gi3", "attic"))])
+    assert [row[:2] for row in found.tables[0].rows] == [("1", ""), ("2", "desk")]
+
+
+def test_each_disk_is_in_one_list():
+    def told(title: str, columns: str, *rows: tuple[str, ...]) -> Observed:
+        return box(tables=[Table(title, tuple(columns.split("/")), list(rows))])
+
+    first = told(
+        "Disks now",
+        "Device/Model/Serial number/Size/Health",
+        ("sda", "Big", "WD-WX100001", "8 TiB", "OK"),
+        ("sdb", "Big", "", "8 TiB", ""),
+        ("sdc", "Small", "S3", "1 TiB", "OK"),
+    )
+    second = told(
+        "Disks in pools",
+        "Device/Serial number/Pool/Temperature",
+        ("sdb", "S2", "tank", "31 °C"),
+        ("sdx", "WX100001", "tank", "30 °C"),
+        ("sdd", "S4", "", ""),
+    )
+    (table,) = device.combine([first, second]).tables
+    assert (table.title, "/".join(table.columns)) == (
+        "Disks now",
+        "Device/Model/Serial number/Size/Pool/Temperature/Health",
+    )
+    assert table.rows == [
+        ("sda", "Big", "WD-WX100001", "8 TiB", "tank", "30 °C", "OK"),
+        ("sdb", "Big", "S2", "8 TiB", "tank", "31 °C", ""),
+        ("sdc", "Small", "S3", "1 TiB", "", "", "OK"),
+        ("sdd", "", "S4", "", "", "", ""),
+    ]
+    rows = {
+        one.label: one.way
+        for one in device.origins([("ssh", first, True), ("truenas", second, True)])
+    }
+    assert rows["Health of disks"] == "SSH" and "Disks in pools" not in rows
+    assert rows["Pools of disks"] == rows["Temperatures of disks"] == "TrueNAS API"
+    # A place of a disk that has the name of another one is not that one.
+    board = told("Drives", "Place/Serial number", ("sda", "S9"))
+    (table,) = device.combine([first, board]).tables
+    assert [row[2] for row in table.rows] == ["WD-WX100001", "", "S3", "S9"]
+
+
+def test_windows_does_not_tell_its_build_twice():
+    words = (
+        "Hardware: Intel64 Family 6 - Software: Windows Version 6.3 (Build 20348 Multiprocessor)"
+    )
+    windows, over_snmp = box(facts=[("Version", "10.0.20348")]), box(facts=[("Description", words)])
+    assert "Description" not in dict(device.combine([windows, over_snmp]).facts)
+    windows.facts = [("Version", "10.0.26100")]
+    assert dict(device.combine([windows, over_snmp]).facts)["Description"] == words
+
+
+def test_what_a_further_way_adds_is_listed():
+    first, second = over_ssh_and_snmp()
+    told = [("ssh", first, True), ("snmp", second, False)]
+    rows = {one.label: (one.way, one.old) for one in device.origins(told, {"tank": "ssh"})}
+    assert rows["Network ports"] == rows["Last started"] == ("SSH", False)
+    assert rows["Storage"] == ("SSH", False)
+    added = ("Descriptions of ports", "IP addresses seen", "Location set there")
+    assert [rows[label] for label in added] == [("SNMP", True)] * 3
+    assert not {"Running since", "Description", "Pool tank", "Port status", "Kernel"} & set(rows)
+    # Alone, its single facts are on the page of the device. Its lists are named all the same.
+    alone = [one.label for one in device.origins([("snmp", second, True)])]
+    assert "IP addresses seen" in alone and "Location set there" not in alone
+
+
 def test_what_is_missing_comes_with_the_ways_to_get_it():
     rows = {one.label: one for one in device.origins([("snmp", box(device_type="NAS"), True)])}
     words = [how for how, _ in rows["Memory modules"].how]
@@ -249,6 +397,19 @@ def test_two_ways_make_one_record(two, db, go, pretend, viewer):
     assert "Device (SNMP, SSH)" in page and "Where each detail comes from" in page
     assert "/logins" not in page
     assert "Device (SNMP, SSH)" in viewer.get("/sources").text
+
+
+def test_a_pool_that_is_listed_is_not_a_line_of_the_device_too(two, db, go, pretend, viewer):
+    source, _ = two
+    first, second = over_ssh_and_snmp()
+    second.facts.append(("Pool other", "ONLINE"))
+    storage = Observed("pool:tank", "storage", "tank", fields={"name": "tank"})
+    pretend(ssh=Pretend(first, storage), snmp=Pretend(second))
+    assert go(source).state == "ok"
+    asset = db.scalar(select(Asset).where(Asset.kind == "device"))
+    for page in (viewer.get("/sources/1").text, viewer.get(f"/assets/{asset.id}").text):
+        assert "Pool other" in page and "Pool tank" not in page
+        assert "Location set there" in page and "Running since" not in page
 
 
 def test_a_way_that_fails_takes_nothing_with_it(two, db, go, pretend):

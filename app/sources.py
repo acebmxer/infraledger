@@ -410,11 +410,14 @@ def origins(source: Source) -> list[device.Origin]:
     """Where each detail of a device comes from, by what its ways told last."""
     ways = sorted(source.ways, key=lambda way: (not way.used, WAYS[way.way].rank))
     told: list[tuple[str, Observed, bool]] = []
+    pools: dict[str, str] = {}
     for way in ways:
-        one = next((o for o in device.unpack(way.said) if o.external_id == device.SELF), None)
+        said = device.unpack(way.said)
+        one = next((o for o in said if o.external_id == device.SELF), None)
         if one:
             told.append((way.way, one, way.used and not way.error))
-    return device.origins(told)
+            pools = dict.fromkeys(device.pools_in(said), way.way) | pools
+    return device.origins(told, pools)
 
 
 def kind_words(source: Source) -> str:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime as dt
+
 import pytest
 
 from app.collectors import snmp, snmp_client
@@ -133,6 +135,26 @@ def test_a_printer(start):
     assert found.fields["serial_number"] == "HNH5T97226"
     assert ("Pages printed", "224") in found.facts
     assert ("Black Cartridge HP W1410A", "83%") in found.facts
+
+
+def test_a_computer_runs_as_long_as_it_says_and_not_as_its_snmp_service(start):
+    fake = start("nas")
+    service, computer = oid("1.3.6.1.2.1.1.3.0"), oid("1.3.6.1.2.1.25.1.1.0")
+
+    def since() -> dt.datetime | None:
+        told = dict(read(fake).facts).get("Running since")
+        return told and dt.datetime.strptime(told, "%Y-%m-%d %H:%M UTC").replace(tzinfo=dt.UTC)
+
+    day = 24 * 60 * 60 * 100
+    fake.rows[service], fake.rows[computer] = day, 9 * day
+    assert round((dt.datetime.now(dt.UTC) - since()) / dt.timedelta(days=1)) == 9
+    # The usual service of Linux, when it may not tell that of the computer.
+    del fake.rows[computer]
+    fake.rows[oid("1.3.6.1.2.1.1.2.0")] = "1.3.6.1.4.1.8072.3.2.10"
+    assert since() is None
+    # Of any other device the first value is all there is.
+    fake.rows[oid("1.3.6.1.2.1.1.2.0")] = "1.3.6.1.4.1.9.1.1"
+    assert round((dt.datetime.now(dt.UTC) - since()) / dt.timedelta(days=1)) == 1
 
 
 def test_a_table_that_fails_leaves_the_rest_and_says_so(start, monkeypatch):

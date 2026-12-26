@@ -521,7 +521,7 @@ class _Server:
         columns = ("Place", "Model", "Serial number", "Size", "Health")
         self.told.tables.append(Table("Drives", columns, rows))
         columns = ("Volume", "Controller", "RAID", "Size", "Health")
-        self.told.tables.append(Table("Volumes", columns, volumes))
+        self.told.tables.append(Table("RAID volumes", columns, volumes))
 
     def _controller(self, row: Row) -> None:
         serial = _words(row.get("SerialNumber"))

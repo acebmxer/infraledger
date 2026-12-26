@@ -1,7 +1,7 @@
 """A device in every way it offers: each is read, and what they tell becomes one record.
 
 - Every detail comes from the best way that tells it (``Way.rank``), and what that one
-  lacks from the next.
+  lacks from the next. Nothing is there twice.
 - A way that does not answer this time counts with what it told last, so nothing seems to
   disappear because of it.
 - Ways that turn out to show different devices are never mixed.
@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-from collections.abc import Callable, Iterable
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -121,6 +122,7 @@ def read(client: Client) -> Listing:
     # A fresh reading decides which device this is.
     fresh = {way for way, outcome in listing.ways.items() if outcome.said}
     others: dict[str, Observed] = {}
+    pools: set[str] = set()
     order = [line for line in client.lines if line.way in fresh]
     order += [line for line in client.lines if line.way not in fresh]
     for line in order:
@@ -143,6 +145,7 @@ def read(client: Client) -> Listing:
             listing.ways[line.way] = outcome
             continue
         told.append((line, now))
+        pools |= pools_in(outcome.said or line.before)
         for one in outcome.said or line.before:
             if one.external_id != SELF:
                 if line.way in fresh:
@@ -151,12 +154,17 @@ def read(client: Client) -> Listing:
                 else:
                     listing.also_present.add(one.external_id)
     told.sort(key=lambda pair: client.lines.index(pair[0]))
-    listing.objects = [combine([one for _, one in told]), *others.values()]
+    listing.objects = [combine([one for _, one in told], pools), *others.values()]
     return listing
 
 
 def _main(objects: list[Observed]) -> Observed | None:
     return next((one for one in objects if one.external_id == SELF), None)
+
+
+def pools_in(objects: Iterable[Observed]) -> set[str]:
+    """The names of the storage pools and volumes that are listed by themselves."""
+    return {one.name for one in objects if one.kind == "storage"}
 
 
 def _different(one: Observed, other: Observed) -> bool:
@@ -203,10 +211,17 @@ _VAGUE = {("device_type", "Computer"), ("os", "Linux"), ("os", "FreeBSD")}
 # A mixed bag, of which each way can know other pieces. Of every other kind of part one way
 # lists them all.
 _MIXED = "other"
+# Two names for one thing.
+_STARTED = ("Last started", "Running since")
+_PORTS = "Port status"
+# Lists of the same disks, each with something of its own, and what one list of them has.
+_DISKS = ("Disks now", "Drives", "Disks in pools")
+_DISK_COLUMNS = ("Model", "Serial number", "Size", "Pool", "Temperature", "Health")
 
 
-def combine(told: list[Observed]) -> Observed:
-    """``told`` about one device, the best first."""
+def combine(told: list[Observed], pools: Iterable[str] = ()) -> Observed:
+    """``told`` about one device, the best first. ``pools`` has the names of its storage that
+    is listed by itself."""
     if len(told) == 1:
         return _with_gaps(replace(told[0]))
     first = told[0]
@@ -226,7 +241,6 @@ def combine(told: list[Observed]) -> Observed:
     found.adds_parts = set().union(*(one.adds_parts for one in told))
     kinds = {part.kind for part in found.parts}
     lines: dict[tuple[str, str], Neighbour] = {}
-    facts: dict[str, str] = {}
     tables: dict[str, Table] = {}
     for one in told:
         found.keep_fields |= {key for key in one.keep_fields if key not in found.fields}
@@ -250,17 +264,109 @@ def combine(told: list[Observed]) -> Observed:
         for line in one.neighbours:
             if not any(b.port == line.port and b.identifiers & line.identifiers for b in better):
                 lines.setdefault((line.port, line.name), line)
-        for label, value in one.facts:
-            if value:
-                facts.setdefault(label, value)
         for table in one.tables:
+            title = _DISKS[0] if table.title in _DISKS else table.title
+            before = tables.get(title)
+            if before and title == _PORTS:
+                tables[title] = _same_ports(before, table)
+            elif before and title == _DISKS[0]:
+                tables[title] = _same_disks(before, table)
             # The same table with more columns says more.
-            if len(table.columns) > len(getattr(tables.get(table.title), "columns", ())):
-                tables[table.title] = table
+            elif not before or len(table.columns) > len(before.columns):
+                tables[title] = table
     found.neighbours = list(lines.values())
-    found.facts = list(facts.items())
+    found.facts = [(label, value) for label, (value, _) in _facts(told, pools).items()]
     found.tables = list(tables.values())
     return _with_gaps(found)
+
+
+def _facts(told: list[Observed], pools: Iterable[str]) -> dict[str, tuple[str, int]]:
+    """Each fact once: its value, and the place in ``told`` of the way it comes from."""
+    pools = set(pools)
+    found: dict[str, tuple[str, int]] = {}
+    for number, one in enumerate(told):
+        for label, value in one.facts:
+            if not value or label in found:
+                continue
+            if label in _STARTED and any(name in found for name in _STARTED):
+                continue
+            if label.startswith("Pool ") and label.removeprefix("Pool ") in pools:
+                continue
+            # Linux describes itself with its name and its kernel, Windows with its build.
+            kernel, version = (found.get(key, ("", 0))[0] for key in ("Kernel", "Version"))
+            build = version.count(".") > 1 and f"Build {version.split('.')[2]}"
+            if label == "Description" and any(own and own in value for own in (kernel, build)):
+                continue
+            found[label] = (value, number)
+    return found
+
+
+def _same_ports(best: Table, other: Table) -> Table:
+    """The ports of ``best`` with what only ``other`` tells of them, and the ports that only
+    ``other`` knows. A port can have another name there, but then has the same MAC address."""
+
+    def rows(table: Table) -> list[dict[str, str]]:
+        return [dict(zip(table.columns, row, strict=True)) for row in table.rows]
+
+    def cards(ports: list[dict[str, str]]) -> Counter[str]:
+        return Counter(card for port in ports if (card := port.get("MAC address")))
+
+    ports, more = rows(best), rows(other)
+    here, there = cards(ports), cards(more)
+    named = {port["Port"]: port for port in more}
+    # A switch can have one address for all of its ports, which tells none apart.
+    by_card = {card: port for port in more if there[card := port.get("MAC address", "")] == 1}
+    names = {port["Port"] for port in ports}
+    columns = list(best.columns)
+    if set(columns) <= set(other.columns):
+        columns = list(other.columns)
+    columns += [column for column in other.columns if column not in columns]
+    result = []
+    for port in ports:
+        card = port.get("MAC address", "")
+        same = named.get(port["Port"]) or (by_card.get(card) if here[card] == 1 else None) or {}
+        filled = {column: port.get(column) or same.get(column, "") for column in columns}
+        if port.get("State") != same.get("State"):
+            filled["Speed"] = port.get("Speed", "")  # that of a port in another state
+        result.append(filled)
+    for port in more:
+        card = port.get("MAC address")
+        if card and card not in here and port["Port"] not in names:
+            result.append(port)
+    found = [tuple(port.get(column, "") for column in columns) for port in result]
+    return Table(best.title, tuple(columns), found)
+
+
+def _same_disks(best: Table, other: Table) -> Table:
+    """The disks of ``best`` with what only ``other`` tells of them, and those that only
+    ``other`` sees, such as behind a RAID controller."""
+    # Each calls the first column after what it knows: a device, a disk or a place.
+    name = best.columns[0]
+
+    def rows(table: Table) -> list[dict[str, str]]:
+        return [dict(zip((name, *table.columns[1:]), row, strict=True)) for row in table.rows]
+
+    def same(disk: dict[str, str]) -> dict[str, str]:
+        serial = disk.get("Serial number", "")
+        for one in left:
+            if _same_serial(one.get("Serial number", ""), serial):
+                return one
+        for one in left:
+            sure = other.columns[0] == name or not (serial and one.get("Serial number"))
+            if one[name] == disk[name] and sure:
+                return one
+        return {}
+
+    left = rows(other)
+    result = []
+    for disk in rows(best):
+        if match := same(disk):
+            left.remove(match)
+        result.append(match | {column: value for column, value in disk.items() if value})
+    there = {*best.columns, *other.columns}
+    columns = (name, *(column for column in _DISK_COLUMNS if column in there))
+    found = [tuple(disk.get(column, "") for column in columns) for disk in [*result, *left]]
+    return Table(_DISKS[0], columns, found)
 
 
 def _parts(told: list[Observed]) -> list[Part]:
@@ -336,13 +442,18 @@ def _table(title: str) -> Callable[[Observed], bool]:
     return lambda one: any(table.title == title and table.rows for table in one.tables)
 
 
+def _column(titles: Iterable[str], column: str) -> Callable[[Observed], bool]:
+    """Whether a column of one of these tables has anything in it."""
+    return lambda one: any(
+        dict(zip(table.columns, row, strict=True)).get(column)
+        for table in one.tables
+        if table.title in titles
+        for row in table.rows
+    )
+
+
 def _part(kind: str) -> Callable[[Observed], bool]:
     return lambda one: any(part.kind == kind for part in one.parts)
-
-
-def _healthy(one: Observed) -> bool:
-    titles = ("Disks now", "Drives")
-    return any(row[-1] for table in one.tables if table.title in titles for row in table.rows)
 
 
 def fits(way: Way, one: Observed | None) -> bool:
@@ -444,10 +555,17 @@ DETAILS = {
         lambda one: "memory" in one.keep_parts,
     ),
     "disks": Detail("Disks", _part("disk"), _computer, True),
-    "health": Detail("Health of disks", _healthy, lambda one: _physical(one) and _computer(one)),
+    "health": Detail(
+        "Health of disks",
+        _column(_DISKS, "Health"),
+        lambda one: _physical(one) and _computer(one),
+    ),
+    "disk_pools": Detail("Pools of disks", _column(_DISKS, "Pool")),
+    "disk_temperatures": Detail("Temperatures of disks", _column(_DISKS, "Temperature")),
     "power": Detail("Power supplies", _part("psu")),
     "transceivers": Detail("Transceivers", _part("transceiver")),
     "ports": Detail("Network ports", _part("port"), lambda one: True, True),
+    "port_words": Detail("Descriptions of ports", _column((_PORTS,), "Description")),
     "addresses": Detail(
         "Addresses", lambda one: bool(one.fields.get("ip_address")), lambda one: True, True
     ),
@@ -460,6 +578,10 @@ DETAILS = {
     "vlans": Detail("VLANs", _table("VLANs")),
     "seen": Detail("MAC addresses seen", _table("MAC addresses seen")),
     "temperatures": Detail("Temperatures", _table("Temperatures")),
+    "started": Detail(
+        "Last started",
+        lambda one: any(value for label, value in one.facts if label in _STARTED),
+    ),
     "packages": Detail("Packages", _table("Packages"), _computer),
     "accounts": Detail("Local accounts", _part("account")),
     "services": Detail("Services", _part("service")),
@@ -472,6 +594,11 @@ DETAILS = {
         refused=lambda one: bool(one.keep_parts & set(security.KINDS)),
     ),
 }
+
+# Tables and facts that one of these stands for. Every other one is a detail of its own.
+_COVERED_TABLES = {_PORTS, "Neighbours", "VLANs", "MAC addresses seen", "Temperatures", "Packages"}
+_COVERED_TABLES |= {*_DISKS, "Power supplies now"}
+_COVERED_FACTS = {*_STARTED, "All addresses", "Packages"}
 
 
 def _missing(one: Observed) -> list[Detail]:
@@ -497,12 +624,16 @@ class Origin:
     how: tuple[tuple[str, str], ...] = ()
 
 
-def origins(told: list[tuple[str, Observed, bool]]) -> list[Origin]:
+def origins(
+    told: list[tuple[str, Observed, bool]], pools: Mapping[str, str] | None = None
+) -> list[Origin]:
     """Where each detail comes from. ``told`` has (way, what it told, whether it told that at
-    the last reading), the best way first."""
+    the last reading), the best way first. ``pools`` has the storage that is listed by itself,
+    with the best way that tells it."""
     if not told:
         return []
-    whole = combine([one for _, one, _ in told])
+    pools = pools or {}
+    whole = combine([one for _, one, _ in told], pools)
     used = {way: one for way, one, _ in told}
     found = []
     for key, detail in DETAILS.items():
@@ -531,7 +662,26 @@ def origins(told: list[tuple[str, Observed, bool]]) -> list[Origin]:
             if not how:
                 how.append(("this device does not offer it", ""))
             found.append(Origin(detail.label, how=tuple(how)))
-    return found
+    return found + _more_origins(told, pools)
+
+
+def _more_origins(told: list[tuple[str, Observed, bool]], pools: Mapping[str, str]) -> list[Origin]:
+    """The other lists, and the single facts that a further way adds to those of the first."""
+    more: dict[str, int] = {}
+    covered = _COVERED_TABLES | ({"Storage pools"} if pools else set())
+    for number, (way, one, _) in enumerate(told):
+        if way in pools.values():
+            more.setdefault("Storage", number)
+        for table in one.tables:
+            if table.rows and table.title not in covered:
+                more.setdefault(table.title, number)
+    for label, (_, number) in _facts([one for _, one, _ in told], pools).items():
+        if number and label not in _COVERED_FACTS:
+            more.setdefault(label, number)
+    return [
+        Origin(label, WAYS[told[number][0]].label, not told[number][2])
+        for label, number in more.items()
+    ]
 
 
 # ---- the connection test ----
@@ -551,6 +701,7 @@ class WayCheck:
 def check(client: Client) -> tuple[list[WayCheck], list[Origin]]:
     """Every way that is set up, tried now, and what they tell together."""
     checks, told = [], []
+    pools: dict[str, str] = {}
     for line in client.lines:
         if line.open is None:
             continue
@@ -572,11 +723,12 @@ def check(client: Client) -> tuple[list[WayCheck], list[Origin]]:
         client.progress(line.way, result)
         if listing and (one := _main(listing.objects)):
             told.append((line.way, one, True))
+            pools = dict.fromkeys(pools_in(listing.objects), line.way) | pools
     if told and any(_different(told[0][1], one) for _, one, _ in told[1:]):
         for other in checks[1:]:
             other.error = other.error or "Another device answers here than in the first way."
         told = told[:1]
-    return checks, origins(told)
+    return checks, origins(told, pools)
 
 
 def broken_off(lines: Iterable[Line], exc: CollectorError) -> list[WayCheck]:

@@ -54,6 +54,9 @@ A way can be added later, or taken away: open the source and choose **Edit**.
   the Synology API, Redfish, IPMI, SNMP, IPP, ONVIF, the web API, NETCONF, RESTCONF, the SSH command line, the
   Docker API. What the first lacks, such as a serial number that only root may read, comes from
   the next.
+- Nothing is there twice. A further way only adds what the ones before it cannot tell, such as
+  the description of a port or the pool of a disk. The page of the source lists what comes from
+  where.
 - Disks that only a management board sees, such as those behind a RAID controller, are added
   to the ones that the system itself sees.
 - When a way does not answer, what it told before stays, and the others are still read.

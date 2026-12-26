@@ -10,8 +10,28 @@ what changes in it.
 
 ## [Unreleased]
 
+### Added
+
+- **The page of a source shows what each further way adds.** **Where each detail comes from**, and
+  **Together** in a connection test, now also list the descriptions of ports, when the device was
+  last started, every other list such as **IP addresses seen**, and single details such as the
+  location, with the way they come from. Before, a second way such as SNMP next to SSH looked as if
+  it gave nothing (#50).
+
 ### Fixed
 
+- **A device that is read in more than one way shows each detail once.** With SSH and SNMP together,
+  the start time, the kernel and the pools of a NAS were there twice. **Port status** came whole
+  from the way with the most columns, so ports that only the other way lists were missing. Now
+  every port is there, and the second way only adds what the first lacks, such as its
+  description. The same disks were in up to three lists, such as **Disks now** from SSH and **Disks in
+  pools** from the TrueNAS API. They are one list now, with the pool, temperature and health of
+  each disk (#49).
+- **The RAID volumes of a management board show next to the volumes of Windows.** Both lists were
+  called **Volumes**, so only one of them was shown. That of the board is now **RAID volumes** (#49).
+- **SNMP tells when a computer was started, not its SNMP service.** On Linux, **Running since** was
+  the moment that the service was last started. If the computer does not tell its own start time
+  over SNMP, the line is left out (#49).
 - **The SSH guide lists XCP-ng and ZFS pools as tested.** It said that neither was tried over SSH on
   a real system yet, but real ones are read that way (#48).
 - **The guide to signing in with a passkey says that it works on a real server.** It said that this
