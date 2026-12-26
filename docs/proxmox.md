@@ -66,9 +66,8 @@ node as a [device](devices.md) too, with [SSH](ssh.md) or its
 
 ## When something disappears
 
-- **Virtual machines, containers, storage and networks** are retired when two complete reads in
-  a row no longer list them.
-- **Nodes** wait until someone confirms on the source's page that they are gone, unless you
-  set a number of days for it.
+- **Nodes, virtual machines, containers, storage and networks** that are no longer listed are
+  shown as missing, and [retired after 15 days](devices.md#when-something-disappears). The
+  source has a setting for another number of days.
 - What is on a node that is **offline** stays as it was. No network is retired in that time,
   because only the nodes and what runs on them tell which networks there are.

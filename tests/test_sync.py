@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import time
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select, text, update
@@ -26,6 +27,7 @@ from app.worker import Listener, Syncs
 from tests.fake_xo import TOKEN
 
 PERSON = Actor("someone")
+UTC = dt.UTC
 
 
 @pytest.fixture
@@ -178,34 +180,93 @@ def test_a_size_that_drifts_is_not_a_change_but_growth_is(go, db, xo):
 # ---- gone, and back ----
 
 
-def test_gone_from_two_complete_reads_is_retired_with_the_first_date(go, db, xo):
+def in_days(days: int) -> str:
+    return (utcnow() + dt.timedelta(days=days)).date().isoformat()
+
+
+@pytest.mark.parametrize(
+    ("kind", "name"), [("vms", "mail"), ("srs", "slow"), ("networks", "desks"), ("hosts", "host-1")]
+)
+def test_what_is_only_missing_is_retired_after_fifteen_days(
+    go, db, xo, source, days_pass, kind, name
+):
+    go()
+    xo.remove(kind, name)
+    for _ in range(3):
+        assert go().counts["retired"] == 0
+    # Until then it is shown as missing, with the day that it ends.
+    (row,) = sources.outlook(db, source, UTC)
+    assert row.record.missing_since and row.when == f"on {in_days(15)}"
+    ((_, words),) = sources.problems(db, source, UTC)
+    assert "1 item is no longer listed" in words and f"retired on {in_days(15)}." in words
+    days_pass(14)
+    assert go().counts["retired"] == 0
+    days_pass(1)
+    assert "at the next complete reading" in sources.outlook(db, source, UTC)[0].words
+    assert go().counts["retired"] == 1
+    gone = asset(db, name)
+    assert gone.status == "retired"
+    # With the day it was first missed.
+    assert gone.periods[-1].removed_on == max(
+        (utcnow() - dt.timedelta(days=15)).date(), gone.periods[-1].installed_on
+    )
+    assert go().counts["retired"] == 0
+
+
+def test_the_first_reading_in_a_long_time_is_looked_at_twice(go, db, xo, days_pass):
     go()
     xo.remove("vms", "mail")
-    assert go().counts["retired"] == 0
-    assert asset(db, "mail").status == "active"
-    db.execute(
-        update(SourceRecord)
-        .where(SourceRecord.missing_since.is_not(None))
-        .values(missing_since=utcnow() - dt.timedelta(days=2))
-    )
+    go()
+    days_pass(20)
+    db.execute(update(SourceRecord).values(missing_runs=0))
     db.commit()
-    assert go().counts["retired"] == 1
-    mail = asset(db, "mail")
-    assert mail.status == "retired"
-    expected = (utcnow() - dt.timedelta(days=2)).date()
-    assert mail.periods[-1].removed_on == expected
     assert go().counts["retired"] == 0
-    # Its links stay, so where it ran is still known.
+    assert go().counts["retired"] == 1
+
+
+def test_a_number_of_days_counts_for_everything(go, db, xo, source, days_pass):
+    source.settings = source.settings | {"retire_devices_after_days": 3}
+    db.commit()
+    go()
+    xo.remove("vms", "mail"), xo.remove("hosts", "host-1")
+    go(), go()
+    days_pass(2)
+    assert go().counts["retired"] == 0
+    days_pass(1)
+    assert go().counts["retired"] == 2
+
+
+@pytest.mark.parametrize("before", [{"retire_devices_after_days": None}, {}])
+def test_a_source_from_before_gets_fifteen_days(go, db, xo, source, days_pass, before):
+    kept = {k: v for k, v in source.settings.items() if k != "retire_devices_after_days"}
+    source.settings = kept | before
+    db.commit()
+    go()
+    xo.remove("hosts", "host-1")
+    go(), go()
+    days_pass(14)
+    assert go().counts["retired"] == 0
+    days_pass(1)
+    assert go().counts["retired"] == 1
+
+
+def test_the_links_of_what_is_retired_stay(go, db, xo, days_pass):
+    go()
+    xo.remove("vms", "mail")
+    go(), days_pass()
+    assert go().counts["retired"] == 1
+    # So where it ran is still known.
     assert ("Runs on", "host-2") in links(db, "mail")
 
 
-def test_a_reported_deletion_is_retired_at_the_next_read(go, db, xo, source):
+@pytest.mark.parametrize(("kind", "name"), [("vms", "mail"), ("hosts", "host-1")])
+def test_a_reported_deletion_is_retired_at_the_next_read(go, db, xo, source, kind, name):
     go()
-    gone = xo.remove("vms", "mail")
+    gone = xo.remove(kind, name)
     sync.note_deleted(db, source.id, gone["id"])
     db.commit()
     assert go().counts["retired"] == 1
-    assert asset(db, "mail").periods[-1].removed_on == utcnow().date()
+    assert asset(db, name).periods[-1].removed_on == utcnow().date()
 
 
 def test_a_wrong_report_of_a_deletion_does_nothing(go, db, xo, source):
@@ -218,10 +279,10 @@ def test_a_wrong_report_of_a_deletion_does_nothing(go, db, xo, source):
     assert record(db, "mail").delete_seen_at is None
 
 
-def test_coming_back_starts_a_new_period(go, db, xo):
+def test_coming_back_starts_a_new_period(go, db, xo, days_pass):
     go()
     row = xo.remove("vms", "mail")
-    go(), go()
+    go(), days_pass(), go()
     xo.data["vms"].append(row)
     assert go().counts["restored"] == 1
     mail = asset(db, "mail")
@@ -229,30 +290,31 @@ def test_coming_back_starts_a_new_period(go, db, xo):
     assert mail.periods[0].removed_on and mail.periods[1].installed_assumed
 
 
-def test_back_before_the_second_read_was_never_gone(go, db, xo):
+def test_back_in_time_was_never_gone(go, db, xo, days_pass):
     go()
     row = xo.remove("vms", "mail")
-    go()
+    go(), go(), days_pass(14)
     xo.data["vms"].append(row)
     go()
     xo.data["vms"].remove(row)
-    assert go().counts["retired"] == 0
+    go(), go(), days_pass(14)
+    assert go().counts["retired"] == 0 and len(asset(db, "mail").periods) == 1
 
 
-def test_what_a_person_decided_is_not_undone(go, db, xo, settings):
+def test_what_a_person_decided_is_not_undone(go, db, xo, settings, days_pass):
     go()
     day = utcnow().date()
     for name in ("mail", "desk"):
         ledger.retire(db, asset(db, name), PERSON, removed_on=day.isoformat(), today=day)
     db.commit()
     xo.remove("vms", "desk")
-    go(), go()
+    go(), days_pass(), go()
     # Retired by hand though it is still there: stays retired.
     assert asset(db, "mail").status == "retired"
     # Put back by hand though it is gone there: stays in service.
     ledger.restore(db, asset(db, "desk"), PERSON, installed_on=day.isoformat(), today=day)
     db.commit()
-    go(), go()
+    go(), days_pass(), go()
     assert asset(db, "desk").status == "active"
 
 
@@ -279,7 +341,7 @@ def test_unreachable_retires_nothing_and_says_so(go, db, xo, source):
         assert go().state == "failed"
     db.refresh(source)
     assert source.last_success_at == success
-    assert "cannot be reached" in sources.problems(db, source)[0][1]
+    assert "cannot be reached" in sources.problems(db, source, UTC)[0][1]
     assert db.scalar(select(Asset).where(Asset.status == "retired")) is None
 
 
@@ -290,7 +352,7 @@ def test_missing_disks_in_a_partial_read_are_not_removed(go, db, xo):
     assert db.scalar(select(Component).where(Component.removed_on.is_not(None))) is None
 
 
-def test_a_pool_that_is_not_connected_keeps_everything(go, db, xo, source, settings):
+def test_a_pool_that_is_not_connected_keeps_everything(go, db, xo, source, settings, days_pass):
     go()
     for name in xo.data:
         if name not in ("servers", "users", "backup-jobs", "schedules"):
@@ -298,12 +360,14 @@ def test_a_pool_that_is_not_connected_keeps_everything(go, db, xo, source, setti
     for _ in range(3):
         run = go()
         assert run.counts["retired"] == 0 and "lists no pool" in run.error
-    waiting = sync.waiting(db, source.id)
+        days_pass()
+    waiting = sources.waiting(db, source.id)
     assert len(waiting) == 15 and {row.missing_runs for row in waiting} == {0}
+    assert {row.when for row in sources.outlook(db, source, UTC)} == {""}
     # A person who knows better can still say so.
     done = sync.confirm_gone(db, source.id, [waiting[0].id], PERSON, settings)
     db.commit()
-    assert done == 1 and len(sync.waiting(db, source.id)) == 14
+    assert done == 1 and len(sources.waiting(db, source.id)) == 14
 
 
 def test_many_at_once_wait_for_a_person(go, db, xo, source, settings):
@@ -315,36 +379,72 @@ def test_many_at_once_wait_for_a_person(go, db, xo, source, settings):
     for _ in range(3):
         run = go()
         assert (run.counts["retired"], run.counts["held"]) == (0, 4)
-    waiting = sync.waiting(db, source.id)
+    waiting = sources.waiting(db, source.id)
     assert [row.asset.name for row in waiting] == ["build", "desk", "files", "mail"]
     db.refresh(source)
-    assert "4 items are no longer listed" in sources.problems(db, source)[0][1]
+    assert "4 items are no longer listed" in sources.problems(db, source, UTC)[0][1]
     sync.confirm_gone(db, source.id, [row.id for row in waiting], PERSON, settings)
     db.commit()
     assert asset(db, "mail").status == "retired"
     last = db.scalars(select(Change).order_by(Change.id.desc())).first()
     assert (last.actor, last.actor_kind) == ("someone", "user")
-    assert not sync.waiting(db, source.id) and go().counts["held"] == 0
+    assert not sources.waiting(db, source.id) and go().counts["held"] == 0
 
 
-def test_a_missing_host_waits_unless_a_limit_is_set(go, db, xo, source):
+def test_many_that_are_only_missing_wait_for_a_person_too(go, db, xo, source, days_pass):
     go()
-    xo.remove("hosts", "host-1")
-    go(), go(), go()
-    assert asset(db, "host-1").status == "active"
-    assert [row.asset.name for row in sync.waiting(db, source.id)] == ["host-1"]
-    source.settings = source.settings | {"retire_devices_after_days": 7}
+    for name in ("mail", "desk", "files", "build"):
+        xo.remove("vms", name)
+    go(), go()
+    # That is said from the start, and no day is promised.
+    rows = sources.outlook(db, source, UTC)
+    assert len(rows) == 4 and {row.when for row in rows} == {""}
+    assert all("Many disappeared at once" in row.words for row in rows)
+    ((_, words),) = sources.problems(db, source, UTC)
+    assert "4 items are" in words and "until someone confirms" in words
+    days_pass()
+    run = go()
+    assert (run.counts["retired"], run.counts["held"]) == (0, 4)
+    assert {row.words for row in sources.outlook(db, source, UTC)} == {rows[0].words}
+
+
+def test_as_many_on_different_days_are_retired_in_turn(go, db, xo, source, days_pass):
+    go()
+    for name in ("mail", "desk", "files", "build"):
+        xo.remove("vms", name)
+        go(), go()
+        days_pass(1)
+    rows = {row.record.asset.name: row.when for row in sources.outlook(db, source, UTC)}
+    assert rows["mail"] == f"on {in_days(11)}" and rows["build"] == f"on {in_days(14)}"
+    ((_, words),) = sources.problems(db, source, UTC)
+    assert "4 items are" in words and f"in turn, the first on {in_days(11)}." in words
+    days_pass(11)
+    for _ in range(4):
+        assert go().counts["retired"] == 1
+        days_pass(1)
+
+
+def test_nothing_is_promised_for_a_source_that_is_turned_off(go, db, xo, source):
+    go()
+    xo.remove("vms", "mail")
+    go(), go()
+    source.enabled = False
     db.commit()
+    (row,) = sources.outlook(db, source, UTC)
+    assert not row.when and "turned off" in row.words
+    assert sources.problems(db, source, UTC) == []
+
+
+def test_the_day_is_that_of_the_time_zone(go, db, xo, source):
     go()
-    assert asset(db, "host-1").status == "active"
-    db.execute(
-        update(SourceRecord)
-        .where(SourceRecord.missing_since.is_not(None))
-        .values(missing_since=utcnow() - dt.timedelta(days=8))
-    )
+    xo.remove("vms", "mail")
+    go(), go()
+    late = dt.datetime(2030, 1, 1, 23, 30, tzinfo=UTC)
+    db.execute(update(SourceRecord).where(SourceRecord.missing_runs > 0).values(missing_since=late))
     db.commit()
-    go()
-    assert asset(db, "host-1").status == "retired"
+    db.expire_all()
+    assert sources.outlook(db, source, UTC)[0].when == "on 2030-01-16"
+    assert sources.outlook(db, source, ZoneInfo("Asia/Tokyo"))[0].when == "on 2030-01-17"
 
 
 def test_a_backup_job_that_is_gone_just_leaves(go, db, xo):

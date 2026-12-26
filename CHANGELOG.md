@@ -18,6 +18,22 @@ what changes in it.
   location, with the way they come from. Before, a second way such as SNMP next to SSH looked as if
   it gave nothing (#50).
 
+### Changed
+
+- **What is only missing is retired after 15 days, not after two readings.** Virtual machines,
+  storage, networks, hosts, accounts and everything else that a source no longer lists stay in
+  service until then, shown as missing with the date since when. The source's page and **Overview**
+  say on which day they will be retired, and an editor can do it before. Each source has a setting
+  for another number of days. **Sources you already have get the 15 days too**, unless a number was
+  filled in for hosts, which now counts for everything. So hosts and UniFi devices that waited for
+  someone are now retired by themselves, at the next reading if they were missing for longer.
+  What Xen Orchestra reports as deleted is still retired at once, and that now includes hosts. Many
+  at once still wait for someone (#52).
+- **Reading a source, a connection test and a sample are stopped after 15 minutes**, not 30 (#52).
+- **A new Active Directory source forgets old history of user accounts after 30 days**, unless you
+  fill in another number or empty the field. Sources you already have keep their setting, because
+  what is deleted cannot be brought back (#52).
+
 ### Fixed
 
 - **A device that is read in more than one way shows each detail once.** With SSH and SNMP together,

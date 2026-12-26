@@ -52,6 +52,10 @@ def known():
     remembered.update(before)
 
 
+def test_it_is_stopped_after_a_quarter_of_an_hour():
+    assert reading.LONGEST == 15 * 60
+
+
 def test_a_source_is_read_in_a_process_of_its_own(go, source, xo):
     run = go(source)
     assert run.state == "ok" and run.counts["added"] > 5, run.error

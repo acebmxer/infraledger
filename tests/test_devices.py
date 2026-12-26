@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 from zoneinfo import ZoneInfo
 
@@ -509,7 +510,7 @@ def test_a_device_that_is_off_is_no_alarm(admin, db, work, switch):
     admin.submit("/sources/1/sync")
     work()
     source = db.scalar(select(Source))
-    assert [level for level, _ in sources.problems(db, source)] == ["warn"]
+    assert [level for level, _ in sources.problems(db, source, dt.UTC)] == ["warn"]
     # Once it is retired, nobody needs to hear of it again.
     admin.submit("/assets/1/retire", removed_on="2026-12-01")
     asset = db.scalar(select(Asset))
@@ -517,4 +518,4 @@ def test_a_device_that_is_off_is_no_alarm(admin, db, work, switch):
     if asset.status == "active":  # it was installed today
         day = asset.periods[0].installed_on.isoformat()
         admin.submit("/assets/1/retire", removed_on=day)
-    assert sources.problems(db, source) == []
+    assert sources.problems(db, source, dt.UTC) == []

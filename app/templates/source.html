@@ -137,15 +137,16 @@
   <h2 class="card-title">No longer listed</h2>
   <form method="post" action="/sources/{{ source.id }}/confirm">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <p class="empty">These stay in service, because it is not certain that they are gone. Tick the ones that are, and retire them. If they come back by themselves, nothing needs doing.</p>
+    <p class="empty">These stay in service for now, because it is not certain that they are gone. Tick the ones that are, to retire them at once. If they come back by themselves, nothing needs doing.</p>
     <table class="table">
-      <thead><tr>{% if caller.may("editor") %}<th></th>{% endif %}<th>Name</th><th>Kind</th><th>Missing since</th><th>Why it waits</th></tr></thead>
+      <thead><tr>{% if caller.may("editor") %}<th></th>{% endif %}<th>Name</th><th>Kind</th><th>Missing since</th><th>What happens</th></tr></thead>
       <tbody>
-        {% for row in waiting %}
+        {% for item in waiting %}
+        {% set row = item.record %}
         <tr>
-          {% if caller.may("editor") %}<td><input type="checkbox" class="tick" name="row_{{ row.id }}" value="yes" aria-label="{{ row.asset.name }} is gone"></td>{% endif %}
+          {% if caller.may("editor") %}<td>{% if not item.account %}<input type="checkbox" class="tick" name="row_{{ row.id }}" value="yes" aria-label="{{ row.asset.name }} is gone">{% endif %}</td>{% endif %}
           <td class="long"><a href="/assets/{{ row.asset_id }}">{{ row.asset.name }}</a></td><td>{{ asset_kinds[row.asset.kind].label }}</td><td class="nowrap">{{ when(row.missing_since) }}</td>
-          <td>{{ why_waiting(row) }}</td>
+          <td class="long">{{ item.words }}</td>
         </tr>
         {% endfor %}
       </tbody>

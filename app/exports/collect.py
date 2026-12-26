@@ -173,7 +173,7 @@ def read(
     if word == "changes":
         found.title = "Changes"
         found.changes = _changes(db, found, None, most)
-        found.sources = _sources(db, None)
+        found.sources = _sources(db, None, zone)
         if not found.changes:
             raise ExportError("There are no changes like that.")
         return found
@@ -209,10 +209,10 @@ def read(
         whole = word == "all" and choice.status == "all" and not choice.q.strip()
         found.changes = _changes(db, found, None if whole else chosen, most)
     if word == "all":
-        found.sources = _sources(db, None)
+        found.sources = _sources(db, None, zone)
     else:
         ids = {record.source_id for records in found.records.values() for record in records}
-        found.sources = _sources(db, ids | ({source.id} if source else set()))
+        found.sources = _sources(db, ids | ({source.id} if source else set()), zone)
     if not (number or found.jobs or found.found):
         raise ExportError("Nothing matches, so there is nothing to export.")
     return found
@@ -312,13 +312,13 @@ def _other_records(db: Session, found: Contents, source: Source | None) -> None:
         found.found = [*devices["new"], *devices["known"]]
 
 
-def _sources(db: Session, ids: set[int] | None) -> list[tuple[Source, str]]:
+def _sources(db: Session, ids: set[int] | None, zone: ZoneInfo) -> list[tuple[Source, str]]:
     query = select(Source).order_by(func.lower(Source.name))
     if ids is not None:
         query = query.where(Source.id.in_(ids))
     result = []
     for source in db.scalars(query):
-        words = [words for _, words in sources.problems(db, source)]
+        words = [words for _, words in sources.problems(db, source, zone)]
         result.append((source, " ".join(words if source.enabled else ["Turned off."])))
     return result
 

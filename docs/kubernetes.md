@@ -101,5 +101,6 @@ itself over [SSH](ssh.md).
 
 ## When something disappears
 
-**Nodes** wait until someone confirms on the source's page that they are gone, unless you set a
-number of days for it. That is useful for a cluster that adds and removes nodes by itself.
+**Nodes** that are no longer listed are shown as missing, and
+[retired after 15 days](devices.md#when-something-disappears). The source has a setting for
+another number of days. A small one is useful for a cluster that adds and removes nodes by itself.

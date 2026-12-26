@@ -85,7 +85,8 @@ def _load(db: Session) -> dict[int, _Known]:
             one.ids["uuid"].add(shown["uuid"].lower())
         one.addresses = set(filter(None, shown.get("ip_address", "").split(", ")))
     records = {}
-    # Records of what is gone. The account a machine once had is no part of it any more.
+    # Records of what is gone. The account a machine once had is no part of it any more, also
+    # while it is only missing: a computer that was installed again has another one.
     left: set[int] = set()
     for record in db.scalars(select(SourceRecord).where(SourceRecord.asset_id.is_not(None))):
         one = known.get(record.asset_id)
@@ -95,7 +96,7 @@ def _load(db: Session) -> dict[int, _Known]:
         one.sources.add(record.source_id)
         if ledger.seen(record):
             one.seen_by.add(record.source_id)
-        elif record.gone_at is not None:
+        elif record.gone_at is not None or one.kind in _BOXES:
             left.add(record.id)
     for record_id, kind, value in db.execute(
         select(Identifier.source_record_id, Identifier.kind, Identifier.value)

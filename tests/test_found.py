@@ -8,7 +8,7 @@ import datetime as dt
 import pytest
 from sqlalchemy import select
 
-from app import sources, sync
+from app import sources
 from app.collectors import discovery
 from app.collectors.base import Neighbour, Observed, Table
 from app.collectors.discovery import Seen
@@ -262,4 +262,4 @@ def test_the_export_has_it_too(page, admin, db):
 
 
 def test_nothing_is_recorded_from_it(page, db):
-    assert sync.waiting(db, db.scalar(select(Source.id).where(Source.name == "net"))) == []
+    assert sources.waiting(db, db.scalar(select(Source.id).where(Source.name == "net"))) == []

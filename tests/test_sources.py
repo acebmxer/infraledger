@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app import sync
 from app.models import Asset, AuditEvent, Credential, Source, SourceRecord, SyncRun
+from app.sources import KINDS
 from tests.fake_web import in_the_past
 from tests.fake_xo import TOKEN, FakeXo
 
@@ -112,6 +113,28 @@ def test_wrong_settings_are_refused_and_kept_in_the_form(admin, db, login, chang
     assert db.scalar(select(Source)) is None
 
 
+@pytest.mark.parametrize("kind", list(KINDS))
+def test_only_what_records_assets_has_a_number_of_days(admin, kind):
+    page = admin.get(f"/sources/new?kind={kind}").text
+    found = re.search(r'name="retire_devices_after_days"[^>]* value="(\d+)"', page)
+    assert (found and found[1]) == (None if kind == "discovery" else "15")
+    assert ("forget_people_after_days" in page) == (kind == "ad")
+
+
+def test_an_empty_number_of_days_counts_as_fifteen(admin, db, login):
+    admin.submit("/sources/new", **form("xo.example.com", login))
+    source = db.scalar(select(Source))
+    assert source.settings["retire_devices_after_days"] == 15
+    given = form("https://xo.example.com", login, retire_devices_after_days="40")
+    admin.submit("/sources/1/edit", **given)
+    db.refresh(source)
+    assert source.settings["retire_devices_after_days"] == 40
+    assert 'value="40"' in admin.get("/sources/1/edit").text
+    admin.submit("/sources/1/edit", **given | {"retire_devices_after_days": ""})
+    db.refresh(source)
+    assert source.settings["retire_devices_after_days"] == 15
+
+
 def test_a_login_of_another_kind_is_refused(admin, db):
     admin.submit("/logins/new", kind="password", name="p", username="u", password="p")
     wrong = str(db.scalar(select(Credential.id)))
@@ -169,7 +192,8 @@ def test_confirming_what_is_gone(editor, synced, xo, db, source):
     synced(), synced()
     url = f"/sources/{source.id}"
     page = editor.get(url).text
-    assert "No longer listed" in page and "may only be away" in page
+    assert "No longer listed" in page and "unless it comes back" in page
+    assert "What does not come back is retired on " in editor.get("/").text
     row = db.scalar(select(SourceRecord).where(SourceRecord.missing_since.is_not(None)))
     assert "Missing there since" in editor.get(f"/assets/{row.asset_id}").text
     assert editor.submit(f"{url}/confirm").status_code == 400

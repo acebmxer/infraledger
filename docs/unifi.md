@@ -76,7 +76,7 @@ supplies and every address that it has seen.
 
 ## When something disappears
 
-- **Devices** wait until someone confirms on the source's page that they are gone. One
-  that was forgotten and adopted again is still the same device.
-- **Networks** are retired when two complete reads in a row no longer list them.
+- **Devices and networks** that are no longer listed are shown as missing, and
+  [retired after 15 days](devices.md#when-something-disappears). The source has a setting for
+  another number of days. A device that was forgotten and adopted again is still the same one.
 - **Never** when the console does not answer, or only in part.

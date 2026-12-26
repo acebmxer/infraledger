@@ -58,9 +58,9 @@ def _note(db: Session, request: Request, caller: Caller, event: str, source: Sou
 
 
 @router.get("")
-def source_list(request: Request, db: Db, caller: Viewer) -> Response:
+def source_list(request: Request, db: Db, settings: AppSettings, caller: Viewer) -> Response:
     rows = [
-        (source, sources.last_run(db, source), sources.problems(db, source))
+        (source, sources.last_run(db, source), sources.problems(db, source, settings.timezone))
         for source in db.scalars(select(Source).order_by(func.lower(Source.name)))
     ]
     return page(
@@ -76,6 +76,7 @@ def source_list(request: Request, db: Db, caller: Viewer) -> Response:
 def _show(
     request: Request, db: Session, caller: Caller, source: Source, *, status: int = 200, **extra
 ) -> Response:
+    zone = request.app.state.settings.timezone
     runs = db.scalars(
         select(SyncRun)
         .where(SyncRun.source_id == source.id)
@@ -109,13 +110,12 @@ def _show(
         expires=sources.token_expires(source),
         runs=runs,
         busy=any(run.state in ("queued", "running") for run in runs),
-        problems=sources.problems(db, source),
+        problems=sources.problems(db, source, zone),
         waiting=[
             row
-            for row in sync.waiting(db, source.id)
-            if caller.may("editor") or row.asset.kind not in PRIVATE_KINDS
+            for row in sources.outlook(db, source, zone)
+            if caller.may("editor") or row.record.asset.kind not in PRIVATE_KINDS
         ],
-        why_waiting=sync.why_waiting,
         jobs=[row for row in others if row.raw.get("kind") == "backup_job"],
         described=_described(db, source) if KINDS[source.kind].single else [],
         found=sources.found_devices(db, [row for row in others if row.raw.get("kind") == "found"])
@@ -186,6 +186,7 @@ def _form(
         intervals=INTERVALS,
         ways=DIRECTORY_WAYS,
         looks=discovery.LOOKS,
+        retire_days=sources.RETIRE_DAYS,
         filled=filled,
         error=error,
         ask=ask,
@@ -236,6 +237,8 @@ def new(
         raise HTTPException(404)
     filled = {"interval_minutes": str(KINDS[kind].interval), "name": name, "address": address}
     filled["look"] = next(iter(discovery.LOOKS))
+    filled[sources.RETIRE_AFTER] = str(sources.RETIRE_DAYS)
+    filled[sources.FORGET_AFTER] = str(sources.FORGET_DAYS)
     if address and KINDS[kind].url:
         filled["url"] = f"https://{address}"
     suggested = sources.suggested(ways)
@@ -286,10 +289,6 @@ def edit_form(
     request: Request, db: Db, caller: Admin, source_id: RowId, ways: Short = ""
 ) -> Response:
     source = _load(db, source_id)
-    days = {
-        key: str(source.settings.get(key) or "")
-        for key in ("retire_devices_after_days", "forget_people_after_days")
-    }
     filled = {
         "name": source.name,
         # One of these is the field that this kind of source has.
@@ -298,7 +297,8 @@ def edit_form(
         "interval_minutes": str(source.settings["interval_minutes"]),
         "secure": source.settings.get("secure", ""),
         "look": sources.how_it_looks(source),
-        **days,
+        sources.RETIRE_AFTER: str(sources.retire_days(source)),
+        sources.FORGET_AFTER: str(source.settings.get(sources.FORGET_AFTER) or ""),
     }
     suggested = sources.suggested(ways)
     filled |= _systems(suggested)

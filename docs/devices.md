@@ -61,7 +61,7 @@ A way can be added later, or taken away: open the source and choose **Edit**.
   to the ones that the system itself sees.
 - When a way does not answer, what it told before stays, and the others are still read.
   The source then says what went wrong.
-- When reading a source takes longer than 30 minutes, it is stopped and shown as failed. What
+- When reading a source takes longer than 15 minutes, it is stopped and shown as failed. What
   is recorded stays, other sources are read meanwhile, and it is tried again later. A
   connection test is stopped after the same time, and shows what it found until then.
 - When a way is taken away, what it told stays too.
@@ -69,6 +69,24 @@ A way can be added later, or taken away: open the source and choose **Edit**.
   they are not mixed. Only the first is used, and the source says so.
 - Two sources for the same device, one for each way, work as well: they
   [become one asset](duplicates.md). One source with all ways is less to look after.
+
+## When something disappears
+
+What a source no longer lists is not retired at once, because it may come back.
+
+- It is shown as missing, with the date since when, and stays in service for 15 days. **Retire what
+  is missing after, in days**, on the source's form, sets another number. It counts for everything
+  that this source lists. Then it is retired, with the day it was first missed as the date.
+- The source's page lists it under **No longer listed**, with the day it will be retired. An editor
+  can retire it there before.
+- When more than three things are missing at once, and more than a fifth of everything from that
+  source, they wait until someone confirms it. That looks more like lost permissions.
+- A device with a source of its own is never retired by itself, because one that does not answer may
+  just be off. Its storage, networks and virtual machines are.
+- When another device answers at its address, the old one waits until someone says whether it is
+  gone.
+- Only a reading that was complete counts. What another source still sees stays in service.
+- If it comes back, it is put back in service with a second period.
 
 ## Storage
 

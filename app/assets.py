@@ -194,15 +194,17 @@ def by_source(db: Session, assets: Iterable[Asset]) -> list[tuple[Source | None,
         select(SourceRecord)
         .where(SourceRecord.asset_id.in_([one.id for one in assets]))
         .options(joinedload(SourceRecord.source), defer(SourceRecord.raw))
-        .order_by(SourceRecord.gone_at.is_(None), SourceRecord.id)
+        .order_by(
+            SourceRecord.gone_at.is_(None), SourceRecord.missing_since.is_(None), SourceRecord.id
+        )
     ):
         told[record.asset_id][record.source_id] = record
     found: dict[int, tuple[Source | None, list[Asset]]] = {}
     alone = []
     for one in assets:
         records = told[one.id].values()
-        # A source that no longer has it counts only when no other source does.
-        records = [record for record in records if record.gone_at is None] or records
+        # A source that no longer lists it counts only when no other source does.
+        records = [record for record in records if seen(record)] or records
         for record in records:
             found.setdefault(record.source_id, (record.source, []))[1].append(one)
         if not records:

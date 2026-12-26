@@ -160,5 +160,6 @@ not make by itself.
 ## When something disappears
 
 - A computer that does not answer may just be off, so it is never retired by itself.
-- A **virtual machine** is retired when two complete reads in a row no longer list it. When the user
-  loses the right to see them, they stay as they were.
+- A **virtual machine** that is no longer listed is shown as missing, and
+  [retired after 15 days](devices.md#when-something-disappears). When the user loses the right to
+  see them, they stay as they were.

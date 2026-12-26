@@ -142,6 +142,8 @@ real.
 | A network discovery, which can also look without trying any address | A device that was found, with the ways that fit it first |
 | ![The page of a Synology NAS, with its model, serial number, DSM version, and how its disks are now](docs/images/synology-light.png) | ![The end of a connection test, with the button that saves a sample of what the device answers](docs/images/sample-dark.png) |
 | A Synology NAS read over its own API | Saving a sample of what a device answers, to report what is missing |
+| ![The form of a Xen Orchestra source, with the number of days after which what is missing is retired](docs/images/retire-days-light.png) | ![The source of a Xen Orchestra, with a list of two virtual machines that are no longer listed there and the day each is retired](docs/images/missing-dark.png) |
+| How long something may be missing before it is retired | What is missing, since when, and the day it is retired |
 
 </details>
 

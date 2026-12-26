@@ -55,7 +55,6 @@ Templates and the uplinks of distributed switches are left out.
 
 ## When something disappears
 
-- **Virtual machines, datastores and networks** are retired when two complete reads in a row no
-  longer list them.
-- **Hosts** wait until someone confirms on the source's page that they are gone, unless you set
-  a number of days for it.
+**Hosts, virtual machines, datastores and networks** that are no longer listed are shown as
+missing, and [retired after 15 days](devices.md#when-something-disappears). The source has a
+setting for another number of days.

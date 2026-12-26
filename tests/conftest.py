@@ -7,6 +7,7 @@ runs can share one server and nothing already there is touched.
 
 from __future__ import annotations
 
+import datetime as dt
 import os
 import pickle
 import re
@@ -28,7 +29,7 @@ from app.collectors.base import Listing, Observed
 from app.config import Settings, database_url
 from app.db import allow_app, make_engine, upgrade_schema
 from app.main import create_app
-from app.models import Base, Source, SyncRun, User, UserSession
+from app.models import Base, Source, SourceRecord, SyncRun, User, UserSession
 from app.security import hash_password, utcnow
 from tests.fake_xo import TOKEN, FakeXo
 
@@ -228,6 +229,19 @@ def reads(monkeypatch) -> dict[int, Listing]:
     fake = SimpleNamespace(read=lambda source_id: said[source_id])
     monkeypatch.setattr(sources, "collector", lambda source: fake)
     return said
+
+
+@pytest.fixture
+def days_pass(db) -> Callable[..., None]:
+    """Makes everything that is missing now be so for this many days longer."""
+
+    def run(days: int = sources.RETIRE_DAYS) -> None:
+        since = SourceRecord.missing_since - dt.timedelta(days=days)
+        db.execute(update(SourceRecord).values(missing_since=since))
+        db.commit()
+        db.expire_all()
+
+    return run
 
 
 @pytest.fixture

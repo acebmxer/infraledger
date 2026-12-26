@@ -4,10 +4,10 @@ The rules for something that is no longer listed:
 
 - Only a complete read can find something missing, and only within the parts of the
   source (pools) that answered.
-- It is retired when the source said it was deleted, or when two complete reads in a
-  row lack it. The second look follows soon after the first.
-- A physical device may just be switched off or moved, so a person confirms it, unless
-  the source is set to do it after some days.
+- It is retired at once when the source said it was deleted. When it is only missing, that is
+  after a number of days, which is a setting of the source, and after two complete reads in
+  a row that lack it. A second look follows soon after the first.
+- When another device answers at the address of the one that was there, a person decides.
 - What another source has seen since stays in service.
 - When unusually much would be retired at once, none of it is: that looks more like lost
   permissions than like a clean-up. A person then decides.
@@ -24,7 +24,7 @@ from typing import Any
 from sqlalchemy import Engine, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, selectinload
 
 from app import assets as ledger
 from app import happened, matching, reading, sources
@@ -32,7 +32,7 @@ from app.assets import Actor
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused
 from app.collectors.values import contradict
 from app.config import Settings
-from app.fields import KINDS, MACHINE_KINDS
+from app.fields import KINDS
 from app.models import (
     Asset,
     AssetValue,
@@ -54,9 +54,6 @@ _RETRY_SINGLE = dt.timedelta(hours=1)
 _KEEP_RUNS = dt.timedelta(days=14)
 # What a network discovery found once and that no longer answers.
 _KEEP_FOUND = dt.timedelta(days=30)
-# More than this many, and more than this share, is held for a person.
-_HOLD_NUMBER = 3
-_HOLD_SHARE = 0.2
 # A size has to move by more than this to be a change.
 _SIZE_SLACK = 0.05
 _FINISHED = ("ok", "partial", "failed")
@@ -161,7 +158,7 @@ def forget_old_runs(db: Session) -> None:
 def forget_people(db: Session, settings: Settings) -> None:
     """Drop what is kept about people for longer than the source's settings allow."""
     for source in db.scalars(select(Source).where(Source.kind == "ad")):
-        days = source.settings.get("forget_people_after_days")
+        days = source.settings.get(sources.FORGET_AFTER)
         if not days:
             continue
         ledger.hold_syncs(db)
@@ -591,7 +588,7 @@ def _missing_now(
 ) -> tuple[int, int]:
     """Count what is absent, and retire what is certain. Returns (retired, held)."""
     now = utcnow()
-    days = source.settings.get("retire_devices_after_days")
+    days = dt.timedelta(days=sources.retire_days(source))
     ripe: list[SourceRecord] = []
     db.flush()
     elsewhere = set(
@@ -613,9 +610,10 @@ def _missing_now(
         if record.gone_at is not None:
             continue
         record.missing_since = record.missing_since or now
-        if asset.kind in MACHINE_KINDS and not sources.KINDS[source.kind].proof:
+        waited = now - record.missing_since >= days
+        if sources.is_account(record, source):
             record.missing_runs += 1
-            if record.missing_runs >= 2:
+            if record.missing_runs >= 2 and waited:
                 ledger.account_gone(db, record, asset, actor)
             continue
         if asset.status == "retired":
@@ -633,16 +631,12 @@ def _missing_now(
         record.missing_runs += 1
         if record.raw.get("replaced"):
             continue  # whether it still exists, only a person knows
-        if asset.kind == "device":
-            waited = now - record.missing_since
-            if days and record.missing_runs >= 2 and waited >= dt.timedelta(days=days):
-                ripe.append(record)
-        elif record.delete_seen_at or record.missing_runs >= 2:
+        if record.delete_seen_at or (record.missing_runs >= 2 and waited):
             ripe.append(record)
 
     ours = set(db.scalars(select(SourceRecord.asset_id).where(SourceRecord.source_id == source.id)))
     in_service = sum(assets[i].status == "active" for i in ours if i is not None)
-    if len(ripe) > _HOLD_NUMBER and len(ripe) > in_service * _HOLD_SHARE:
+    if sources.too_many(len(ripe), in_service):
         # So a second look is not asked for again and again.
         for record in ripe:
             record.missing_runs = max(record.missing_runs, 2)
@@ -660,45 +654,22 @@ def _retire(
     record.gone_at = utcnow()
 
 
-def waiting(db: Session, source_id: int) -> list[SourceRecord]:
-    """What is missing and stays in service until a person decides."""
-    return list(
-        db.scalars(
-            sources.waiting_records(source_id)
-            .options(joinedload(SourceRecord.asset))
-            .order_by(func.lower(Asset.name), Asset.id)
-        )
-    )
-
-
-def why_waiting(record: SourceRecord) -> str:
-    """Why nothing was retired by itself, for the person who decides."""
-    if record.raw.get("replaced"):
-        return "Another device answers at its address now"
-    if record.missing_runs == 0:
-        if record.source.kind == "ad":
-            return "Another domain is read now"
-        if record.source.kind == "unifi":
-            return "Its site is not listed now"
-        return "Its pool is not connected"
-    if record.asset.kind == "device":
-        return "A physical device may only be away"
-    return "Many disappeared at once"
-
-
 def confirm_gone(
     db: Session, source_id: int, record_ids: Iterable[int], actor: Actor, settings: Settings
 ) -> int:
-    """Retire what a person was shown as missing, as far as it still is."""
+    """Retire what a person was shown as missing, as far as it still is. A machine of which
+    only the account is gone is not."""
     ledger.hold_syncs(db)
     shown = set(record_ids)
-    rows = [row for row in waiting(db, source_id) if row.id in shown]
+    rows = [row for row in sources.waiting(db, source_id) if row.id in shown]
     assets = _load_assets(db, {row.asset_id for row in rows})
     done = 0
     for row in rows:
         db.refresh(row)
         asset = assets[row.asset_id]
         if row.missing_since is None or asset.status != "active":
+            continue
+        if sources.is_account(row, row.source):
             continue
         _retire(db, row, asset, actor, settings)
         done += 1

@@ -26,9 +26,8 @@ from app.logging_conf import configure_logging
 
 log = logging.getLogger("infraledger.reading")
 
-# For everything of one source. Reading a device in all ways, each as slow as it may be, stays
-# under this.
-LONGEST = 30 * 60
+# For everything of one source. Only a device that is slow in several ways at once gets near this.
+LONGEST = 15 * 60
 UNEXPECTED = "Something unexpected went wrong. The log has the details."
 
 Opening = Callable[[], AbstractContextManager]

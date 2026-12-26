@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from app import assets as ledger
-from app import matching, sync
+from app import matching, sources
 from app.assets import Actor, AssetError
 from app.collectors.base import Neighbour, Observed, Part, Table
 from app.collectors.values import serial_key
@@ -330,17 +330,20 @@ def test_links_follow_to_the_one_that_stays(db, make, say):
 # ---- one device per source ----
 
 
-def test_another_device_at_the_same_address_is_a_new_one(db, make, say):
+def test_another_device_at_the_same_address_is_a_new_one(db, make, say, days_pass):
     source = make("a")
     say(source, thing("old", serial("A"), parts=[Part("sda", "disk", "sda")]))
     say(source, thing("new", serial("B")))
     old, new = there(db)
     assert (old.name, new.name) == ("old", "new") and old.status == new.status == "active"
     # Whether the old one still exists, only a person knows.
-    (row,) = sync.waiting(db, source.id)
-    assert row.asset_id == old.id and "Another device" in sync.why_waiting(row)
+    (row,) = sources.waiting(db, source.id)
+    assert row.asset_id == old.id
+    days_pass()
+    (row,) = sources.outlook(db, source, dt.UTC)
+    assert "Another device" in row.words and not row.when
     say(source, thing("new", serial("B")))
-    assert len(sync.waiting(db, source.id)) == 1 and len(there(db)) == 2
+    assert len(sources.waiting(db, source.id)) == 1 and len(there(db)) == 2
 
 
 def test_a_device_that_moved_to_another_address_is_still_one(db, make, say):
@@ -352,7 +355,7 @@ def test_a_device_that_moved_to_another_address_is_still_one(db, make, say):
     assert (box.name, other.name) == ("box", "other")
     assert len(db.scalars(select(Join)).all()) == 1
     say(first, thing("other", serial("B")))
-    assert sync.waiting(db, first.id) == [] and there(db)[0].status == "active"
+    assert sources.waiting(db, first.id) == [] and there(db)[0].status == "active"
 
 
 def test_a_new_network_card_does_not_make_a_new_device(db, make, say):
@@ -411,17 +414,18 @@ def test_parts_that_two_sources_see_are_shown_and_told_once(db, make, say):
 # ---- what another source still sees ----
 
 
-def test_what_another_source_still_sees_is_not_retired(db, make, say):
+def test_what_another_source_still_sees_is_not_retired(db, make, say, days_pass):
     xo = make("xo", "xo", url="https://xo.example.com")
     ssh = make("vm")
     vm = ("uuid", "u-1")
     say(xo, thing("vm", vm, key="u-1", kind="vm"), thing("x", key="2", kind="vm"))
     say(ssh, thing("vm", vm, kind="vm"))
     say(xo, thing("x", key="2", kind="vm"))
+    days_pass()
     say(ssh, thing("vm", vm, kind="vm"))
     say(xo, thing("x", key="2", kind="vm"))
     say(xo, thing("x", key="2", kind="vm"))
-    assert there(db)[0].status == "active" and sync.waiting(db, xo.id) == []
+    assert there(db)[0].status == "active" and sources.waiting(db, xo.id) == []
     # Turned off, that source says nothing any more.
     db.get(Source, ssh.id).enabled = False
     db.commit()
