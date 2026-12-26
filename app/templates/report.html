@@ -1,4 +1,6 @@
-{#- The PDF export. WeasyPrint lays it out; it is never sent to a browser. -#}
+{#- The PDF export, or one part of a long one. WeasyPrint lays it out; it is never sent to a
+    browser. A part does not know which pages it has: app/exports/write.py fills that in, at
+    "page 0", "?" and data-page. The style comes first, so that no text can stand in for them. -#}
 {% macro grid(table, heading="h4") %}
 {% if table.title %}<{{ heading }}>{{ table.title }}</{{ heading }}>{% endif %}
 {% set classes = wraps(table.rows) %}
@@ -19,17 +21,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>{{ title }} — InfraLedger</title>
 <style>
 @page {
   size: {{ paper }};
   margin: 16mm 14mm 18mm;
   @bottom-left { content: string(report); font: 7.5pt "Open Sans", "DejaVu Sans", sans-serif; color: #66707a; }
-  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7.5pt "Open Sans", "DejaVu Sans", sans-serif; color: #66707a; }
+  @bottom-right { content: "Page " counter(page) " of " {{ '"?"'|safe if joined else "counter(pages)" }}; font: 7.5pt "Open Sans", "DejaVu Sans", sans-serif; color: #66707a; }
 }
-body { margin: 0; font: 8.5pt/1.4 "Open Sans", "DejaVu Sans", "Droid Sans Fallback", sans-serif; color: #15191d; }
+{% if joined %}@page :first { counter-reset: page 0; }
+{% endif %}
+body { margin: 0; string-set: report attr(data-title); font: 8.5pt/1.4 "Open Sans", "DejaVu Sans", "Droid Sans Fallback", sans-serif; color: #15191d; }
 .mark { color: #0b6bcb; font-weight: 700; font-size: 10pt; }
-h1 { margin: 1mm 0 5mm; font-size: 20pt; line-height: 1.2; string-set: report content(); overflow-wrap: anywhere; }
+h1 { margin: 1mm 0 5mm; font-size: 20pt; line-height: 1.2; overflow-wrap: anywhere; }
 h2 { margin: 9mm 0 2.5mm; padding-bottom: 1mm; border-bottom: 1pt solid #0b6bcb; font-size: 14pt; break-after: avoid; }
 h3 { margin: 6mm 0 1.5mm; font-size: 11pt; break-after: avoid; overflow-wrap: anywhere; }
 h4 { margin: 3.5mm 0 1mm; font-size: 8.5pt; color: #4d5761; break-after: avoid; overflow-wrap: anywhere; }
@@ -47,62 +50,53 @@ tr { break-inside: avoid; }
 .grid td { border-bottom: .5pt solid #dfe3e7; }
 .grid .whole { overflow-wrap: normal; }
 .grid .date span { white-space: nowrap; }
-.facts { table-layout: fixed; }
+.facts { table-layout: fixed; break-inside: avoid; }
 .facts .label { width: 17%; }
 .facts th { padding-left: 0; font-weight: 400; color: #66707a; }
 .toc { margin: 0; padding: 0; list-style: none; }
 .toc a { display: block; padding: .7mm 0; color: #15191d; text-decoration: none; }
-.toc a::after { content: leader(".") " " target-counter(attr(href), page); color: #66707a; }
-.note { margin: 1.5mm 0 0; color: #66707a; font-size: 7.5pt; }
+.toc a::after { content: leader(".") " " {{ "attr(data-page)" if joined else "target-counter(attr(href), page)" }}; color: #66707a; }
 </style>
+<title>{{ title }} — InfraLedger</title>
 </head>
-<body>
+<body data-title="{{ title }}">
+{% if front %}
 <div class="mark">InfraLedger</div>
 <h1>{{ title }}</h1>
 <table class="facts">
   <colgroup><col class="label"><col><col class="label"><col></colgroup>
-  {% for label, value in about if label != "Contains" %}<tr><th>{{ label }}</th><td colspan="3">{{ value }}</td></tr>{% endfor %}
+  {% for label, value in front.about if label != "Contains" %}<tr><th>{{ label }}</th><td colspan="3">{{ value }}</td></tr>{% endfor %}
 </table>
-{% if not single %}
+{% if front.contents %}
 <h2>Contents</h2>
 <ul class="toc">
-  {% if sources %}<li><a href="#sources">Sources</a></li>{% endif %}
-  {% for section in sections %}<li><a href="#section-{{ loop.index }}">{{ section.title }} ({{ section.number }})</a></li>{% endfor %}
-  {% for table in others %}<li><a href="#other-{{ loop.index }}">{{ table.title }} ({{ table.rows|length }})</a></li>{% endfor %}
-  {% if changes is not none %}<li><a href="#changes">Changes ({{ changes|length }})</a></li>{% endif %}
+  {% if front.sources.rows %}<li><a href="#sources" data-page="sources">Sources</a></li>{% endif %}
+  {% for entry in front.contents %}<li><a href="#{{ entry.id }}" data-page="{{ entry.id }}">{{ entry.title }} ({{ "{:,}".format(entry.number) }})</a></li>{% endfor %}
 </ul>
 {% endif %}
-{% if sources %}
+{% if front.sources.rows %}
 <h2 id="sources">Sources</h2>
-{{ grid({"title": "", "columns": ["Name", "Kind", "Last read completely", "Needs attention"], "rows": sources}) }}
+{{ grid(front.sources) }}
 {% endif %}
-{% for section in sections %}
-<h2 id="section-{{ loop.index }}">{% if single %}Details{% else %}{{ section.title }} <span class="number">{{ section.number }}</span>{% endif %}</h2>
-{% if section.list %}{{ grid(section.list) }}{% endif %}
-{% for asset in section.assets if asset %}
-{% if not single %}<h3>{{ asset.name }}{% if asset.retired %} <span class="retired">Retired</span>{% endif %}</h3>{% elif asset.retired %}<p><span class="retired">Retired</span></p>{% endif %}
-{{ facts(asset.facts) }}
-{% for table in asset.tables %}{{ grid(table) }}{% endfor %}
-{% if asset.left_out %}<p class="note">Too long for here, and in the Excel export: {{ asset.left_out }}.</p>{% endif %}
-{% if asset.links %}
+{% endif %}
+{% for piece in pieces %}
+{% set given = piece.given %}
+{% if piece.macro == "section" %}
+<h2 id="{{ given.id }}">{{ given.title }}{% if not given.single %} <span class="number">{{ "{:,}".format(given.number) }}</span>{% endif %}</h2>
+{% elif piece.macro == "asset" %}
+{% if not given.single %}<h3>{{ given.name }}{% if given.retired %} <span class="retired">Retired</span>{% endif %}</h3>{% elif given.retired %}<p><span class="retired">Retired</span></p>{% endif %}
+{{ facts(given.facts) }}
+{% elif piece.macro == "grid" %}
+{{ grid(given) }}
+{% elif piece.macro == "links" %}
 <h4>Links</h4>
-<table class="facts"><colgroup><col class="label"><col><col class="label"><col></colgroup>{% for words, names in asset.links %}<tr><th>{{ words }}</th><td colspan="3">{{ names }}</td></tr>{% endfor %}</table>
+<table class="facts"><colgroup><col class="label"><col><col class="label"><col></colgroup>{% for words, names in given %}<tr><th>{{ words }}</th><td colspan="3">{{ names }}</td></tr>{% endfor %}</table>
+{% elif piece.macro == "report" %}
+<h4{% if given.last %} class="last"{% endif %}>{{ given.title }}</h4>
+{{ facts(given.facts) }}
+{% elif piece.macro == "words" %}
+<p>{{ given }}</p>
 {% endif %}
-{% for report in asset.reports %}
-<h4{% if not (report.facts or report.tables or report.left_out) %} class="last"{% endif %}>{{ report.title }}</h4>
-{{ facts(report.facts) }}
-{% for table in report.tables %}{{ grid(table) }}{% endfor %}
-{% if report.left_out %}<p class="note">Too long for here, and in the Excel export: {{ report.left_out }}.</p>{% endif %}
 {% endfor %}
-{% endfor %}
-{% endfor %}
-{% for table in others %}
-<h2 id="other-{{ loop.index }}">{{ table.title }} <span class="number">{{ table.rows|length }}</span></h2>
-{{ grid({"title": "", "columns": table.columns, "rows": table.rows}) }}
-{% endfor %}
-{% if changes is not none %}
-<h2 id="changes">Changes <span class="number">{{ changes|length }}</span></h2>
-{% if changes %}{{ grid({"title": "", "columns": ["When", "Who", "Asset", "What"], "rows": changes}) }}{% else %}<p>None in this time.</p>{% endif %}
-{% endif %}
 </body>
 </html>

@@ -84,7 +84,8 @@ tried on a real device yet: the [guide](docs) of each says what it was tested wi
   report, and show what is in each [rack](docs/racks.md), from the front and the back.
 - See who changed what and when, for one asset or for everything in a range of
   dates.
-- Export everything, or a part of it, to Excel or PDF. See [exports](docs/exports.md).
+- Export everything to Excel, however much it is, or make a PDF report to print and keep, with what
+  you need after a disaster or for an insurer. See [exports](docs/exports.md).
 - Retire something with a removal date, and put it back later. Nothing recorded
   is deleted, except what is kept about people when an admin sets a time for it.
 - See in the activity log who signed in, exported something or changed a user, login or source,
@@ -112,8 +113,8 @@ real.
 | A group policy with its settings and history | A switch read over SNMP, with its ports |
 | ![A network discovery's page, listing devices that are not recorded, with what each can be read by](docs/images/discovery-light.png) | ![The Duplicates page, comparing a virtual machine with a computer account](docs/images/duplicates-dark.png) |
 | What network discovery found, with every way that fits it | Two records that look like the same thing, for someone to decide |
-| ![The Export page, with choices for what goes in and buttons for an Excel file and a PDF](docs/images/export-light.png) | ![Two pages of an exported PDF: its front page with the contents, and a server with its parts](docs/images/export-pdf-light.png) |
-| Choosing what goes in an export | Two pages of the PDF it makes |
+| ![The Export page, with choices for what goes in, buttons for an Excel file and a PDF, and two files that are ready](docs/images/export-light.png) | ![Two pages of an exported PDF: its front page with the contents, and a server with its parts](docs/images/export-pdf-light.png) |
+| Choosing what goes in an export, with the files of the last 24 hours | Two pages of the PDF report it makes |
 | ![The network map, with two switches in the middle, the devices around them and the port at each end of a cable](docs/images/network-map-light.png) | ![The network map as a tree, from a switch at the top down to the devices that are connected to it](docs/images/network-map-tree-dark.png) |
 | The network map, with a dashed line where a connection is only suggested | The same map as a tree, which can also follow the order of the racks |
 | ![A rack with its front and its back beside each other, and the devices and panels in their units](docs/images/racks-dark.png) | ![The Updates page, with the new version, the commands to update and the release notes](docs/images/updates-dark.png) |

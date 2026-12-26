@@ -1,35 +1,86 @@
-"""An export as a report to read or print: app/templates/report.html, filled in."""
+"""An export as a report to read or print: app/templates/report.html, filled in.
+
+It has what is worth keeping on paper. With ``Choice.rest`` it has everything, as an Excel
+file has. A long one is handed on in parts, because laying it out takes much memory.
+"""
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Iterable
+from collections import defaultdict
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from typing import Any
 
-from app import sources
-from app.dependencies import change_words, templates
-from app.exports.collect import Contents, ExportError, Group
-from app.fields import COMPONENT_KINDS, KINDS, LISTED_HEADS, LISTED_PARTS, SETUP_PARTS
-from app.models import Asset, RackPanel
+from sqlalchemy import select
+from sqlalchemy.orm import joinedload
 
-MOST_LINES = 10_000
+from app import netmap, sources
+from app.dependencies import change_words, templates
+from app.exports.collect import Contents, Group, One
+from app.fields import COMPONENT_KINDS, KINDS, LISTED_HEADS, LISTED_PARTS
+from app.models import Asset, RackPanel, Relationship, SourceRecord
+
 PAPERS = ("A4", "Letter")
 
 # What the list of each kind shows. A kind of a directory has its own columns.
 _COLUMNS = {
     "device": ("device_type", "manufacturer", "model", "serial_number", "ip_address"),
-    "vm": ("os", "cpus", "memory", "ip_address"),
+    "vm": ("os", "cpus", "memory", "disk", "ip_address"),
     "network": ("vlan", "subnet", "gateway"),
     "storage": ("storage_type", "capacity", "address"),
     "rack": ("height", "location", "manufacturer", "model"),
 }
-# A longer list that a source reports, such as every package, is only in the Excel file.
-_LONG_TABLE = 50
+
+# ---- what a report has ----
+
+# Each of these has a part of its own in it. Of the other kinds the list tells enough.
+_TOLD = ("device", "rack", "ad_domain")
+# Except for what people wrote about one.
+_WRITTEN = ("description", "purpose", "owner", "location", "notes")
+_RULES = ("firewall", "ssh")
+_MAIN_PARTS = ("cpu", "memory", "disk", "psu", "other", *_RULES)
+# The list says what each of these is on or in: how a link to that is called.
+_WHERE = {"vm": "Runs on", "storage": "Part of"}
+# These are only in it when they were asked for by name.
+_DIRECTORY_REST = ("ad_ou", "ad_gpo", "dns_zone", "ad_site")
+_GROUP = "ad_group"
+# The groups that give rights over a domain, by the end of their security ID: of the domain
+# itself, and of the ones that every domain has.
+_ADMIN_NUMBERS = ("512", "518", "519", "520", "526", "527")
+_ADMIN_BUILTIN = tuple(f"S-1-5-32-{number}" for number in (544, 548, 549, 550, 551))
+# What they are called in an English domain, for a group whose ID was not read yet.
+_ADMIN_NAMES = (
+    "account operators",
+    "administrators",
+    "backup operators",
+    "domain admins",
+    "enterprise admins",
+    "enterprise key admins",
+    "group policy creator owners",
+    "key admins",
+    "print operators",
+    "schema admins",
+    "server operators",
+)
+_LEFT_OUT = (
+    "Software, services, the status of ports, addresses seen on them, temperatures and other "
+    "details that sources report{}. An Excel file has those, and so has a PDF made with "
+    "“Everything else too”."
+)
+
+# ---- how it is laid out ----
+
 # More than this does not fit beside another value.
 _WIDE = 44
 # Nor does one word longer than a UUID, such as a path: it would be cut in two.
 _LONG_WORD = 36
 _PER_LINE = 90
+# So many lines are laid out at a time. It takes about 80 MB of memory per thousand.
+PART_LINES = 3_000
+# A longer list is several tables below each other, so that a part can end between them.
+_TABLE_ROWS = 500
 
 # In a table, a word of up to this many letters is never cut in two, and a date never at
 # all. Longer ones, such as a registry path, have to be.
@@ -40,53 +91,74 @@ _ACROSS = 110
 _AROUND = 2
 
 
-def html(found: Contents, paper: str) -> str:
-    """The report as one page of HTML, or ExportError when it would be too long."""
-    single = found.choice.about[0] == "asset"
-    sections = [
-        {
-            "title": group.kind.plural,
-            "number": len(group.assets) + len(group.also),
-            "list": None if single else _list(found, group),
-            "assets": [_asset(found, one) for one in _by_name(group)],
-        }
-        for group in found.groups
-    ]
-    others = _others(found)
-    changes = [
-        [
-            found.when(change.at),
-            change.actor + (" (sync)" if change.actor_kind == "source" else ""),
-            change.asset_name,
-            change_words(change),
-        ]
-        for change in found.changes or ()
-    ]
-    lines = _lines([sections, others, changes])
-    if lines > MOST_LINES:
-        raise ExportError(
-            f"This would be a PDF of about {lines:,} lines, and {MOST_LINES:,} is the most. "
-            "Choose a part of it, leave out the details, or make an Excel file."
-        )
-    return templates.env.get_template("report.html").render(
-        paper=paper if paper in PAPERS else PAPERS[0],
-        title=found.title,
-        about=found.about(),
-        sources=[
+@dataclass(frozen=True)
+class Piece:
+    """What stays together, with the name of what report.html makes of it."""
+
+    macro: str
+    given: Any
+    # Whether a part of the report can begin with it.
+    first: bool = False
+
+
+def pieces(found: Contents, paper: str) -> Iterator[bytes]:
+    """What write.py makes the file of: pages of HTML. The first is the front of the report,
+    and all of it when it is short."""
+    report = _Report(found)
+    front = {
+        "title": found.title,
+        "about": report.about(),
+        "sources": _table(
+            "",
+            ("Name", "Kind", "Last read completely", "Needs attention"),
             [
-                source.name,
-                sources.kind_words(source),
-                found.when(source.last_success_at) if source.last_success_at else "Never",
-                problems,
-            ]
-            for source, problems in found.sources
-        ],
-        single=single,
-        wraps=_wraps,
-        sections=sections,
-        others=others,
-        changes=None if found.changes is None else changes,
-    )
+                [
+                    source.name,
+                    sources.kind_words(source),
+                    found.when(source.last_success_at) if source.last_success_at else "Never",
+                    problems,
+                ]
+                for source, problems in found.sources
+            ],
+        ),
+        "contents": [] if report.single else report.contents,
+    }
+    shell = templates.env.get_template("report.html")
+
+    def page(joined: bool, some: list[Piece], front: Any = None) -> bytes:
+        text = shell.render(
+            paper=paper if paper in PAPERS else PAPERS[0],
+            title=found.title,
+            joined=joined,
+            front=front,
+            pieces=some,
+            wraps=_wraps,
+        )
+        return json.dumps(text).encode() + b"\n"
+
+    parts = _in_parts(report.pieces())
+    first, second = next(parts, []), next(parts, None)
+    if second is None:
+        yield page(False, first, front)
+        return
+    yield page(True, [], front)
+    yield page(True, first)
+    yield page(True, second)
+    for part in parts:
+        yield page(True, part)
+
+
+def _in_parts(given: Iterable[Piece]) -> Iterator[list[Piece]]:
+    part: list[Piece] = []
+    size = 0
+    for piece in given:
+        if piece.first and size >= PART_LINES:
+            yield part
+            part, size = [], 0
+        part.append(piece)
+        size += _lines(piece.given)
+    if part:
+        yield part
 
 
 def _lines(given: Any) -> int:
@@ -99,24 +171,6 @@ def _lines(given: Any) -> int:
         flat = all(one is None or isinstance(one, str) for one in given)
         return int(flat) + sum(_lines(one) for one in given)
     return 0
-
-
-def _by_name(group: Group) -> list[Asset]:
-    return sorted(group.assets, key=lambda one: (one.name.lower(), one.id))
-
-
-def _list(found: Contents, group: Group) -> dict[str, Any]:
-    keys = group.kind.columns or _COLUMNS[group.key]
-    fields = [field for field in group.kind.fields if field.key in keys]
-    rows = []
-    for asset in group.rows:
-        row = [asset.name, *(found.value(asset, one.key, one.label) for one in fields)]
-        row.append(str(asset.periods[-1].installed_on))
-        if found.everything_ever:
-            row.append("Retired" if asset.status == "retired" else "In service")
-        rows.append(row)
-    columns = ["Name", *(field.label for field in fields), group.kind.dates[0]]
-    return _table("", columns + (["State"] if found.everything_ever else []), rows)
 
 
 def _table(title: str, columns: Iterable[str], rows: list[list[str]]) -> dict[str, Any]:
@@ -177,116 +231,285 @@ def _pairs(facts: Iterable[tuple[str, str]]) -> list[list[tuple[str, str]]]:
     return rows
 
 
-def _asset(found: Contents, asset: Asset) -> dict[str, Any] | None:
-    if not found.choice.details:
-        return None
-    kind = KINDS[asset.kind]
-    made, gone = kind.dates
-    facts = [(field.label, asset.shown.get(field.key, "")) for field in kind.fields[1:]]
-    for period in asset.periods:
-        assumed = " (assumed)" if period.installed_assumed else ""
-        facts.append((made, f"{period.installed_on}{assumed}"))
-        if period.removed_on:
-            facts.append((gone, str(period.removed_on)))
-    facts += [
-        ("Rack", f"{one.rack.name}, {one.units}")
-        for one in found.places
-        if one.asset_id == asset.id
-    ]
-    linked: dict[str, list[str]] = {}
-    for _, words, other in found.links[asset.id]:
-        name = other.name + (" (retired)" if other.status == "retired" else "")
-        linked.setdefault(words, []).append(name)
-
-    tables, too_long = _parts(found, asset)
-    contents = [
-        [one.units.capitalize(), one.label, one.about]
-        if isinstance(one, RackPanel)
-        else [one.units.capitalize(), one.asset.name, one.asset.shown.get("model", "")]
-        for one in found.racked
-        if one.rack_id == asset.id
-    ]
-    if contents:
-        tables.insert(
-            0, _table("From the top down", ("Units", "Device or panel", "Model or ports"), contents)
-        )
-    reports = []
-    for record in found.records.get(asset.id, ()):
-        left_out = []
-        listed = []
-        for table in record.raw.get("tables", ()):
-            size = len(table["rows"])
-            if size > _LONG_TABLE:
-                left_out.append(f"{table['title']} ({size:,})")
-            elif size:
-                listed.append(_table(table["title"], table["columns"], table["rows"]))
-        seen = "no longer there, last seen" if record.gone_at else "last seen"
-        reports.append(
-            {
-                "title": f"Reported by {record.source.name}, {seen} "
-                f"{found.when(record.last_seen_at)}",
-                "facts": _pairs(record.raw["facts"]),
-                "tables": listed,
-                "left_out": ", ".join(left_out),
-            }
-        )
-    return {
-        "name": asset.name,
-        "retired": asset.status == "retired",
-        "facts": _pairs(facts),
-        "links": [(words, ", ".join(names)) for words, names in linked.items()],
-        "tables": tables,
-        "left_out": ", ".join(too_long),
-        "reports": reports,
-    }
+def _grids(table: dict[str, Any]) -> Iterator[Piece]:
+    """A table, or several of a long one."""
+    rows = table["rows"]
+    for start in range(0, len(rows), _TABLE_ROWS):
+        some = table | {"rows": rows[start : start + _TABLE_ROWS]}
+        yield Piece("grid", some if not start else some | {"title": ""}, first=start > 0)
 
 
-def _parts(found: Contents, asset: Asset) -> tuple[list[dict[str, Any]], list[str]]:
-    """Its parts, and the names of the lists that are too long for here."""
-    parts = found.parts(asset)
-    tables: list[dict[str, Any]] = []
-    left_out: list[str] = []
-    hardware = [
-        [
-            COMPONENT_KINDS.get(part.kind, part.kind),
-            part.name,
-            part.model,
-            part.serial_number,
-            part.details,
-            str(part.added_on),
-            str(part.removed_on or ""),
+class _Report:
+    """What is in it, one piece after the other."""
+
+    def __init__(self, found: Contents) -> None:
+        self.found = found
+        word, which = found.choice.about
+        self.single = word == "asset"
+        self.rest = found.choice.rest
+        # Of these there is no more to tell than what the choice was made for.
+        kind = found.groups[0].key if self.single and found.groups else which
+        self.asked = kind if word in ("asset", "kind") else ""
+        self.left_out: list[Group] = []
+        self.sections: list[tuple[str, int, Iterator[Piece]]] = []
+        for group in found.groups:
+            if not self._whole(group.key) and group.key in (*_DIRECTORY_REST, _GROUP):
+                if group.key == _GROUP:
+                    self._administrators(group)
+                self.left_out.append(group)
+                continue
+            self.sections.append((group.kind.plural, len(group.listed), self._group(group)))
+        self._others()
+
+    def _whole(self, kind: str) -> bool:
+        """Whether all of an asset is in it."""
+        return self.rest or (self.asked == kind and KINDS[kind].directory)
+
+    @property
+    def contents(self) -> list[dict[str, Any]]:
+        return [
+            {"id": f"section-{number}", "title": title, "number": size}
+            for number, (title, size, _) in enumerate(self.sections, 1)
         ]
-        for part in parts
-        if part.kind not in LISTED_PARTS
-    ]
-    if hardware:
-        columns = ("Part", "Name", "Model", "Serial number", "Details", "Added", "Removed")
-        tables.append(_table("Parts", columns, hardware))
-    for kind, (title, *columns) in LISTED_HEADS.items():
-        rows = [
-            [part.name, part.model, part.details, str(part.added_on), str(part.removed_on or "")]
-            for part in parts
-            if part.kind == kind
-        ]
-        if len(rows) > _LONG_TABLE and kind in SETUP_PARTS:
-            left_out.append(f"{title} ({len(rows):,})")
-        elif rows:
-            rows.sort(key=lambda row: (row[1].lower(), row[0].lower()))
-            tables.append(_table(title, [*columns, "First seen", "Gone since"], rows))
-    return tables, left_out
 
+    def about(self) -> list[tuple[str, str]]:
+        rows = self.found.about()
+        if self.rest or self.found.choice.what == "changes" or self._whole_kind():
+            return rows
+        more = []
+        for group in self.left_out:
+            number = len(group.listed)
+            words = group.kind.label if number == 1 else group.kind.plural
+            # But not that of DNS.
+            words = words if words[1:2].isupper() else words[:1].lower() + words[1:]
+            more.append(f"{number:,} {words}")
+        if self.found.found and not self.answered:
+            more.append(f"{len(self.found.found):,} found in networks")
+        words = f", and: {', '.join(more)}" if more else ""
+        return [*rows, ("Left out", _LEFT_OUT.format(words))]
 
-def _others(found: Contents) -> list[dict[str, Any]]:
-    result = []
-    if found.jobs:
+    def _whole_kind(self) -> bool:
+        return bool(self.asked) and self._whole(self.asked)
+
+    def pieces(self) -> Iterator[Piece]:
+        for entry, (_, _, pieces) in zip(self.contents, self.sections, strict=True):
+            about = entry | {"title": "Details"} if self.single else entry
+            yield Piece("section", about | {"single": self.single}, first=True)
+            yield from pieces
+
+    # -- assets --
+
+    def _group(self, group: Group) -> Iterator[Piece]:
+        if not self.single:
+            yield from self._list(group)
+        if self._whole(group.key) or group.key in _TOLD:
+            for one in self.found.each(group.assets, raw=self.rest or self._whole(group.key)):
+                yield from self._asset(one, self._whole(group.key))
+            return
+        # With a firewall of its own, or something that people wrote about it.
+        for one in self.found.each(group.assets, raw=False):
+            made = list(self._asset(one, False))
+            if self.single or len(made) > 1 or made[0].given["facts"]:
+                yield from made
+
+    def _list(self, group: Group) -> Iterator[Piece]:
+        found = self.found
+        keys = group.kind.columns or _COLUMNS[group.key]
+        fields = [field for field in group.kind.fields if field.key in keys]
+        where = _WHERE.get(group.key)
+        columns = ["Name", *(field.label for field in fields), *([where] if where else [])]
+        columns.append(group.kind.dates[0])
+        if found.everything_ever:
+            columns.append("State")
         rows = []
+        for one in found.each(group.listed, whole=False, raw=False):
+            asset = one.asset
+            row = [asset.name, *(found.value(asset, one.key, one.label) for one in fields)]
+            if where:
+                row.append(", ".join(o.name for _, words, o in one.links if words == where))
+            row.append(str(asset.periods[-1].installed_on))
+            if found.everything_ever:
+                row.append("Retired" if asset.status == "retired" else "In service")
+            rows.append(row)
+        yield from _grids(_table("", columns, rows))
+
+    def _asset(self, one: One, whole: bool) -> Iterator[Piece]:
+        asset, found = one.asset, self.found
+        kind = KINDS[asset.kind]
+        told = whole or asset.kind in _TOLD or self.single
+        facts = [
+            (field.label, asset.shown.get(field.key, ""))
+            for field in kind.fields[1:]
+            if told or field.key in _WRITTEN
+        ]
+        if told:
+            made, gone = kind.dates
+            for period in asset.periods:
+                assumed = " (assumed)" if period.installed_assumed else ""
+                facts.append((made, f"{period.installed_on}{assumed}"))
+                if period.removed_on:
+                    facts.append((gone, str(period.removed_on)))
+        facts += [
+            ("Rack", f"{place.rack.name}, {place.units}")
+            for place in found.places
+            if place.asset_id == asset.id
+        ]
+        about = {"name": asset.name, "retired": asset.status == "retired", "facts": _pairs(facts)}
+        yield Piece("asset", about | {"single": self.single}, first=True)
+
+        contents = [
+            [item.units.capitalize(), item.label, item.about]
+            if isinstance(item, RackPanel)
+            else [item.units.capitalize(), item.asset.name, item.asset.shown.get("model", "")]
+            for item in found.racked
+            if item.rack_id == asset.id
+        ]
+        if contents:
+            columns = ("Units", "Device or panel", "Model or ports")
+            yield from _grids(_table("From the top down", columns, contents))
+        kinds = _MAIN_PARTS if told else _RULES
+        for table in self._parts(asset, None if whole or asset.kind == "ad_domain" else kinds):
+            yield from _grids(table)
+        if told and (linked := self._links(one, whole)):
+            yield Piece("links", linked)
+        if whole:
+            for record in one.records:
+                yield from self._reported(record)
+
+    def _links(self, one: One, whole: bool) -> list[tuple[str, str]]:
+        if not whole and KINDS[one.asset.kind].directory:
+            return []
+        linked: dict[str, list[str]] = {}
+        for link, words, other in one.links:
+            # In a report the cables have a list of their own.
+            if whole or link.kind != "connected_to":
+                name = other.name + (" (retired)" if other.status == "retired" else "")
+                linked.setdefault(words, []).append(name)
+        return [(words, ", ".join(names)) for words, names in linked.items()]
+
+    def _reported(self, record: SourceRecord) -> Iterator[Piece]:
+        seen = "no longer there, last seen" if record.gone_at else "last seen"
+        when = self.found.when(record.last_seen_at)
+        facts = _pairs(record.raw["facts"])
+        tables = [table for table in record.raw.get("tables", ()) if table["rows"]]
+        title = f"Reported by {record.source.name}, {seen} {when}"
+        yield Piece("report", {"title": title, "facts": facts, "last": not (facts or tables)})
+        for table in tables:
+            yield from _grids(_table(table["title"], table["columns"], table["rows"]))
+
+    def _parts(self, asset: Asset, kinds: tuple[str, ...] | None) -> list[dict[str, Any]]:
+        """Those of these kinds, or all."""
+        parts = [part for part in self.found.parts(asset) if kinds is None or part.kind in kinds]
+        tables: list[dict[str, Any]] = []
+        hardware = [
+            [
+                COMPONENT_KINDS.get(part.kind, part.kind),
+                part.name,
+                part.model,
+                part.serial_number,
+                part.details,
+                str(part.added_on),
+                str(part.removed_on or ""),
+            ]
+            for part in parts
+            if part.kind not in LISTED_PARTS
+        ]
+        if hardware:
+            columns = ("Part", "Name", "Model", "Serial number", "Details", "Added", "Removed")
+            tables.append(_table("Parts", columns, hardware))
+        for kind, (title, *columns) in LISTED_HEADS.items():
+            rows = [
+                [
+                    part.name,
+                    part.model,
+                    part.details,
+                    str(part.added_on),
+                    str(part.removed_on or ""),
+                ]
+                for part in parts
+                if part.kind == kind
+            ]
+            if rows:
+                rows.sort(key=lambda row: (row[1].lower(), row[0].lower()))
+                tables.append(_table(title, [*columns, "First seen", "Gone since"], rows))
+        return tables
+
+    # -- who may do everything in the domain --
+
+    def _administrators(self, group: Group) -> None:
+        """Who is in the groups of administrators, also by way of another group."""
+        db, found = self.found.db, self.found
+        admins: dict[int, str] = {}
+        outside: dict[int, str] = {}
+        records = select(SourceRecord).where(SourceRecord.asset_id.in_(group.listed))
+        told: dict[int, dict[str, str]] = {}
+        for record in db.scalars(records.where(SourceRecord.gone_at.is_(None))):
+            told[record.asset_id] = dict(record.raw["facts"])
+        for asset in db.scalars(select(Asset).where(Asset.id.in_(group.listed))):
+            facts = told.get(asset.id, {})
+            if _of_administrators(asset.name, facts.get("Security ID", "")):
+                admins[asset.id] = asset.name
+                outside[asset.id] = facts.get("Members from outside", "")
+        if not admins:
+            return
+        members: dict[int, list[Asset]] = defaultdict(list)
+        links = select(Relationship).where(Relationship.kind == "member_of")
+        for link in db.scalars(links.options(joinedload(Relationship.from_asset))):
+            if link.from_asset.status == "active" or found.everything_ever:
+                members[link.to_id].append(link.from_asset)
+        rows = []
+        for admin_id, name in sorted(admins.items(), key=lambda item: item[1].lower()):
+            listed = [
+                [name, member.name, KINDS[member.kind].label, member.shown.get("account", ""), via]
+                for member, via in _within(admin_id, members)
+            ]
+            if outside[admin_id]:
+                listed.append([name, outside[admin_id], "From outside the domain", "", ""])
+            rows += listed or [[name, "Nobody", "", "", ""]]
+        db.expunge_all()
+        columns = ("Group", "Member", "Kind", "Account", "By way of")
+        table = _table("", columns, rows)
+        self.sections.append(("Groups of administrators", len(admins), _grids(table)))
+
+    # -- the rest --
+
+    def _others(self) -> None:
+        found = self.found
+
+        def add(title: str, columns: Iterable[str], rows: list[list[str]]) -> None:
+            if rows:
+                self.sections.append((title, len(rows), _grids(_table("", columns, rows))))
+
+        add(
+            "Cabling",
+            ("Device", "Port", "Connected to", "Port there", "Known by", "Note"),
+            [
+                [
+                    line.a.name,
+                    line.a_port,
+                    line.b.name,
+                    line.b_port,
+                    netmap.HOW[line.how],
+                    line.note,
+                ]
+                for line in found.cables
+            ],
+        )
+        jobs = []
         for job in found.jobs:
             facts = dict(job.raw["facts"])
             told = [facts.get(label) for label in ("Mode", "Virtual machines", "Schedule")]
-            rows.append([job.raw["name"], *told, job.source.name])
+            jobs.append([job.raw["name"], *told, job.source.name])
         columns = ("Name", "Mode", "Virtual machines", "Schedule", "Reported by")
-        result.append(_table("Backup jobs", columns, rows))
-    if found.found:
+        add("Backup jobs", columns, jobs)
+        # Someone who asks for a network discovery has nothing else to see.
+        self.answered = self.rest or not self.sections
+        if self.answered:
+            self._answered(add)
+        if found.changes is not None:
+            self.sections.append(("Changes", found.changes, self._changes()))
+
+    def _answered(self, add: Any) -> None:
         rows = [
             [
                 one.address or one.card,
@@ -294,10 +517,10 @@ def _others(found: Contents) -> list[dict[str, Any]]:
                 " ".join(filter(None, (one.maker, one.model))),
                 one.ports or "Only ping",
                 one.fitting,
-                found.when(one.record.last_seen_at),
+                self.found.when(one.record.last_seen_at),
                 one.owner[1] if one.owner else "Not recorded yet",
             ]
-            for one in found.found
+            for one in self.found.found
         ]
         columns = (
             "Address",
@@ -308,5 +531,48 @@ def _others(found: Contents) -> list[dict[str, Any]]:
             "Last seen",
             "Recorded as",
         )
-        result.append(_table("Found in networks", columns, rows))
+        add("Found in networks", columns, rows)
+
+    def _changes(self) -> Iterator[Piece]:
+        rows: list[list[str]] = []
+        columns = ("When", "Who", "Asset", "What")
+        first = False
+        for change in self.found.each_change():
+            words = change_words(change)
+            if self.rest and change.action == "software":
+                words = change.new_value
+            who = change.actor + (" (sync)" if change.actor_kind == "source" else "")
+            rows.append([self.found.when(change.at), who, change.asset_name, words])
+            if len(rows) == _TABLE_ROWS:
+                yield Piece("grid", {"title": "", "columns": columns, "rows": rows}, first)
+                rows, first = [], True
+        if rows:
+            yield Piece("grid", {"title": "", "columns": columns, "rows": rows}, first)
+        elif not first:
+            yield Piece("words", "None in this time.")
+
+
+def _of_administrators(name: str, security_id: str) -> bool:
+    if not security_id:
+        return name.lower() in _ADMIN_NAMES
+    own = security_id.startswith("S-1-5-21-") and security_id.endswith(
+        tuple(f"-{number}" for number in _ADMIN_NUMBERS)
+    )
+    return own or security_id in _ADMIN_BUILTIN
+
+
+def _within(group: int, members: dict[int, list[Asset]]) -> list[tuple[Asset, str]]:
+    """Everyone in a group, each once and by the shortest way, with the groups between."""
+    result = []
+    seen = {group}
+    level = [(group, "")]
+    while level:
+        deeper = []
+        for one, via in level:
+            for member in sorted(members.get(one, ()), key=lambda asset: asset.name.lower()):
+                if member.id not in seen:
+                    seen.add(member.id)
+                    result.append((member, via))
+                    deeper.append((member.id, f"{via} → {member.name}" if via else member.name))
+        level = deeper
     return result

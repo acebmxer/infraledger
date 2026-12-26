@@ -17,6 +17,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,10 +25,11 @@ from sqlalchemy import Engine, create_engine, text, update
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
-from app import credentials, reading, sources, sync
+from app import credentials, reading, sources, sync, zone
 from app.collectors.base import Listing, Observed
 from app.config import Settings, database_url
 from app.db import allow_app, make_engine, upgrade_schema
+from app.exports import make as making
 from app.main import create_app
 from app.models import Base, Source, SourceRecord, SyncRun, User, UserSession
 from app.security import hash_password, utcnow
@@ -219,6 +221,20 @@ def read_here(monkeypatch) -> None:
             return pickle.loads(pickle.dumps(reader(client)))
 
     monkeypatch.setattr(reading, "read", read)
+
+
+@pytest.fixture(autouse=True)
+def export_here(monkeypatch) -> None:
+    """There is no worker, so whoever waits for an export makes it, in this process."""
+    wait = making.wait
+
+    def make(db: Session, export_id: int, seconds: float) -> object:
+        assert making.claim(db) == export_id
+        db.commit()
+        making.make(db.get_bind(), export_id, ZoneInfo(zone.chosen(db) or "UTC"))
+        return wait(db, export_id, 0)
+
+    monkeypatch.setattr(making, "wait", make)
 
 
 @pytest.fixture

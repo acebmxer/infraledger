@@ -17,9 +17,26 @@ what changes in it.
   last started, every other list such as **IP addresses seen**, and single details such as the
   location, with the way they come from. Before, a second way such as SNMP next to SSH looked as if
   it gave nothing (#50).
+- **Exports have no limit on their size.** One that takes longer than 15 seconds is made in the
+  background, and is under **Your files** on the Export page when it is ready. It stays there for 24
+  hours, only for the person who made it, and is then deleted. A long PDF is made in parts, so it
+  takes more time but not more memory. Before, a PDF could have about 10,000 lines and an Excel file
+  250,000 rows. This changes the database, so make a [backup](docs/backup.md) before the update: an
+  older version cannot use it after that (#54).
+- **Exports have the cabling and who is in the groups of administrators.** An Excel file has a sheet
+  **Cabling**. A PDF has that list too, and one of everyone in the groups of administrators of a
+  domain, also by way of another group (#54).
 
 ### Changed
 
+- **A PDF is now a report to keep.** It has devices with their main parts, virtual machines and what
+  they run on, networks, storage, racks, cabling, firewall and SSH rules, backup jobs, and the domain
+  with its accounts and administrators. Software, services, the status of ports and all other details
+  are in it with **Everything else too**, which takes the place of **Details of each**. No list in it
+  is cut off any more (#54).
+- **An Excel file always has everything**, without a box to tick. A list that is too long for one
+  sheet goes on in the next (#54).
+- **Only editors and admins can export.** Viewers no longer have the button or the page (#54).
 - **What is only missing is retired after 15 days, not after two readings.** Virtual machines,
   storage, networks, hosts, accounts and everything else that a source no longer lists stay in
   service until then, shown as missing with the date since when. The source's page and **Overview**

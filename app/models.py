@@ -643,6 +643,49 @@ class Change(Base):
     asset: Mapped[Asset] = relationship()
 
 
+# ---- exports ----
+
+
+class Export(Base):
+    """A file that someone asked for (app/exports/make.py). Deleted a day after it is done."""
+
+    __tablename__ = "exports"
+    __table_args__ = (
+        CheckConstraint("state IN ('queued', 'running', 'done', 'failed')", name="state"),
+    )
+
+    id: Mapped[int] = _id()
+    # Only this person can get it.
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Their name at that moment, for in the file.
+    made_by: Mapped[str]
+    form: Mapped[str]
+    paper: Mapped[str]
+    # A Choice of app/exports/collect.py.
+    choice: Mapped[dict[str, Any]]
+    # What it is of, in words.
+    title: Mapped[str]
+    state: Mapped[str] = mapped_column(server_default="queued")
+    error: Mapped[str] = mapped_column(server_default="")
+    # Of the file, once there is one.
+    name: Mapped[str] = mapped_column(server_default="")
+    size: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    asked_at: Mapped[dt.datetime] = _now()
+    finished_at: Mapped[dt.datetime | None]
+
+
+class ExportPiece(Base):
+    """A part of the file, so that a large one is never in memory whole."""
+
+    __tablename__ = "export_pieces"
+
+    export_id: Mapped[int] = mapped_column(
+        ForeignKey("exports.id", ondelete="CASCADE"), primary_key=True
+    )
+    number: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    data: Mapped[bytes]
+
+
 # ---- InfraLedger itself ----
 
 

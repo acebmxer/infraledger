@@ -3,6 +3,7 @@
 Each source that is on has a listener, which hears of changes as they happen and asks for
 a sync. A sync always reads the whole source: that is quick, and leaves nothing to miss. The
 reading itself has a process of its own (app/reading.py), so one that hangs stops no other.
+Exports are made here too (app/exports/make.py).
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from app import audit, matching, sources, sync, updates, zone
 from app.collectors.base import CollectorError
 from app.config import ConfigError, Settings, load_settings
 from app.db import current_revision, make_engine, newest_revision
+from app.exports import make as exports
 from app.logging_conf import configure_logging
 from app.models import Credential, Source
 from app.security import purge_expired, utcnow
@@ -47,6 +49,7 @@ def one_round(engine: Engine, settings: Settings) -> bool:
         purge_expired(db, settings)
         audit.forget_old(db)
         sync.forget_old_runs(db)
+        exports.forget_old(db)
         db.commit()
         # Also what people added or changed by hand since the last sync.
         matching.run(db, settings)
@@ -237,8 +240,10 @@ def main() -> None:
                 if syncs is None:
                     with Session(engine) as db:
                         sync.abandon_running(db)
+                        exports.abandon_running(db)
                         db.commit()
                     syncs = Syncs(engine, settings)
+                    exports.Exports(engine, settings).start()
                 updates.start_if_due(engine)
             if syncs is not None:
                 syncs.look()

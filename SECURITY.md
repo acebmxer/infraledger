@@ -110,10 +110,12 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   but a password under another name is not recognised.
 - User accounts from Active Directory are shown to editors and admins only. A
   policy that names an account shows that name to viewers too.
-- Everyone who can sign in can [export](docs/exports.md) what they can see to a file,
-  and the activity log says who did. Stored logins are never in it. Text from other
+- Editors and admins can [export](docs/exports.md) what is recorded to a file, and the activity log
+  says who downloaded what. The file stays in InfraLedger's database for 24 hours, only for the
+  person who made it, and is then deleted. Stored logins are never in it. Text from other
   systems is written so that Excel does not run it as a formula, and making a PDF
-  fetches nothing. A file that was saved is out of InfraLedger's hands.
+  fetches nothing. The file is laid out in a process of its own, without access to the database or
+  any key. A file that was saved is out of InfraLedger's hands.
 - The activity log is kept until an admin chooses after how many days its lines are deleted. That
   is never less than 30, and a shorter time asks for the password again, so someone who finds an
   admin's browser open cannot remove what they just did.

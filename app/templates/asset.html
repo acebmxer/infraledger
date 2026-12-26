@@ -3,7 +3,7 @@
 {% block title %}{{ asset.name }}{% endblock %}
 {% block above %}<p class="breadcrumb"><a href="/assets?kind={{ asset.kind }}">{{ kind.plural }}</a></p>{% endblock %}
 {% block heading %}{{ asset.name }} {{ status_badge(asset) }}{% endblock %}
-{% block buttons %}<div class="button-row"><a class="btn" href="/export?what=asset:{{ asset.id }}">Export</a>{% if caller.may("editor") %}<a class="btn btn-primary" href="/assets/{{ asset.id }}/edit">Edit</a>{% endif %}</div>{% endblock %}
+{% block buttons %}<div class="button-row">{% if caller.may("editor") %}<a class="btn" href="/export?what=asset:{{ asset.id }}">Export</a><a class="btn btn-primary" href="/assets/{{ asset.id }}/edit">Edit</a>{% endif %}</div>{% endblock %}
 {% block content %}
 {% for pair in maybe %}
 {% set other = pair.second if pair.first_id == asset.id else pair.first %}

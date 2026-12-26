@@ -24,8 +24,6 @@ VIEWER = {
     ("POST", "/map/places"),
     ("GET", "/racks"),
     ("GET", "/duplicates"),
-    ("GET", "/export"),
-    ("POST", "/export"),
     ("GET", "/sources"),
     ("GET", "/sources/{source_id}"),
     ("GET", "/account"),

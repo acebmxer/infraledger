@@ -383,12 +383,11 @@ def test_places_are_in_the_exports(editor, db, rack):
     box = add(editor, "box", model="M1")
     put(editor, box, rack, 3, 2)
     panel(editor, rack, "patch", 7, ports="24", side="back")
-    top, row = excel(editor, what="all", details="yes")["In the racks"]
+    top, row = excel(editor, what="all")["In the racks"]
     assert (row["Rack"], row["Lowest unit"], row["Units"], row["Name"]) == ("rack a", 3, 2, "box")
     assert row["Side"] == "Front" and row["ID"] == box
     assert (top["Name"], top["Kind"], top["Ports"]) == ("Patch panel", "Panel", 24)
     assert (top["Lowest unit"], top["Side"], top["ID"]) == (7, "Back", None)
-    assert "In the racks" not in excel(editor, what="all")
     assert "rack a, units 3–4" in report(db, Choice(what=f"asset:{box}", status="all"))
     text = report(db, Choice(what=f"asset:{rack}", status="all"))
     assert "Units 3–4" in text and "M1" in text
