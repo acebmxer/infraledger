@@ -14,12 +14,6 @@ on:
 permissions:
   contents: read
 
-# With the name of the workflow that asked for it: a beta must not cancel the run of a push
-# to dev, nor the other way round.
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   lint:
     name: Ruff
