@@ -10,6 +10,21 @@ what changes in it.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+**Shows what was changed on a computer before a problem, and protects the sign-in, the stored
+logins and the history better.**
+
+Make a [backup](docs/backup.md) first, then [update](docs/updating.md). The database is brought up
+to date by itself, and cannot be used by an older version after that. Your `docker-compose.yml`
+keeps working, but [take over the new one](docs/updating.md#take-over-the-new-docker-composeyml) for
+the better protection of the database. Then:
+
+- Change the passwords and SNMP communities that stood in group policies: they were shown to
+  everyone who can sign in, and older backups and exports still have them.
+- Behind a reverse proxy on the same server, change `ports` in `docker-compose.yml` to
+  `"127.0.0.1:8443:8443"`.
+
 ### Added
 
 - **Multi-factor authentication.** After the password, InfraLedger can also ask for a code from an
