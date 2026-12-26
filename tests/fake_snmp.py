@@ -42,6 +42,10 @@ PRIVACY = {
     "AES-256 (Cisco)": config.USM_PRIV_CFB256_AES,
 }
 
+# Its own ID. Without one, pysnmp makes it from this computer and process, so it can be the
+# same as that of the reader, which then takes the answers for its own and drops them.
+_ENGINE_ID = rfc1902.OctetString(b"\x80\x00\x4f\xb8\x04pretend device")
+
 Oid = tuple[int, ...]
 
 
@@ -117,6 +121,9 @@ class FakeSnmp:
         self._loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self._loop)
         device = engine.SnmpEngine()
+        # Not given to SnmpEngine: that would leave a file in the home folder at every run.
+        (own,) = device.get_mib_builder().import_symbols("__SNMP-FRAMEWORK-MIB", "snmpEngineID")
+        own.syntax = device.snmpEngineID = own.syntax.clone(_ENGINE_ID)
         transport = udp.UdpTransport().open_server_mode(("127.0.0.1", 0))
         config.add_transport(device, udp.DOMAIN_NAME, transport)
         config.add_v1_system(device, "everyone", COMMUNITY)
