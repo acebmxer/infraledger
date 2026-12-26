@@ -49,7 +49,7 @@
       <p class="nav-heading">Admin</p>
       {{ navlink("/logins", "logins", "Stored logins", path.startswith("/logins")) }}
       {{ navlink("/users", "users", "Users", path.startswith("/users")) }}
-      {{ navlink("/activity", "activity", "Activity log", path == "/activity") }}
+      {{ navlink("/activity", "activity", "Activity log", path.startswith("/activity")) }}
       {{ navlink("/updates", "update", "Updates", path == "/updates") }}
       {% endif %}
     </nav>

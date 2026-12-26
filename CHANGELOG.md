@@ -10,6 +10,15 @@ what changes in it.
 
 ## [Unreleased]
 
+An update to this version changes the database, so make a [backup](docs/backup.md) first.
+
+### Added
+
+- **Choose how long the activity log is kept.** At the top of **Activity log**, an admin can have its
+  lines deleted after a number of days, 30 or more. Until then all are kept, as before. A shorter
+  time than now asks for the admin's password, and each change of it is in the log. The history of
+  assets is not touched (#41).
+
 ### Security
 
 - **Wrong passwords are also limited per account.** Someone with many addresses got new tries at the

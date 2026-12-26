@@ -18,7 +18,7 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app import matching, sources, sync, updates, zone
+from app import audit, matching, sources, sync, updates, zone
 from app.collectors.base import CollectorError
 from app.config import ConfigError, Settings, load_settings
 from app.db import current_revision, make_engine, newest_revision
@@ -44,6 +44,7 @@ def one_round(engine: Engine, settings: Settings) -> bool:
     with Session(engine) as db:
         settings = zone.applied(db, settings)
         purge_expired(db, settings)
+        audit.forget_old(db)
         sync.forget_old_runs(db)
         db.commit()
         # Also what people added or changed by hand since the last sync.

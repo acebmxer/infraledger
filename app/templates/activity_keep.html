@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}How long to keep the activity log{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/activity">Activity log</a></p>{% endblock %}
+{% block content %}
+<form method="post" action="/activity/keep" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p class="lead">The log has <strong>{{ count }}</strong> {{ "line" if count == 1 else "lines" }} now{% if oldest %}, the oldest of <strong>{{ when(oldest) }}</strong>{% endif %}.</p>
+  <div class="form-grid form-one">
+  <div class="field">
+    <label for="f_days">Delete lines after, in days</label>
+    <input id="f_days" name="days" type="text" value="{{ typed }}" inputmode="numeric" maxlength="4" autocomplete="off">
+    <p class="hint">At least {{ min_days }}. Left empty: all are kept. Older lines are deleted for good soon after you save this, and then as they get that old. The history of assets, under Changes, is not touched.</p>
+  </div>
+  {% if ask %}
+  <div class="field">
+    <label for="f_current">Your current password</label>
+    <input id="f_current" name="current" type="password" autocomplete="current-password">
+    <p class="hint">Only needed to keep lines for a shorter time than now. {{ confirm_hint }}</p>
+  </div>
+  {% endif %}
+  </div>
+  <div class="button-row">
+    <button type="submit" class="btn btn-primary">Save</button>
+    <a class="btn" href="/activity">Cancel</a>
+  </div>
+</form>
+{% endblock %}

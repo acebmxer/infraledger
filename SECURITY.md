@@ -110,6 +110,9 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   and the activity log says who did. Stored logins are never in it. Text from other
   systems is written so that Excel does not run it as a formula, and making a PDF
   fetches nothing. A file that was saved is out of InfraLedger's hands.
+- The activity log is kept until an admin chooses after how many days its lines are deleted. That
+  is never less than 30, and a shorter time asks for the password again, so someone who finds an
+  admin's browser open cannot remove what they just did.
 - Once a day InfraLedger asks GitHub (`api.github.com`) for its own list of releases, to tell
   admins of a [new version](docs/updating.md). Nothing about the network or the installation is
   sent, and an admin can turn it off. It never installs anything, and has no access to Docker on
