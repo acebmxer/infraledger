@@ -114,6 +114,9 @@ what changes in it.
 
 ### Fixed
 
+- **Port names in the tree of the network map.** The port of a second cable, such as that of a NAS
+  on two switches, was covered by the round button under a switch. It now has a place of its own,
+  also clear of the lines and port names of the tree (#37).
 - **A UniFi Dream Machine is a router.** Read through a UniFi console, some were recorded as a
   switch, because the console tells the full name of the model, such as "UniFi Dream Machine PRO SE".
   The same goes for the Dream Router, Dream Wall, Cloud Gateway and others. The type is put right
