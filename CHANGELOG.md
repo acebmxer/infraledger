@@ -12,8 +12,8 @@ what changes in it.
 
 ### Fixed
 
-- **The SSH guide lists XCP-ng as tested.** It said that XCP-ng hosts were not yet tried over SSH,
-  but real ones are read that way (#48).
+- **The SSH guide lists XCP-ng and ZFS pools as tested.** It said that neither was tried over SSH on
+  a real system yet, but real ones are read that way (#48).
 - **The guide to signing in with a passkey says that it works on a real server.** It said that this
   was only tested with a security key in software (#48).
 
