@@ -10,7 +10,14 @@ what changes in it.
 
 ## [Unreleased]
 
-An update to this version changes the database, so make a [backup](docs/backup.md) first.
+## [0.2.1] - 2026-12-26
+
+**One slow or hostile device can no longer hold up the others or the web pages, and guessing the
+password of an account from many addresses is limited.**
+
+Make a [backup](docs/backup.md) first, then [update](docs/updating.md). The database is brought up
+to date by itself, and cannot be used by an older version after that. Your `docker-compose.yml`
+needs no change. Coming from 0.1.0, also do what is listed under 0.2.0 below.
 
 ### Added
 

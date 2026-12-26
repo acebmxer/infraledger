@@ -79,7 +79,7 @@ commands get. Change it before you run them.
 - `INFRALEDGER_TAG=latest`, or no such line: the newest full release.
 - `INFRALEDGER_TAG=beta`: the newest version, betas included. When a full release comes out that
   is newer than the last beta, you get that, and later the next beta. You can leave this as it is.
-- `INFRALEDGER_TAG=0.2.0`, for example: always that version, until you change it.
+- `INFRALEDGER_TAG=0.2.1`, for example: always that version, until you change it.
 
 Go from a beta only to a version that is newer, not back to an older one.
 

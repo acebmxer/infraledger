@@ -21,7 +21,7 @@ x-logging: &logging
 
 x-app: &app
   # :latest tracks every release. Pin a version instead to stay on it until you
-  # choose to move: ghcr.io/acebmxer/infraledger:0.2.0
+  # choose to move: ghcr.io/acebmxer/infraledger:0.2.1
   image: ghcr.io/acebmxer/infraledger:${INFRALEDGER_TAG:-latest}
   logging: *logging
   read_only: true
