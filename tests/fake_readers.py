@@ -4,7 +4,6 @@ imports them by their name."""
 from __future__ import annotations
 
 import os
-import re
 import signal
 from contextlib import nullcontext
 from pathlib import Path
@@ -22,10 +21,10 @@ def refusing():
 
 
 def busy(at: object = None):
-    """What a slow pattern does: Python lets no other thread work meanwhile."""
+    """As a slow pattern does: one long step, and Python lets no other thread work meanwhile."""
     if isinstance(at, Path):
         at.write_text(str(os.getpid()))
-    re.match(r"(a+)+$", "a" * 60 + "b")
+    sum(range(10**15))
 
 
 def fine(client: object) -> Listing:

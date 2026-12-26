@@ -17,7 +17,9 @@ password of an account from many addresses is limited.**
 
 Make a [backup](docs/backup.md) first, then [update](docs/updating.md). The database is brought up
 to date by itself, and cannot be used by an older version after that. Your `docker-compose.yml`
-needs no change. Coming from 0.1.0, also do what is listed under 0.2.0 below.
+keeps working. Behind a reverse proxy, look in **Activity log** after the update: if every sign-in
+has the same address, put that address in `INFRALEDGER_TRUSTED_PROXIES`. Coming from 0.1.0, also do
+what is listed under 0.2.0 below.
 
 ### Added
 
@@ -32,6 +34,11 @@ needs no change. Coming from 0.1.0, also do what is listed under 0.2.0 below.
 
 ### Fixed
 
+- **The sample `docker-compose.yml` names the right address for a reverse proxy.** The text at
+  `INFRALEDGER_TRUSTED_PROXIES` said that a proxy in a container always has an address of its own.
+  One that comes in through the published port has that of the gateway of InfraLedger's network
+  instead. With the wrong one, all visitors shared one limit on failed sign-ins. The text now says
+  which address to use, and that the activity log shows it (#46).
 - **A connection test no longer holds up the web pages.** **Test connection** and **Save a sample**
   now read in a process of their own too, and are stopped after 30 minutes. Before, a device that
   kept InfraLedger busy with what it answers could stop the pages for everyone. When a test is
