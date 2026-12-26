@@ -141,6 +141,17 @@ def test_the_history_of_a_time(editor, lab):
     assert "no changes" in refused(editor, what="changes", until=before)
     assert "not a date" in refused(editor, what="changes", since="soon")
     assert "no changes" in refused(editor, what="changes", who="nobody")
+    # The filters of the page are there too.
+    sheets = excel(
+        editor, what="changes", since=before, since_time="03:00", asset="server-1", kind="hardware"
+    )
+    assert {row["What happened"] for row in sheets["Changes"]} == {"Part added", "Part removed"}
+    assert {row["Asset"] for row in sheets["Changes"]} == {"server-1"}
+    about = str(sheets["About"])
+    for words in (f"From {before} 03:00", "server-1", "Hardware"):
+        assert words in about
+    assert "no changes" in refused(editor, what="changes", asset="nothing")
+    assert "no date" in refused(editor, what="kind:vm", until_time="03:00")
     # Dates ask for the history, also when the box is not ticked.
     assert excel(editor, what="kind:vm", since=today, until="9999-12-31")["Changes"]
     assert "/export?what=changes&amp;since=&amp;" in editor.get("/changes").text

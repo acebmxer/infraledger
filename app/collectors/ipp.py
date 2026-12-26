@@ -52,6 +52,8 @@ _WANTED = (
 )
 _STATES = {3: "Ready", 4: "Printing", 5: "Stopped"}
 _LONGEST_UPTIME = 50 * 366 * 86400
+_LARGEST = 4 * 1024 * 1024
+_MOST_SUPPLIES = 100
 
 Values = dict[str, list[Any]]
 
@@ -149,7 +151,7 @@ class Client:
         """None: only over the other scheme."""
         place = f"{f'[{self.host}]' if ':' in self.host else self.host}:{self._port}"
         # Nothing secret is sent, so there is no need to know who answers.
-        web = Web(f"{scheme}://{place}", {}, None, tls.unchecked())
+        web = Web(f"{scheme}://{place}", {}, None, tls.unchecked(), largest=_LARGEST)
         try:
             for path in _PATHS:
                 uri = f"{'ipps' if scheme == 'https' else 'ipp'}://{place}{path}"
@@ -234,7 +236,9 @@ def _made(found: Values) -> tuple[str, str, str]:
             model = model[len(start) :].strip()
             break
     # Kinds of driver, and no part of the name.
-    model = re.sub(r"(,? (driverless|cups\b.*))+$", "", model, flags=re.IGNORECASE)
+    model = re.sub(r",? cups\b.*", "", model, flags=re.IGNORECASE | re.DOTALL)
+    while model.lower().endswith(" driverless"):
+        model = model[: -len(" driverless")].removesuffix(",")
     serial = real(_first(found, "printer-serial-number"))
     return maker, model, serial or one("SN", "SERN", "SERIAL", "SERIALNUMBER")
 
@@ -244,8 +248,9 @@ def _supplies(found: Values) -> list[tuple[str, str]]:
     names, levels = found.get("marker-names", []), found.get("marker-levels", [])
     if not names:
         names, levels = found.get("printer-supply-description", []), []
-        for raw in found.get("printer-supply", []):
-            about = dict(re.findall(r"(\w+)=([^;]*)", str(raw)))
+        for raw in found.get("printer-supply", [])[:_MOST_SUPPLIES]:
+            # type=toner;maxcapacity=100;level=50;
+            about = dict(re.findall(r"(?<!\w)(\w+)=([^;]*)", str(raw)))
             try:
                 most, left = int(about["maxcapacity"]), int(about["level"])
             except (KeyError, ValueError):

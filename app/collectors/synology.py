@@ -497,6 +497,10 @@ class _Nas:
     def _describe(self, found: Observed, addresses: list[str]) -> None:
         running = _number(self.about.get("uptime"))
         since = dt.datetime.now(dt.UTC) - dt.timedelta(seconds=min(running, 10**9))
+        if running:
+            found.started = since
+        if "packages" in self.failed:
+            found.keep_tables.add("Packages")
         found.facts = [
             ("All addresses", ", ".join(addresses)),
             ("Running since", since.strftime("%Y-%m-%d %H:%M UTC") if running else ""),

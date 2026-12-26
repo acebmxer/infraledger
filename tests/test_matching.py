@@ -392,7 +392,7 @@ def test_parts_that_two_sources_see_are_shown_and_told_once(db, make, say):
     say(good, thing("box", SMBIOS, parts=[Part("1", "nic", "eth0")]))
     say(other, thing("box", SMBIOS, parts=[Part("1", "nic", "eth0"), Part("2", "psu", "PSU 1")]))
     (box,) = there(db)
-    parts, left_out = ledger.parts_to_show(box)
+    parts, left_out = ledger.parts_to_show(box, people=True)
     assert [(p.kind, p.source_id) for p in parts] == [("nic", good.id), ("psu", other.id)]
     assert left_out == {"nic": {other.id}}
     before = len(history(db, box))

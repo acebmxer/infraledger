@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import ssl
 
 import httpx
 import pytest
@@ -314,3 +315,19 @@ def test_proxy_settings_of_the_computer_are_not_used(xo, monkeypatch):
     assert read(xo).complete
     with pytest.raises(httpx.HTTPError):
         httpx.get(xo.url)
+
+
+def test_no_old_tls_whatever_the_system_allows(secure, monkeypatch):
+    pem, usual = tls.fetch(secure.url).pem, ssl.create_default_context
+
+    def lax(**given) -> ssl.SSLContext:
+        found = usual(**given)
+        found.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+        return found
+
+    monkeypatch.setattr(ssl, "create_default_context", lax)
+    for one in (tls.context(None), tls.context(pem), tls.unchecked()):
+        assert one.minimum_version == ssl.TLSVersion.TLSv1_2
+    # Without a certificate of its own, a name and an authority are still asked for.
+    assert tls.context(None).check_hostname
+    assert tls.context(None).verify_mode == ssl.CERT_REQUIRED

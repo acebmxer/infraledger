@@ -205,6 +205,8 @@ def test_the_page_says_how_to_update(ask, running, admin, monkeypatch):
     admin.submit("/updates", enabled="yes")
     page = admin.get("/updates").text
     assert "Update to 0.2.0" in page and "INFRALEDGER_TAG=latest" in page
+    # Who follows the betas gets the release without a change.
+    assert "INFRALEDGER_TAG=beta" in page and "newest version, betas included" in page
 
 
 def test_a_copy_from_the_source_gets_its_own_commands(ask, running, admin, monkeypatch):

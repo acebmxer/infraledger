@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import pytest
+
 from app.config import Settings
+from app.security import utcnow
 from app.tls import certificate
+
+
+def in_the_past(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Certificates made from now on ended years ago."""
+    monkeypatch.setattr("app.tls.utcnow", lambda: utcnow() - dt.timedelta(days=2000))
 
 
 class _Server(ThreadingHTTPServer):
@@ -50,7 +59,7 @@ class FakeWeb:
         """Self-signed, and for another name than the address it is reached at."""
         folder.mkdir(exist_ok=True)
         self._context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        files = certificate(Settings(None, "", keys_dir=folder, hostname="web.example.com"))
+        files = certificate(Settings(None, "", cert_dir=folder, hostname="web.example.com"))
         self._context.load_cert_chain(*files)
         plain = getattr(self, "_plain", self.server.socket)
         self._plain = plain

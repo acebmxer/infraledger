@@ -9,10 +9,12 @@ from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import audit
-from app.dependencies import Admin, Caller, CheckedForm, Db, RowId, page, redirect
+from app import audit, mfa
+from app.config import Settings
+from app.dependencies import Admin, AppSettings, Caller, CheckedForm, Db, RowId, page, redirect
 from app.models import User
-from app.security import client_ip
+from app.routes.account import CONFIRM_HINT, confirm_problem
+from app.security import client_ip, confirmed
 from app.users import (
     MIN_PASSWORD,
     ROLES,
@@ -36,8 +38,11 @@ def _show(
         "users.html",
         caller,
         users=users,
+        with_mfa=mfa.users_with_mfa(db),
         roles=ROLES,
         min_password=MIN_PASSWORD,
+        ask=not confirmed(db, caller.token),
+        confirm_hint=CONFIRM_HINT,
         status=status,
         **extra,
     )
@@ -73,21 +78,59 @@ def _change(
     return redirect("/users")
 
 
+def _confirm(
+    request: Request,
+    db: Session,
+    settings: Settings,
+    caller: Caller,
+    form: dict[str, str],
+    user: User,
+    action: str,
+    question: str,
+    button: str,
+    **sent: str,
+) -> Response | None:
+    """A page that asks for the admin's own password before this is done, or None when it needs
+    no asking. Commits."""
+    if user.id == caller.user.id:
+        return None  # _change() refuses it
+    problem = confirm_problem(request, db, settings, caller, form)
+    if problem is None:
+        return None
+    return page(
+        request,
+        "user_confirm.html",
+        caller,
+        user=user,
+        action=action,
+        question=question,
+        button=button,
+        sent=sent,
+        confirm_hint=CONFIRM_HINT,
+        error=problem[0] if form.get("current") else None,
+        status=problem[1],
+    )
+
+
 @router.get("")
 def users(request: Request, db: Db, caller: Admin) -> Response:
     return _show(request, db, caller)
 
 
 @router.post("")
-def add(request: Request, db: Db, caller: Admin, form: CheckedForm) -> Response:
+def add(
+    request: Request, db: Db, settings: AppSettings, caller: Admin, form: CheckedForm
+) -> Response:
     username, role = form.get("username", "").strip(), form.get("role", "")
+    filled = {"username": username, "role": role}
+    if role == "admin" and (problem := confirm_problem(request, db, settings, caller, form)):
+        return _show(request, db, caller, error=problem[0], filled=filled, status=problem[1])
     try:
         user = create_user(
             db, username, form.get("password", ""), form.get("password_again", ""), role
         )
     except UserError as exc:
         db.rollback()
-        filled = {"username": username, "role": role}
         return _show(request, db, caller, error=str(exc), filled=filled, status=400)
     detail = f"{user.username} ({role})"
     audit.record(db, "user added", username=caller.name, ip=client_ip(request), detail=detail)
@@ -96,8 +139,22 @@ def add(request: Request, db: Db, caller: Admin, form: CheckedForm) -> Response:
 
 
 @router.post("/{user_id}/role")
-def role(request: Request, db: Db, caller: Admin, form: CheckedForm, user_id: RowId) -> Response:
+def role(
+    request: Request,
+    db: Db,
+    settings: AppSettings,
+    caller: Admin,
+    form: CheckedForm,
+    user_id: RowId,
+) -> Response:
     user, new = _load(db, user_id), form.get("role", "")
+    if new in ROLES and new != user.role:
+        question = f"Change the role of {user.username} to {new}?"
+        asked = _confirm(
+            request, db, settings, caller, form, user, "role", question, "Change it", role=new
+        )
+        if asked:
+            return asked
     detail = f"{user.username}: {user.role} → {new}"
     act = lambda: set_role(db, user, new)  # noqa: E731
     return _change(request, db, caller, user, "role changed", detail, act)
@@ -114,12 +171,38 @@ def disabled(
 
 @router.post("/{user_id}/password")
 def password(
-    request: Request, db: Db, caller: Admin, form: CheckedForm, user_id: RowId
+    request: Request,
+    db: Db,
+    settings: AppSettings,
+    caller: Admin,
+    form: CheckedForm,
+    user_id: RowId,
 ) -> Response:
     user = _load(db, user_id)
+    if user.id != caller.user.id and (
+        problem := confirm_problem(request, db, settings, caller, form)
+    ):
+        return _show(request, db, caller, error=problem[0], status=problem[1])
     new, again = form.get("password", ""), form.get("password_again", "")
     act = lambda: set_password(db, user, new, again)  # noqa: E731
     return _change(request, db, caller, user, "password changed", "", act)
+
+
+@router.post("/{user_id}/mfa")
+def mfa_off(
+    request: Request,
+    db: Db,
+    settings: AppSettings,
+    caller: Admin,
+    form: CheckedForm,
+    user_id: RowId,
+) -> Response:
+    """For someone who lost their second factor and their recovery codes."""
+    user = _load(db, user_id)
+    question = f"Turn off MFA for {user.username}?"
+    if asked := _confirm(request, db, settings, caller, form, user, "mfa", question, "Turn it off"):
+        return asked
+    return _change(request, db, caller, user, "MFA turned off", "", lambda: mfa.turn_off(db, user))
 
 
 @router.get("/{user_id}/delete")

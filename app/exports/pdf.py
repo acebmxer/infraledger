@@ -9,7 +9,7 @@ from typing import Any
 from app import sources
 from app.dependencies import change_words, templates
 from app.exports.collect import Contents, ExportError, Group
-from app.fields import COMPONENT_KINDS, KINDS, LISTED_HEADS, LISTED_PARTS
+from app.fields import COMPONENT_KINDS, KINDS, LISTED_HEADS, LISTED_PARTS, SETUP_PARTS
 from app.models import Asset, RackPanel
 
 MOST_LINES = 10_000
@@ -198,7 +198,7 @@ def _asset(found: Contents, asset: Asset) -> dict[str, Any] | None:
         name = other.name + (" (retired)" if other.status == "retired" else "")
         linked.setdefault(words, []).append(name)
 
-    tables = _parts(found, asset)
+    tables, too_long = _parts(found, asset)
     contents = [
         [one.units.capitalize(), one.label, one.about]
         if isinstance(one, RackPanel)
@@ -236,13 +236,16 @@ def _asset(found: Contents, asset: Asset) -> dict[str, Any] | None:
         "facts": _pairs(facts),
         "links": [(words, ", ".join(names)) for words, names in linked.items()],
         "tables": tables,
+        "left_out": ", ".join(too_long),
         "reports": reports,
     }
 
 
-def _parts(found: Contents, asset: Asset) -> list[dict[str, Any]]:
+def _parts(found: Contents, asset: Asset) -> tuple[list[dict[str, Any]], list[str]]:
+    """Its parts, and the names of the lists that are too long for here."""
     parts = found.parts(asset)
-    tables = []
+    tables: list[dict[str, Any]] = []
+    left_out: list[str] = []
     hardware = [
         [
             COMPONENT_KINDS.get(part.kind, part.kind),
@@ -265,10 +268,12 @@ def _parts(found: Contents, asset: Asset) -> list[dict[str, Any]]:
             for part in parts
             if part.kind == kind
         ]
-        if rows:
+        if len(rows) > _LONG_TABLE and kind in SETUP_PARTS:
+            left_out.append(f"{title} ({len(rows):,})")
+        elif rows:
             rows.sort(key=lambda row: (row[1].lower(), row[0].lower()))
             tables.append(_table(title, [*columns, "First seen", "Gone since"], rows))
-    return tables
+    return tables, left_out
 
 
 def _others(found: Contents) -> list[dict[str, Any]]:

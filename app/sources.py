@@ -437,6 +437,20 @@ def address(source: Source) -> str:
 # ---- settings ----
 
 
+def sign_ins(source: Source) -> set[tuple[object, ...]]:
+    """Which stored login is sent to which address, for a source that is saved."""
+    given = source.settings
+    found: set[tuple[object, ...]] = {
+        (way.credential_id, way_host(source, way), way.settings["port"])
+        for way in source.ways
+        if way.credential_id
+    }
+    if source.credential_id:
+        where = (given.get(key) for key in ("url", "host", "port", "secure"))
+        found.add((source.credential_id, *where))
+    return found
+
+
 def _check_url(raw: str, example: str, schemes: Sequence[str]) -> str:
     raw = raw.strip()
     try:
@@ -737,7 +751,7 @@ def trusted(what: Source | SourceWay) -> str:
     """In words, what it must show, or empty when nothing was trusted by hand."""
     if what.settings.get("certificate"):
         cert = tls.describe(what.settings["certificate"])
-        return f"{cert.subject}, until {cert.expires}"
+        return f"{cert.subject}, valid until {cert.expires}"
     if what.settings.get("host_key"):
         found = ssh.describe(what.settings["host_key"])
         return f"{found.kind}, {found.fingerprint}"

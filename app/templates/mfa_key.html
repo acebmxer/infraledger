@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Add a security key or passkey{% endblock %}
+{% block head %}<script src="/static/passkeys.js" defer></script>{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/account">Your account</a></p>{% endblock %}
+{% block content %}
+<form method="post" action="/account/mfa/key/confirm" class="card" id="key-form" data-key="{{ asked|tojson|forceescape }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="answer" value="">
+  <p class="lead">This can be a security key such as a YubiKey, a passkey on this computer or your phone, or one in a password manager such as Bitwarden. Your browser asks which.</p>
+  <p class="lead">It works only where you add it: when InfraLedger is opened by the name that is in your browser's address bar now.</p>
+  <p class="alert alert-warn" id="key-problem" role="alert" hidden></p>
+  <noscript><p class="alert alert-warn">Keys and passkeys need JavaScript.</p></noscript>
+  <div class="form-grid form-one">
+  <div class="field">
+    <label for="f_name">Name</label>
+    <input id="f_name" name="name" type="text" value="{{ name|default('') }}" maxlength="{{ max_name }}" placeholder="Security key or passkey" autocomplete="off" autofocus>
+    <p class="hint">To tell it apart from others that you add, such as where you keep it.</p>
+  </div>
+  </div>
+  <div class="button-row">
+    <button type="submit" class="btn btn-primary" id="key-button">Add it</button>
+    <a class="btn" href="/account">Cancel</a>
+  </div>
+</form>
+{% endblock %}

@@ -25,13 +25,14 @@ from app.dependencies import (
 from app.exports.collect import Choice, ExportError, given
 from app.exports.make import FORMATS, make
 from app.exports.pdf import PAPERS
-from app.fields import PRIVATE_KINDS
+from app.fields import MAX_TEXT, PRIVATE_KINDS
 from app.models import Asset, Change, Source
 from app.security import client_ip
 
 router = APIRouter(prefix="/export")
 
 Short = Annotated[str, Query(max_length=200)]
+Name = Annotated[str, Query(max_length=MAX_TEXT)]
 
 
 def _asset(db: Session, caller: Caller, choice: Choice) -> Asset | None:
@@ -62,7 +63,9 @@ def _page(
     error: str | None = None,
     status: int = 200,
 ) -> Response:
-    people = select(Change.actor).distinct().order_by(Change.actor)
+    people, names = select(Change.actor).distinct().order_by(Change.actor), []
+    if choice.what == "changes":
+        names = ledger.changed_names(db, people=caller.may("editor"))
     return page(
         request,
         "export.html",
@@ -73,6 +76,8 @@ def _page(
         sources=db.scalars(select(Source).order_by(func.lower(Source.name))).all(),
         statuses=ledger.STATUSES,
         people=db.scalars(people).all() if choice.what == "changes" else [],
+        change_kinds=ledger.change_kinds(people=caller.may("editor")),
+        names=names,
         papers=PAPERS,
         paper=paper,
         error=error,
@@ -89,11 +94,16 @@ def choose(
     status: Short = "active",
     q: Short = "",
     since: Short = "",
+    since_time: Short = "",
     until: Short = "",
+    until_time: Short = "",
     who: Short = "",
+    asset: Name = "",
+    kind: Short = "",
 ) -> Response:
     form = {"what": what, "status": status, "q": q, "details": "yes"}
-    form |= {"since": since, "until": until, "who": who}
+    form |= {"since": since, "since_time": since_time, "until": until, "until_time": until_time}
+    form |= {"who": who, "asset": asset, "kind": kind}
     return _page(request, db, caller, given(form))
 
 

@@ -18,17 +18,17 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, text, update
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
 from app import credentials, sources, sync
 from app.collectors.base import Listing, Observed
 from app.config import Settings, database_url
-from app.db import make_engine, upgrade_schema
+from app.db import allow_app, make_engine, upgrade_schema
 from app.main import create_app
-from app.models import Base, Source, SyncRun, User
-from app.security import hash_password
+from app.models import Base, Source, SyncRun, User, UserSession
+from app.security import hash_password, utcnow
 from tests.fake_xo import TOKEN, FakeXo
 
 PASSWORD = "correct-horse-battery"
@@ -60,20 +60,36 @@ def make_database() -> Iterator[Callable[[], URL]]:
 
 
 @pytest.fixture(scope="session")
-def _engine(make_database: Callable[[], URL]) -> Iterator[Engine]:
-    engine = make_engine(make_database())
-    upgrade_schema(engine)
-    yield engine
-    engine.dispose()
+def _engines(make_database: Callable[[], URL]) -> Iterator[tuple[Engine, Engine]]:
+    """The test database as its owner, and as the account that the app gets in an install."""
+    owner = make_engine(make_database())
+    upgrade_schema(owner)
+    # An account belongs to the whole server: one of its own for every run.
+    name, password = f"infraledger_app_{secrets.token_hex(6)}", secrets.token_hex(16)
+    allow_app(owner, password, name)
+    app = make_engine(owner.url.set(username=name, password=password))
+    yield owner, app
+    app.dispose()
+    with owner.begin() as conn:
+        conn.execute(text(f"DROP OWNED BY {name}"))
+        conn.execute(text(f"DROP ROLE {name}"))
+    owner.dispose()
 
 
 @pytest.fixture
-def engine(_engine: Engine) -> Engine:
-    """The test database, upgraded and empty."""
+def owner(_engines: tuple[Engine, Engine], engine: Engine) -> Engine:
+    """The same database for who may do everything there, as an upgrade does."""
+    return _engines[0]
+
+
+@pytest.fixture
+def engine(_engines: tuple[Engine, Engine]) -> Engine:
+    """The test database, upgraded and empty, with the rights that the app has."""
+    owner, app = _engines
     tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
-    with _engine.begin() as conn:
+    with owner.begin() as conn:
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
-    return _engine
+    return app
 
 
 @pytest.fixture
@@ -87,13 +103,18 @@ def settings(engine: Engine, tmp_path: Path) -> Settings:
     return Settings(
         database_url=engine.url,
         secret_key="test-secret-key-not-for-production",
-        keys_dir=tmp_path,
+        cert_dir=tmp_path,
         tls="off",
     )
 
 
 class Browser(TestClient):
-    """A test client that fills in the form token, as a page's own form does."""
+    """A test client that fills in the form token, as a page's own form does, and tells that it
+    came from the page of a source, as a browser does over HTTPS."""
+
+    def __init__(self, *given: object, **more: object) -> None:
+        came = {"Sec-Fetch-Site": "same-origin", "Referer": "http://testserver/sources/1"}
+        super().__init__(*given, headers=came, **more)
 
     def token(self) -> str:
         found = re.search(r'name="csrf" value="([0-9a-f]+)"', self.get("/account").text)
@@ -138,8 +159,17 @@ def sign_in(db: Session, open_browser: Callable[..., Browser]) -> Callable[[str]
 
 
 @pytest.fixture
-def admin(sign_in: Callable[[str], Browser]) -> Browser:
+def new_admin(sign_in: Callable[[str], Browser]) -> Browser:
+    """An admin who has only signed in."""
     return sign_in("admin")
+
+
+@pytest.fixture
+def admin(db: Session, new_admin: Browser) -> Browser:
+    """An admin who also gave the password again a moment ago, so that is not asked for."""
+    db.execute(update(UserSession).values(confirmed_at=utcnow()))
+    db.commit()
+    return new_admin
 
 
 @pytest.fixture

@@ -19,7 +19,7 @@
   <h2 class="card-title">Update to {{ offer.version }}</h2>
   <p class="lead"><strong>Make a <a href="{{ guide }}backup.md">backup</a> first.</strong> An update can change the database, and an older version cannot use it after that. The backup is the only way back.</p>
   {% if published and offer.beta != runs_beta %}
-  <p class="lead">{% if offer.beta %}This is a beta. To move to the betas, put <code>INFRALEDGER_TAG=beta</code> in the file <code>.env</code> beside <code>docker-compose.yml</code>.{% else %}This is a full release. To move from the betas to the releases, put <code>INFRALEDGER_TAG=latest</code> in the file <code>.env</code> beside <code>docker-compose.yml</code>, in place of the line that is there.{% endif %}</p>
+  <p class="lead">{% if offer.beta %}This is a beta. To get it, <code>INFRALEDGER_TAG=beta</code> must be in the file <code>.env</code> beside <code>docker-compose.yml</code>.{% else %}This is a full release. With <code>INFRALEDGER_TAG=beta</code> in the file <code>.env</code> beside <code>docker-compose.yml</code>, you always get the newest version, betas included. To get only full releases from now on, change it to <code>INFRALEDGER_TAG=latest</code>.{% endif %}</p>
   {% endif %}
   <p class="lead">Then run these two commands on the machine that InfraLedger is installed on, in the folder with its <code>docker-compose.yml</code>:</p>
   {% if published %}

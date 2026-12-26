@@ -51,6 +51,8 @@ _OLDER = {
     "stat/device": "Serial numbers, ports and neighbours",
     "stat/sta": "Ports of the clients",
 }
+# What the older API calls them: the ones that are a console too, and the two series that are not.
+_GATEWAYS = ("udm", "ugw", "uxg")
 _STATES = {"ONLINE": "Online", "OFFLINE": "Offline"}
 
 
@@ -388,7 +390,7 @@ class _Site:
         serial = real(more.get("serial"))
         found.fields = {
             "name": name,
-            "device_type": self._type(row, model),
+            "device_type": self._type(row, more),
             "manufacturer": MAKER,
             "model": model,
             "serial_number": serial,
@@ -421,9 +423,12 @@ class _Site:
         return found
 
     @staticmethod
-    def _type(row: dict[str, Any], model: str) -> str:
-        if known := products.type_of_model("UniFi", model):
+    def _type(row: dict[str, Any], more: dict[str, Any]) -> str:
+        if known := products.type_of_model("UniFi", real(row.get("model"))):
             return known
+        # A gateway with switch ports calls itself only a switch in its features.
+        if _text(more.get("type")) in _GATEWAYS:
+            return "Router"
         features = row.get("features") or ()
         for feature, kind in (
             ("gateway", "Router"),
@@ -437,7 +442,7 @@ class _Site:
     def _addresses(self, row: dict[str, Any], more: dict[str, Any]) -> list[str]:
         """A gateway says only its address on the internet, but every network names its own."""
         inside = [_address(more.get("lan_ip"))]
-        if self._type(row, real(row.get("model"))) == "Router":
+        if self._type(row, more) == "Router":
             own = [net for net in self.networks if net.get("management") == "GATEWAY"]
             own.sort(key=lambda net: not net.get("default"))
             inside += [

@@ -115,6 +115,34 @@ def test_a_gateway_and_an_access_point(console):
     assert table(hall, "Radios") == [("5 GHz", "44", "80 MHz", "802.11be")]
 
 
+@pytest.mark.parametrize(
+    ("model", "older", "kind"),
+    [
+        ("UniFi Dream Machine PRO SE", None, "Router"),
+        ("Dream Router 7", None, "Router"),
+        ("UniFi Cloud Gateway Ultra", None, "Router"),
+        ("Security Gateway Pro", None, "Router"),
+        ("UniFi Express 7", None, "Router"),
+        ("UDW", None, "Router"),
+        # A name that is not known, with and without what the older API calls it.
+        ("Something New", "udm", "Router"),
+        ("Something New", "usw", "Switch"),
+        ("Something New", None, "Switch"),
+        ("USW Enterprise 24 PoE", "usw", "Switch"),
+        # It counts as a switch there.
+        ("USP PDU Pro", "usw", "PDU"),
+    ],
+)
+def test_the_type_of_a_device_with_switch_ports(console, model, older, kind):
+    console.site("devices")[0]["model"] = model
+    if older:
+        console.older["stat/device"][0]["type"] = older
+    gateway = named(read(console))["gateway"]
+    assert (gateway.fields["device_type"], gateway.fields["model"]) == (kind, model)
+    # The addresses that it has in the networks.
+    assert ("198.51.100.1" in gateway.fields["ip_address"]) is (kind == "Router")
+
+
 def test_networks_wifi_and_clients(console):
     found = named(read(console))
     assert found["Office"].fields == {

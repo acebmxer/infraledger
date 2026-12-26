@@ -117,7 +117,7 @@ class Client:
 
     def version(self) -> str:
         try:
-            found = re.search(r"\d+(\.\d+)+", self.ask("VER")[0])
+            found = re.search(r"(?<!\d)\d+(\.\d+)+", self.ask("VER")[0])
         except _Refused:
             return ""
         return found[0] if found else ""

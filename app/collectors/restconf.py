@@ -31,8 +31,8 @@ class _Device:
             answer = self._talk.ask("/.well-known/host-meta")
         except Unavailable:
             return _USUAL
-        for link in re.findall(r"<Link\b[^>]*>", answer.text):
-            told = dict(re.findall(r"(\w+)\s*=\s*['\"]([^'\"]*)['\"]", link))
+        for link in re.findall(r"<Link\b[^<>]*>", answer.text):
+            told = dict(re.findall(r"(?<!\w)(\w+)\s?=\s?['\"]([^'\"]*)['\"]", link))
             # Only a place on this device: the login goes along.
             if told.get("rel") == "restconf" and re.fullmatch(r"(/[\w.-]+)+/?", told["href"]):
                 return told["href"].rstrip("/")

@@ -5,6 +5,8 @@ on:
     branches: [main, dev]
   pull_request:
   workflow_dispatch:
+  # By image.yml, for the commit that is published.
+  workflow_call:
   # A weakness can become known in a week without changes. Runs on main only.
   schedule:
     - cron: "17 5 * * 1"
@@ -12,8 +14,10 @@ on:
 permissions:
   contents: read
 
+# With the name of the workflow that asked for it: a beta must not cancel the run of a push
+# to dev, nor the other way round.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -23,6 +27,8 @@ jobs:
     steps:
       # Actions are pinned to a commit SHA: a tag can be moved, a SHA cannot.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
@@ -52,8 +58,11 @@ jobs:
           --health-retries 30
     env:
       INFRALEDGER_TEST_DATABASE_URL: postgresql://infraledger:ci-only@localhost:5432/infraledger
+      UV_PYTHON: ${{ matrix.python-version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
@@ -62,18 +71,26 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
-      - run: pip install -e ".[dev]"
-      - run: python -m pytest -ra
+      # The versions in uv.lock, which are those in the image. Stops when it does not fit
+      # pyproject.toml.
+      - run: pip install uv
+      - run: uv sync --locked --extra dev
+      - run: .venv/bin/python -m pytest -ra
 
   samba:
     name: Active Directory (Samba)
     runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.15"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
-      - run: pip install -e ".[dev]"
+      - run: pip install uv
+      - run: uv sync --locked --extra dev
 
       - name: Start a domain
         run: |
@@ -84,7 +101,7 @@ jobs:
       - name: Read it
         run: |
           address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' samba)
-          INFRALEDGER_TEST_SAMBA="$address" python -m pytest -ra tests/test_samba.py
+          INFRALEDGER_TEST_SAMBA="$address" .venv/bin/python -m pytest -ra tests/test_samba.py
 
       - name: Show the log on failure
         if: failure()
@@ -97,6 +114,8 @@ jobs:
       COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Start the stack
         run: |
@@ -115,6 +134,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Build the image
         run: docker build -t infraledger:ci .

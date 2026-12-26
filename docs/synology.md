@@ -53,7 +53,8 @@ As an admin:
 - **Networks** it is in, with the subnet of each. See [devices](devices.md#networks).
 - **Tables** on the device's page: how the disks are and how warm, shared folders,
   virtual machines, USB devices, temperatures and packages. These show the last
-  reading and have no history.
+  reading and have no history, apart from packages that were installed, updated or removed.
+  The history also tells when the NAS was restarted.
 
 DSM that runs as a virtual machine is recorded as one.
 

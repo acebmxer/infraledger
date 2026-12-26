@@ -11,7 +11,7 @@ import pytest
 
 import app.routes
 
-OPEN = {"/healthz", "/login", "/setup"}
+OPEN = {"/healthz", "/login", "/login/second", "/setup"}
 VIEWER = {
     ("GET", "/"),
     ("GET", "/assets"),
@@ -30,10 +30,20 @@ VIEWER = {
     ("GET", "/sources/{source_id}"),
     ("GET", "/account"),
     ("POST", "/account/password"),
+    ("POST", "/account/mfa/app"),
+    ("GET", "/account/mfa/app"),
+    ("POST", "/account/mfa/app/confirm"),
+    ("POST", "/account/mfa/key"),
+    ("GET", "/account/mfa/key"),
+    ("POST", "/account/mfa/key/confirm"),
+    ("POST", "/account/mfa/codes"),
+    ("POST", "/account/mfa/later"),
+    ("GET", "/account/mfa/{factor_id}/remove"),
+    ("POST", "/account/mfa/{factor_id}/remove"),
     ("POST", "/theme"),
     ("POST", "/logout"),
 }
-ADMIN_ONLY = ("/users", "/logins", "/activity", "/sources", "/updates")
+ADMIN_ONLY = ("/users", "/logins", "/activity", "/sources", "/timezone", "/updates")
 EDITOR = {("POST", "/sources/{source_id}/sync"), ("POST", "/sources/{source_id}/confirm")}
 
 

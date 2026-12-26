@@ -200,7 +200,7 @@ def _fsmo(dn: str) -> str:
 
 def _links(raw: str) -> list[tuple[str, int]]:
     """gPLink as (ID of the policy, options), the one that goes first in front."""
-    found = re.findall(r"\[LDAP://cn=\{([0-9a-f-]{36})\}[^;\]]*;(\d+)\]", raw, re.IGNORECASE)
+    found = re.findall(r"\[LDAP://cn=\{([0-9a-f-]{36})\}[^;\[\]]*;(\d+)\]", raw, re.IGNORECASE)
     return [(guid.lower(), int(options)) for guid, options in reversed(found)]
 
 

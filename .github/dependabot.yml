@@ -12,12 +12,19 @@ updates:
     labels:
       - "dependencies"
 
-  # Python dependencies declared in pyproject.toml.
-  - package-ecosystem: "pip"
+  # The Python packages in uv.lock, those that others bring along included, in one pull
+  # request. The lowest versions in pyproject.toml stay as they are where they can.
+  - package-ecosystem: "uv"
     directory: "/"
     target-branch: "dev"
     schedule:
       interval: "weekly"
+    allow:
+      - dependency-type: "all"
+    groups:
+      python:
+        patterns: ["*"]
+    versioning-strategy: "increase-if-necessary"
     commit-message:
       prefix: "chore(deps)"
     labels:

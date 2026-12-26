@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -26,13 +26,15 @@ from app.dependencies import (
     Editor,
     RowId,
     Viewer,
+    asked_here,
     page,
     redirect,
 )
 from app.fields import KINDS as ASSET_KINDS
 from app.fields import PRIVATE_KINDS
 from app.models import Asset, Credential, Source, SourceRecord, SyncRun
-from app.security import client_ip
+from app.routes.account import CONFIRM_HINT, confirm_problem
+from app.security import client_ip, confirmed
 from app.sources import DIRECTORY_WAYS, INTERVALS, KINDS, SourceError
 
 router = APIRouter(prefix="/sources")
@@ -155,6 +157,7 @@ def _form(
     *,
     status: int = 200,
     error: str | None = None,
+    ask: str | None = None,
     suggested: Mapping[str, str] | None = None,
 ) -> Response:
     wanted = KINDS[kind].logins
@@ -185,8 +188,38 @@ def _form(
         looks=discovery.LOOKS,
         filled=filled,
         error=error,
+        ask=ask,
+        confirm_hint=CONFIRM_HINT,
         status=status,
     )
+
+
+class _PasswordNeeded(Exception):
+    """A stored login would go somewhere new, and the password for that is missing or wrong."""
+
+    def __init__(self, words: str, status: int) -> None:
+        self.words = words
+        self.status = status
+
+
+def _save(
+    request: Request,
+    db: Session,
+    settings: Settings,
+    caller: Caller,
+    form: dict[str, str],
+    put: Callable[[], Source],
+    before: set[tuple[object, ...]],
+) -> Source:
+    """Puts a form on a source. Whoever finds an admin's browser open must not get a stored login
+    by sending it to an address of their own: what was not in ``before`` needs the password."""
+    source = put()
+    if sources.sign_ins(source) <= before or confirmed(db, caller.token):
+        return source
+    db.rollback()  # asking for the password commits
+    if problem := confirm_problem(request, db, settings, caller, form):
+        raise _PasswordNeeded(*problem)
+    return put()
 
 
 @router.get("/new")
@@ -216,15 +249,21 @@ def _systems(suggested: Mapping[str, str]) -> dict[str, str]:
 
 
 @router.post("/new")
-def add(request: Request, db: Db, caller: Admin, form: CheckedForm) -> Response:
+def add(
+    request: Request, db: Db, settings: AppSettings, caller: Admin, form: CheckedForm
+) -> Response:
     kind = form.get("kind", "")
     if kind not in KINDS:
         raise HTTPException(400)
     try:
-        source = sources.create(db, kind, form)
+        source = _save(
+            request, db, settings, caller, form, lambda: sources.create(db, kind, form), set()
+        )
     except SourceError as exc:
         db.rollback()
         return _form(request, db, caller, kind, None, form, error=str(exc), status=400)
+    except _PasswordNeeded as exc:
+        return _form(request, db, caller, kind, None, form, ask=exc.words, status=exc.status)
     _note(db, request, caller, "source added", source)
     db.commit()
     # Straight to whether it works, where an unknown certificate can be looked at.
@@ -275,14 +314,30 @@ def edit_form(
 
 
 @router.post("/{source_id}/edit")
-def edit(request: Request, db: Db, caller: Admin, form: CheckedForm, source_id: RowId) -> Response:
+def edit(
+    request: Request,
+    db: Db,
+    settings: AppSettings,
+    caller: Admin,
+    form: CheckedForm,
+    source_id: RowId,
+) -> Response:
     source = _load(db, source_id)
     before = _connection(source)
-    try:
+
+    def put() -> Source:
         sources.update(db, source, form)
+        return source
+
+    try:
+        _save(request, db, settings, caller, form, put, sources.sign_ins(source))
     except SourceError as exc:
         db.rollback()
         return _form(request, db, caller, source.kind, source, form, error=str(exc), status=400)
+    except _PasswordNeeded as exc:
+        return _form(
+            request, db, caller, source.kind, source, form, ask=exc.words, status=exc.status
+        )
     _note(db, request, caller, "source changed", source)
     db.commit()
     if _connection(source) == before:
@@ -327,11 +382,33 @@ def delete(
 
 
 @router.get("/{source_id}/test")
-def test(
+def test_page(
     request: Request, db: Db, settings: AppSettings, caller: Admin, source_id: RowId
 ) -> Response:
-    """Tries it now, from this container. It only reads, like a sync."""
+    """The test, when a page of InfraLedger led here. A link anywhere else could make an
+    admin's browser sign in to a system again and again, so that one gets a button."""
     source = _load(db, source_id)
+    if asked_here(request, "/sources/"):
+        return _test(request, db, settings, caller, source)
+    return page(request, "source_ask.html", caller, source=source)
+
+
+@router.post("/{source_id}/test")
+def test(
+    request: Request,
+    db: Db,
+    settings: AppSettings,
+    caller: Admin,
+    form: CheckedForm,
+    source_id: RowId,
+) -> Response:
+    return _test(request, db, settings, caller, _load(db, source_id))
+
+
+def _test(
+    request: Request, db: Session, settings: Settings, caller: Caller, source: Source
+) -> Response:
+    """Tries it now, from this container. It only reads, like a sync."""
     if source.kind == "device":
         return _test_device(request, db, settings, caller, source)
     found, expires, error, offered = [], None, None, None

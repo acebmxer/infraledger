@@ -324,6 +324,50 @@ def test_registry_settings_and_the_ones_that_may_be_passwords():
     assert "hunter2" not in str(found) and "password" in found[area, "Soft\\A\\DefaultPassword"]
 
 
+def test_text_of_digits_and_communities_of_snmp_are_not_shown():
+    snmp = "Services\\SNMP\\Parameters"
+    raw = registry(
+        ("Soft\\A", "DefaultPassword", "48151623"),
+        ("Policies\\SNMP\\Parameters\\ValidCommunities", "1", "Geheim"),
+        (f"{snmp}\\ValidCommunities", "Geheim", 4),
+        (f"{snmp}\\TrapConfiguration\\Geheim", "1", "192.0.2.9"),
+        (f"{snmp}\\ValidCommunities", "Geheim2", 8),
+        (f"{snmp}\\ValidCommunities", "**del.Geheim", " "),
+        (f"{snmp}\\ValidCommunities", "**DeleteValues", "Geheim;Geheim2"),
+        (f"{snmp}\\TrapConfiguration", "**DeleteKeys", "Geheim"),
+        (f"{snmp}\\TrapConfiguration\\Geheim", "**delvals.", " "),
+    )
+    found, damaged = settings({"machine/registry.pol": raw})
+    assert damaged == [] and "48151623" not in str(found) and "Geheim" not in str(found)
+    area = "Computer, registry"
+    assert found[area, "Policies\\SNMP\\Parameters\\ValidCommunities\\1"] == ad_policy.HIDDEN
+    assert found[area, f"{snmp}\\TrapConfiguration\\(not shown)\\1"] == "192.0.2.9"
+    # Each keeps a line of its own.
+    hidden = f"{snmp}\\ValidCommunities\\(not shown)"
+    assert (found[area, hidden], found[area, f"{hidden} (2)"]) == ("4", "8")
+    assert len(found) == 9
+
+    text = """[Registry Values]
+MACHINE\\Soft\\DefaultPassword=1,"48151623"
+MACHINE\\Soft\\Secret=3,48,15,16,23
+MACHINE\\Soft\\PasswordExpiryWarning=4,14
+"""
+    name = "machine/microsoft/windows nt/secedit/gpttmpl.inf"
+    found, _ = settings({name: text.encode("utf-16")})
+    area = "Computer, security"
+    assert found == {
+        (area, "MACHINE\\Soft\\DefaultPassword"): ad_policy.HIDDEN,
+        (area, "MACHINE\\Soft\\Secret"): ad_policy.HIDDEN,
+        (area, "MACHINE\\Soft\\PasswordExpiryWarning"): "14",
+    }
+
+    text = f"""<RegistrySettings><Registry name="Geheim"><Properties action="U"
+    hive="HKEY_LOCAL_MACHINE" key="{snmp}\\ValidCommunities" name="Geheim" type="REG_DWORD"
+    value="00000004"/></Registry></RegistrySettings>"""
+    found, _ = settings({"machine/preferences/registry/registry.xml": text.encode()})
+    assert len(found) == 1 and "Geheim" not in str(found)
+
+
 def test_scripts_do_not_show_their_parameters():
     text = "[Startup]\r\n0CmdLine=map.cmd\r\n0Parameters=/user:x hunter2\r\n1CmdLine=b.cmd\r\n"
     found, _ = settings({"machine/scripts/scripts.ini": text.encode("utf-16")})

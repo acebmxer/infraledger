@@ -27,7 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app import assets as ledger
-from app import matching, sources
+from app import happened, matching, sources
 from app.assets import Actor
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused
 from app.collectors.values import contradict
@@ -340,11 +340,15 @@ def _apply(
                 today=day,
                 keep=item.keep_parts,
                 first=asset.id in new,
+                listed=record.raw.get("listed", ()),
             ):
                 changed.add(asset.id)
             raw = {"sizes": sizes, "cables": cables[item.external_id]}
+            raw |= _tidy(happened.remembered(record.raw, item))
             if neighbours[item.external_id]:
                 raw["neighbours"] = neighbours[item.external_id]
+            if listed := item.listed_parts | set(record.raw.get("listed", ())):
+                raw["listed"] = sorted(listed)
         else:
             raw = {}
         raw |= {
@@ -355,8 +359,13 @@ def _apply(
             "tables": [
                 {"title": table.title, "columns": list(table.columns), "rows": _tidy(table.rows)}
                 for table in item.tables
-            ],
+            ]
+            + happened.kept_tables(record.raw, item),
         }
+        if item.kind in KINDS:
+            for one in happened.between(record.raw, raw, settings.timezone):
+                ledger.sync_happened(db, asset, actor, *one)
+                changed.add(asset.id)
         if record.raw != raw:
             record.raw = raw
         record.last_seen_at = now

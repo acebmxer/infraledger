@@ -25,15 +25,61 @@ git pull
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build --wait
 ```
 
+## Check where the image comes from
+
+Images from 0.2.0-beta.3 on are signed. The signature says that GitHub built the image from the
+code of InfraLedger, and that nobody changed it since. Checking it is optional, and needs the
+[GitHub CLI](https://cli.github.com), signed in to any GitHub account with `gh auth login`:
+
+```bash
+gh attestation verify oci://ghcr.io/acebmxer/infraledger:latest --repo acebmxer/infraledger
+```
+
+It checks the image as it is on GitHub now: do it just before `docker compose pull`, and with
+your own tag in place of `latest` if you use another one. When it reports an error, do not update.
+
+## Take over the new docker-compose.yml
+
+An update never changes your `docker-compose.yml`, and InfraLedger keeps working with the one you
+have. The one of 0.2.0 protects more:
+
+- The web pages and the worker no longer have the main password of the database. Their own account
+  cannot change the history or turn off its protection.
+- The database runs without extra rights, on a read-only file system.
+- The web pages can read the key for the stored logins, but not replace it.
+
+To move to it, update to 0.2.0 or newer first. Then, in the same folder:
+
+1. Make a [backup](backup.md).
+2. Keep the old file, and get the new one:
+
+   ```bash
+   cp docker-compose.yml docker-compose.old.yml
+   curl -fL -o docker-compose.yml https://raw.githubusercontent.com/acebmxer/infraledger/main/docker-compose.yml.example
+   ```
+
+   With a beta, use `dev` in place of `main` in that address.
+3. Put your own settings from the old file in the new one, such as `INFRALEDGER_HOSTNAME`,
+   `INFRALEDGER_TLS` and the port.
+4. Start it:
+
+   ```bash
+   docker compose up -d --wait
+   ```
+
+Everything that is recorded stays, and so does the certificate, so browsers do not warn again. If
+it does not start, `docker compose logs` says why. To go back, put the old file back under its own
+name and give the last command again.
+
 ## Which version you get
 
 `INFRALEDGER_TAG` in the file `.env`, beside `docker-compose.yml`, says which versions the
 commands get. Change it before you run them.
 
 - `INFRALEDGER_TAG=latest`, or no such line: the newest full release.
-- `INFRALEDGER_TAG=beta`: the newest beta. A full release does not come to those who follow the
-  betas, so change this to `latest` when you want to move to it.
-- `INFRALEDGER_TAG=0.1.0`, for example: always that version, until you change it.
+- `INFRALEDGER_TAG=beta`: the newest version, betas included. When a full release comes out that
+  is newer than the last beta, you get that, and later the next beta. You can leave this as it is.
+- `INFRALEDGER_TAG=0.2.0`, for example: always that version, until you change it.
 
 Go from a beta only to a version that is newer, not back to an older one.
 
@@ -47,7 +93,8 @@ On the page **Updates**, an admin can choose:
 
 - **Look for a new version once a day.** When this is off, InfraLedger does not contact GitHub.
 - **Include beta versions.** Betas are for trying what comes next, and can have more mistakes in
-  them. Without this you only hear of full releases. It starts turned on if you run a beta.
+  them. Without this you only hear of full releases. Until you choose, it is on while you run a
+  beta and off while you run a full release, so turn it on yourself if you follow the betas.
 
 Without internet access nothing breaks. The page then says that the last check did not work, and
 the next one is a day later. If the machine reaches the internet through a proxy, set

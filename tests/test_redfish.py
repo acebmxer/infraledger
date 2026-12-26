@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 
 import pytest
@@ -9,6 +10,7 @@ from sqlalchemy import select
 
 from app.collectors import device, redfish
 from app.collectors.base import CollectorError, Observed, Part, Refused
+from app.logging_conf import configure_logging
 from app.models import Asset, Identifier, Source
 from tests.fake_api import LOGIN
 from tests.fake_redfish import CASE, DELL, HPE, SYSTEM, V1, FakeRedfish, at
@@ -42,6 +44,17 @@ def tables(one: Observed) -> dict[str, list]:
 
 def parts(one: Observed, kind: str) -> list[tuple[str, ...]]:
     return [(p.name, p.model, p.serial_number, p.details) for p in one.parts if p.kind == kind]
+
+
+def test_its_token_is_not_in_the_log_at_debug_level(start, caplog):
+    with caplog.at_level(logging.DEBUG):
+        configure_logging("DEBUG")
+        fake = start()
+        read(fake)
+        logging.getLogger("infraledger.device").debug("the log is on")
+    assert fake.signed_in == 1 and ("/redfish/v1/Systems", "token") in fake.signed
+    assert "the log is on" in caplog.text
+    assert "session-1" not in caplog.text and LOGIN["password"] not in caplog.text
 
 
 # ---- what it tells ----

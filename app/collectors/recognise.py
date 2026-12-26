@@ -33,7 +33,8 @@ _BY_PORT = {
     5985: "winrm",
     5986: "winrm",
 }
-# What stands in the first page of a system, and which way that is.
+# What stands in the first page of a system, and which way that is. Any host of a network can
+# answer with a page, so no pattern here may look for its end from every place it can start.
 _BY_PAGE = (
     (r"<title>\s*UniFi (OS|Network)\b", "kind:unifi"),
     (r"<title>[^<]*Proxmox Virtual Environment", "kind:proxmox"),
@@ -42,8 +43,7 @@ _BY_PAGE = (
     (r"<ix-root|<title>\s*TrueNAS", "truenas"),
     (r"<title>[^<]*\bSynology\b", "synology"),
     (r"<title>[^<]*\bOPNsense\b", "api:opnsense"),
-    # Its title can have the name of the firewall in place of its own.
-    (r"<title>[^<]*\bpfSense\b|<title>[^<]*- Login</title>[\s\S]*\bpfSense\b", "api:pfsense"),
+    (r"<title>[^<]*\bpfSense\b", "api:pfsense"),
     (r"<title>\s*RouterOS\b", "api:routeros"),
     (r"<title>\s*FortiGate\b|^server: xxxxxxxx-xxxxx", "api:fortios"),
     (r"<title>\s*GlobalProtect Portal", "api:panos"),
@@ -125,9 +125,18 @@ class Looker:
         return found
 
 
+def _named_pfsense(page: str) -> bool:
+    """Its title can have the name of the firewall in place of its own."""
+    title = re.search(r"<title>([^<]*)</title>", page, re.IGNORECASE)
+    if not title or not title[1].lower().endswith("- login"):
+        return False
+    return bool(re.search(r"\bpfSense\b", page[title.end() :], re.IGNORECASE))
+
+
 def by_page(page: str, port: int) -> set[str]:
     for sign, way in _BY_PAGE:
-        if re.search(sign, page, re.IGNORECASE | re.MULTILINE):
+        found = re.search(sign, page, re.IGNORECASE | re.MULTILINE)
+        if found or (way == "api:pfsense" and _named_pfsense(page)):
             if way.startswith("kind:"):
                 return {way if port in (80, 443) else f"{way}:{port}"}
             # The API of a firewall is never without TLS.

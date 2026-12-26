@@ -305,6 +305,27 @@ class _Device:
             return "the device itself"
         return self.ports[number]["name"] if number in self.ports else str(number)
 
+    def _bridge_ports(self) -> dict[int, int]:
+        """The number that a switch gives a port in its table of MAC addresses: that of the
+        port itself. A Cisco Nexus leaves some ports out. When all others go up in the same
+        steps, those are filled in."""
+        told = self.column("bridge_port")
+        known = sorted(
+            (n, port) for n, port in told.items() if self.ports.get(port, {}).get("real")
+        )
+        if len(known) < 3:
+            return told
+        (low, first), (high, last) = known[0], known[-1]
+        run, rise = high - low, last - first
+        if rise <= 0 or any((port - first) * run != (n - low) * rise for n, port in known):
+            return told
+        there = set(told.values())
+        for port, one in self.ports.items():
+            steps, rest = divmod((port - first) * run, rise)
+            if one["real"] and not rest and port not in there and low + steps > 0:
+                told.setdefault(low + steps, port)
+        return told
+
     def _addresses(self) -> list[str]:
         """Its own, without those that mean something only inside it."""
         found = []
@@ -467,7 +488,7 @@ class _Device:
         if product is None:
             return ""
         name = product.system or next((name for _, name in product.systems), "")
-        version = re.search(r"\d+\.\d[\w.-]*", firmware)
+        version = re.search(r"(?<!\d)\d+\.\d[\w.-]*", firmware)
         return f"{name} {version[0]}" if name and version else ""
 
     def _virtual(self) -> bool:
@@ -645,7 +666,7 @@ class _Device:
             if p["real"]
         ]
         names = self._vlans()
-        bridge = self.column("bridge_port")
+        bridge = self._bridge_ports()
         seen = [
             (str(key[0]), mac(bytes(key[1:])), self._port_name(bridge.get(value, value)))
             for key, value in self.tables["seen_vlan"].items()

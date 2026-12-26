@@ -1,78 +1,60 @@
 name: Publish image
 
-# Builds the image and pushes it to GHCR, so InfraLedger can be deployed
-# without a clone or a local build.
+# Tests the tagged commit, builds its image, and publishes and signs that on GHCR
+# (image.yml), so InfraLedger can be deployed without a clone or a local build.
 #
 # Fires on a version tag (v0.2.0 -> :0.2.0, :0.2 and :latest). The tag is made
 # on main by publishing a release on github.com. Betas from the dev branch are
 # published by hand with beta.yml instead.
+#
+# :beta moves here too when this is the newest version of all, so that those who
+# follow the betas get the release after them, and then the next beta.
 on:
   push:
     tags: ["v*", "!v*-beta.*"]
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  publish:
-    name: Build and push to GHCR
+  prepare:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.newest.outputs.version }}
+      beta: ${{ steps.newest.outputs.beta }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
-      # ghcr.io requires a lowercase path; the repository name is not
-      # guaranteed to be one.
-      - name: Work out the image name and the version
-        id: name
+      # A fix for an older version (0.1.1 while 0.2.0 has a beta or is released) must
+      # not take :beta back: an older version cannot use a newer database.
+      - name: See whether this is the newest version, betas included
+        id: newest
         run: |
-          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          tags=$(git ls-remote --tags origin "refs/tags/v*")
+          newest=$(printf '%s\n' "$tags" \
+            | sed -nE 's|.*refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)(-beta\.[0-9]+)?$|\1|p' \
+            | sort -V | tail -n 1)
+          if [ "$newest" = "${GITHUB_REF_NAME#v}" ]; then
+            echo "beta=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "beta=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The tag beta stays where it is: $newest is newer than ${GITHUB_REF_NAME#v}"
+          fi
 
-      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        id: meta
-        with:
-          images: ${{ steps.name.outputs.image }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-          labels: |
-            org.opencontainers.image.title=InfraLedger
-            org.opencontainers.image.description=Self-hosted record of IT infrastructure and its changes
-
-      # The same scan as in ci.yml, before anyone can pull this image. Built without a
-      # stored cache: with one, the step that installs Debian's security fixes would be
-      # taken from an earlier build.
-      - name: Build the image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          build-args: INFRALEDGER_VERSION=${{ steps.name.outputs.version }}
-          load: true
-          tags: infraledger:scan
-
-      - name: Scan the image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: infraledger:scan
-          severity: HIGH,CRITICAL
-          exit-code: "1"
-          ignore-unfixed: true
-
-      # The layers of the build above, only with other labels.
-      - name: Push the image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          build-args: INFRALEDGER_VERSION=${{ steps.name.outputs.version }}
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+  image:
+    needs: prepare
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      tags: |
+        type=semver,pattern={{version}}
+        type=semver,pattern={{major}}.{{minor}}
+        type=raw,value=beta,enable=${{ needs.prepare.outputs.beta }}

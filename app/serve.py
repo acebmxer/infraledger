@@ -1,4 +1,4 @@
-"""Starts the web container: upgrades the database, then serves the pages."""
+"""Starts the web container, which serves the pages."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from typing import Any
 import uvicorn
 from sqlalchemy.exc import OperationalError
 
-from app.config import ConfigError, Settings, load_settings
-from app.db import SchemaError, make_engine, upgrade_schema, wait_for_database
+from app.config import APP_ACCOUNT, ConfigError, Settings, load_settings
+from app.db import SchemaError, check_schema, make_engine, upgrade_schema, wait_for_database
 from app.logging_conf import configure_logging
 from app.main import create_app
 from app.tls import certificate
@@ -44,7 +44,10 @@ def main() -> None:
         options = server_options(settings)
         engine = make_engine(settings.database_url)
         wait_for_database(engine)
-        upgrade_schema(engine)
+        if settings.database_url.username == APP_ACCOUNT:
+            check_schema(engine)  # app/upgrade.py did the rest
+        else:
+            upgrade_schema(engine)
         engine.dispose()
     except (ConfigError, SchemaError) as exc:
         sys.exit(f"InfraLedger cannot start: {exc}")

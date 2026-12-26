@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app import sync
 from app.models import Asset, AuditEvent, Credential, Source, SourceRecord, SyncRun
+from tests.fake_web import in_the_past
 from tests.fake_xo import TOKEN, FakeXo
 
 
@@ -69,6 +70,20 @@ def test_from_adding_to_the_first_sync(admin, db, engine, settings, login, tmp_p
         fake.close()
     events = db.scalars(select(AuditEvent.event).order_by(AuditEvent.id)).all()
     assert "source added" in events and "source certificate trusted" in events
+
+
+def test_trusting_a_certificate_that_has_ended_helps(admin, login, tmp_path, monkeypatch):
+    in_the_past(monkeypatch)
+    fake = FakeXo(tmp_path / "xo")
+    try:
+        admin.submit("/sources/new", **form(fake.url, login))
+        page = admin.get("/sources/1/test").text
+        assert "Unknown certificate" in page and fake.asked == []
+        shown = re.search(r'name="fingerprint" value="([0-9A-F:]{95})"', page)[1]
+        assert admin.submit("/sources/1/trust", fingerprint=shown).status_code == 303
+        assert "Everything can be read." in admin.get("/sources/1/test").text
+    finally:
+        fake.close()
 
 
 @pytest.mark.parametrize(
@@ -234,3 +249,29 @@ def test_text_from_a_source_is_escaped(admin, engine, settings, xo, db, source):
     for url in ("/", "/sources", f"/sources/{source.id}", f"/assets/{asset_id}", "/changes"):
         answer = admin.get(url)
         assert answer.status_code == 200 and "<script" not in answer.text, url
+
+
+def test_only_a_page_of_infraledger_starts_a_test(admin, source, xo):
+    before = len(xo.asked)
+    here = "http://testserver"
+    for site, came_from in (
+        ("cross-site", ""),
+        ("same-site", ""),
+        ("none", ""),
+        ("", f"{here}/sources/1"),  # over plain HTTP a browser does not tell
+        ("cross-site", f"{here}/sources/1"),
+        ("same-origin", ""),
+        # A link from elsewhere that went by way of signing in.
+        ("same-origin", f"{here}/login?next=/sources/1/test"),
+        ("same-origin", f"{here}/login/second?next=/sources/1/test"),
+    ):
+        headers = {"Sec-Fetch-Site": site, "Referer": came_from}
+        page = admin.get("/sources/1/test", headers=headers)
+        assert page.status_code == 200 and "Everything can be read." not in page.text
+        assert 'method="post" action="/sources/1/test"' in page.text
+    assert len(xo.asked) == before
+    for came_from in ("/sources/1", "/sources/1/test", "/sources/1/edit", "/sources/new?kind=xo"):
+        page = admin.get("/sources/1/test", headers={"Referer": here + came_from})
+        assert "Everything can be read." in page.text
+    assert "Everything can be read." in admin.submit("/sources/1/test").text
+    assert admin.post("/sources/1/test", data={"csrf": "x"}).status_code == 403

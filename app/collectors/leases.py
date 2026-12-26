@@ -47,10 +47,14 @@ def _dnsmasq(text: str, clock: float) -> list[Lease]:
 def _isc(text: str, clock: float) -> list[Lease]:
     """The file only grows: what it says last about an address counts."""
     found: dict[str, Lease] = {}
-    for address, inside in re.findall(r"^lease ([\d.]+) \{\n(.*?)^\}", text, re.M | re.S):
-        card = re.search(r"^\s*hardware ethernet ([0-9a-fA-F:]+);", inside, re.MULTILINE)
-        name = re.search(r'^\s*client-hostname "([^"]*)";', inside, re.MULTILINE)
-        ends = re.search(r"^\s*ends \d (\d+/\d+/\d+ \d+:\d+:\d+);", inside, re.MULTILINE)
+    for piece in re.split(r"^lease ", text, flags=re.MULTILINE)[1:]:
+        address, _, rest = piece.partition(" {\n")
+        inside, end, _ = rest.partition("\n}")
+        if not end or not _IPV4.fullmatch(address):
+            continue
+        card = re.search(r"^[ \t]*hardware ethernet ([0-9a-fA-F:]+);", inside, re.MULTILINE)
+        name = re.search(r'^[ \t]*client-hostname "([^"]*)";', inside, re.MULTILINE)
+        ends = re.search(r"^[ \t]*ends \d (\d+/\d+/\d+ \d+:\d+:\d+);", inside, re.MULTILINE)
         found.pop(address, None)
         if ends:
             try:
@@ -59,7 +63,7 @@ def _isc(text: str, clock: float) -> list[Lease]:
                 continue
             if until.timestamp() < clock:
                 continue
-        if card and re.search(r"^\s*binding state active;", inside, re.MULTILINE):
+        if card and re.search(r"^[ \t]*binding state active;", inside, re.MULTILINE):
             found[address] = (address, mac(card[1]), name[1] if name else "")
     return list(found.values())
 

@@ -7,10 +7,11 @@ import re
 import pytest
 from sqlalchemy import select
 
-from app.collectors import device, winrm, winrm_client
+from app.collectors import device, recorder, winrm, winrm_client, winrm_setup
 from app.collectors.base import CollectorError, Listing, Observed, Refused
 from app.collectors.tls import NotTrusted
 from app.collectors.ways import WAYS
+from app.fields import SETUP_PARTS
 from app.models import Asset, Source, SourceRecord
 from tests.fake_winrm import HYPERV, LOGIN, OLD01, SERVER, WEB01, FakeWinrm
 from tests.test_devices import add_login, work  # noqa: F401
@@ -73,7 +74,8 @@ def test_everything_of_a_server(start, with_tls):
         ("mac", "3c:ec:ef:00:03:01"),
         ("mac", "3c:ec:ef:00:03:02"),
     }
-    assert [(p.kind, p.name, p.model, p.serial_number, p.details) for p in one.parts] == [
+    parts = [part for part in one.parts if part.kind not in SETUP_PARTS]
+    assert [(p.kind, p.name, p.model, p.serial_number, p.details) for p in parts] == [
         ("memory", "A1", "Samsung M393A4K40BB2-CTD", "00MEM001", "32 GiB DDR4 2666 MT/s"),
         ("memory", "A2", "Samsung M393A4K40BB2-CTD", "00MEM002", "32 GiB DDR4 2666 MT/s"),
         ("disk", "NVMe", "Dell Ent NVMe P5600", "NVME0001", "1.5 TiB NVME"),
@@ -93,6 +95,8 @@ def test_everything_of_a_server(start, with_tls):
     facts = dict(one.facts)
     assert (facts["Domain"], facts["Windows licence"]) == ("ad.example.test", "Activated")
     assert (facts["System installed"], facts["Last started"]) == ("2025-03-04", "2026-12-20 03:10")
+    assert one.started.isoformat() == "2026-12-20T03:10:37-08:00"
+    assert one.noted == {"Version": "10.0.20348"}
     # Not the network that its containers have inside it.
     assert network.fields["subnet"] == "192.0.2.0/24"
     assert device.unpack(device.pack(found.objects)) == found.objects
@@ -120,7 +124,7 @@ def test_a_virtual_machine(start):
     assert (one.kind, one.fields["cpus"], one.name) == ("vm", "24", "FILES01")
     assert "serial_number" not in one.fields
     assert ("uuid", "4c4c4544-0041-1010-8042-b7c04f313233") in one.identifiers
-    assert {part.kind for part in one.parts} == {"disk", "port"}
+    assert {part.kind for part in one.parts} - set(SETUP_PARTS) == {"disk", "port"}
 
 
 def test_a_user_without_administrator_rights(start):
@@ -130,6 +134,7 @@ def test_a_user_without_administrator_rights(start):
     assert found.complete and found.objects[0].fields["serial_number"] == "7ABC123"
     rows = {row[0]: row[1:] for row in winrm.check(winrm.connect(fake.settings, LOGIN))[0]}
     needs = (None, "needs administrator rights")
+    assert {"Packages", "Updates"} <= listing(fake).objects[0].keep_tables
     for what in ("Health of disks", "Installed programs", "Updates"):
         assert rows[what] == needs
     assert rows["Memory modules"] == (2, "")
@@ -329,3 +334,130 @@ def test_from_the_form_to_what_is_recorded(admin, db, work, start):  # noqa: F81
         "Windows Server 2022 Standard",
     )
     assert db.scalar(select(Source)).ways[0].error == ""
+
+
+# ---- how it is set up ----
+
+
+def set_up(one: Observed, kind: str) -> list[tuple[str, str, str]]:
+    return [(part.name, part.model, part.details) for part in one.parts if part.kind == kind]
+
+
+def test_accounts_services_and_tasks(start):
+    fake = start()
+    with recorder.recording() as kept:
+        one = listing(fake).objects[0]
+    assert set_up(one, "account") == [
+        ("Administrator", "Administrator", "ID 500"),
+        ("Guest", "System", "ID 501, turned off"),
+        ("eva", "Administrator", "ID 1001"),
+        ("jan", "Normal", "ID 1002, groups Remote Desktop Users"),
+        ("EXAMPLE\\Domain Admins", "Administrator", "not of this computer, groups Administrators"),
+    ]
+    assert set_up(one, "service") == [
+        ("Print Spooler", "Automatic", "LocalSystem"),
+        ("Update Orchestrator Service", "Automatic, delayed", "LocalSystem"),
+        ("Routing and Remote Access", "Disabled", "LocalService"),
+    ]
+    assert set_up(one, "job") == [
+        ("Nightly backup", "every day at 03:00", "SYSTEM: C:\\Tools\\backup.exe with options 572")
+    ]
+    # The options of a task can hold a password, and accounts are about people.
+    told = str(kept) + str(one)
+    assert "Geheim" not in told and "S-1-5-21-1111111111" not in str(kept)
+    assert "Domain Admins" not in str(kept)
+    # As before, the services that should be running now.
+    title = "Services that start by themselves"
+    assert [row[0] for row in tables(one)[title]] == [
+        "Clipboard_1168be",
+        "Print Spooler",
+        "Update Orchestrator Service",
+    ]
+    assert {"account", "service", "job"} <= one.listed_parts
+    asked = [words for words in fake.queries if "Win32_GroupUser" in words]
+    assert len(asked) == 2 and all("Win32_Group.Domain='FILES01',Name='" in one for one in asked)
+
+
+def test_what_a_user_without_administrator_rights_is_told_of_it(start):
+    fake = start()
+    fake.errors = {"Win32_Service": DENIED, "MSFT_ScheduledTask": DENIED}
+    one = listing(fake).objects[0]
+    assert len(set_up(one, "account")) == 5 and one.keep_parts == {"service", "job"}
+    rows = {row[0]: row[1:] for row in winrm.check(winrm.connect(fake.settings, LOGIN))[0]}
+    assert rows["Services"] == rows["Scheduled tasks"] == (None, "needs administrator rights")
+    assert rows["Local accounts"] == (4, "")
+    # Who is an administrator has to be known of all of them.
+    fake.errors = {"Win32_GroupUser Administrators": DENIED}
+    assert "account" in listing(fake).objects[0].keep_parts
+    # Old versions of Windows do not tell their tasks this way.
+    del fake.answers["MSFT_ScheduledTask"]
+    fake.errors = {}
+    found = listing(fake)
+    assert found.complete and "job" in found.objects[0].keep_parts
+
+
+def test_a_domain_controller_is_not_asked_for_all_accounts_of_the_domain(start):
+    about = SERVER["Win32_ComputerSystem"][0]
+    fake = start(Win32_ComputerSystem=[about | {"DomainRole": "5"}])
+    one = listing(fake).objects[0]
+    assert set_up(one, "account") == [] and "account" in one.keep_parts
+    assert not [words for words in fake.queries if "Account" in words or "Group" in words]
+
+
+@pytest.mark.parametrize(
+    ("trigger", "words"),
+    [
+        ({"type": "Daily", "DaysInterval": "3"}, "every 3 days at 03:30"),
+        ({"type": "Weekly", "DaysOfWeek": "34", "WeeksInterval": "1"}, "every Mon, Fri at 03:30"),
+        (
+            {"type": "Weekly", "DaysOfWeek": "1", "WeeksInterval": "2"},
+            "every Sun at 03:30, once in 2 weeks",
+        ),
+        ({"type": "Time"}, "once, on 2026-01-02 at 03:30"),
+        ({"type": "Time", "Repetition": {"Interval": "PT1H30M"}}, "every 1h 30min"),
+        ({"type": "Boot", "Repetition": {"Interval": "P1D"}}, "at startup, then every 1d"),
+        ({"type": "Logon"}, "when someone signs in"),
+        ({"type": ""}, "at certain moments"),
+        ({"type": "Daily", "Enabled": "false"}, "When needed"),
+    ],
+)
+def test_when_a_task_runs(trigger, words):
+    trigger = {"StartBoundary": "2026-01-02T03:30:00"} | trigger
+    trigger["type"] = f"MSFT_Task{trigger['type']}Trigger"
+    task = {"TaskName": "a", "TaskPath": "\\", "State": "3", "Triggers": trigger}
+    assert [part.model for part in winrm_setup.tasks([task])] == [words]
+    (off,) = winrm_setup.tasks([task | {"State": "1"}])
+    assert off.model == "Off"
+
+
+def test_the_time_of_a_task_of_windows_is_no_news():
+    path = "\\Microsoft\\Windows\\Defrag\\"
+    kinds = [{"type": "MSFT_TaskDailyTrigger"}, {"type": "MSFT_TaskTimeTrigger"}]
+    models = set()
+    for time in ("2026-01-02T03:30:00", "2026-01-03T04:31:00"):
+        when = [one | {"StartBoundary": time, "Repetition": {"Interval": "PT4H"}} for one in kinds]
+        (part,) = winrm_setup.tasks([{"TaskName": "a", "TaskPath": path, "Triggers": when}])
+        models.add(part.model)
+    assert models == {"every day, at a set time"}
+
+
+@pytest.mark.parametrize(
+    ("action", "words"),
+    [
+        ({"Execute": '"C:\\Program Files\\a.exe"'}, "C:\\Program Files\\a.exe"),
+        ({"Execute": "C:\\a.exe Geheim"}, "C:\\a.exe with options "),
+        (
+            {"Execute": "powershell.exe", "Arguments": '-File "C:\\My Tools\\b.ps1" -Key Geheim'},
+            "powershell.exe C:\\My Tools\\b.ps1 with options ",
+        ),
+        ({"Execute": "cmd.exe", "Arguments": "C:\\c.bat"}, "cmd.exe C:\\c.bat"),
+        ({"ClassId": "{1}"}, "a part of Windows"),
+        ({}, "something else"),
+    ],
+)
+def test_no_password_of_a_task_is_kept(action, words):
+    (part,) = winrm_setup.tasks(
+        [{"TaskName": "a", "TaskPath": "\\", "Actions": action or {"x": 1}}]
+    )
+    assert "Geheim" not in part.details
+    assert part.details.startswith(words) if words.endswith(" ") else part.details == words

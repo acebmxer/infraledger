@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from app.config import ConfigError, Settings
+from app.config import CERT_FILE, KEY_FILE, ConfigError, Settings
 from app.security import utcnow
 
 log = logging.getLogger("infraledger.tls")
@@ -80,7 +80,7 @@ def certificate(settings: Settings) -> tuple[Path, Path]:
             if not os.access(path, os.R_OK):
                 raise ConfigError(f"cannot read {path}, set for built-in HTTPS")
         return settings.tls_cert, settings.tls_key
-    cert_file, key_file = settings.keys_dir / "tls.crt", settings.keys_dir / "tls.key"
+    cert_file, key_file = settings.cert_dir / CERT_FILE, settings.cert_dir / KEY_FILE
     names = _names(settings.hostname)
     if not _still_good(cert_file, key_file, names):
         _make(cert_file, key_file, names)

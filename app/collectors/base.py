@@ -93,6 +93,15 @@ class Observed:
     keep_fields: set[str] = field(default_factory=set)
     keep_parts: set[str] = field(default_factory=set)
     keep_links: set[str] = field(default_factory=set)
+    # Titles of tables.
+    keep_tables: set[str] = field(default_factory=set)
+    # When the computer started, and what tells one start from another, if it has that.
+    started: dt.datetime | None = None
+    boot_id: str = ""
+    # Facts of which a change is written to the history: label and value.
+    noted: dict[str, str] = field(default_factory=dict)
+    # Kinds of part that were listed, also when there were none. A new one is news then.
+    listed_parts: set[str] = field(default_factory=set)
     # Kinds of part of which it can see some that no other way sees.
     adds_parts: set[str] = field(default_factory=set)
     # Fields used only while there is no value yet.

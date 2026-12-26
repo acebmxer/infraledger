@@ -42,9 +42,10 @@ from app.fields import (
     MOST_UNITS,
     PANELS,
     PRIVATE_KINDS,
-    PRIVATE_SUBJECTS,
+    PRIVATE_PARTS,
     RACK,
     RACKED,
+    SETUP_PARTS,
     SIDES,
     WITH_PARTS,
 )
@@ -96,7 +97,7 @@ def _look(db: Session, caller: Caller, asset_id: int) -> Asset:
 def _history(caller: Caller, family: list[int]) -> Select:
     query = select(Change).where(Change.asset_id.in_(family)).order_by(Change.id.desc())
     if not caller.may("editor"):
-        query = query.where(Change.subject.not_in(PRIVATE_SUBJECTS))
+        query = query.where(~ledger.names_people())
     return query
 
 
@@ -177,7 +178,8 @@ def _show(
     retired_at = db.scalar(
         select(func.max(Change.at)).where(Change.asset_id.in_(family), Change.action == "retired")
     )
-    parts, left_out = ledger.parts_to_show(asset)
+    people = caller.may("editor")
+    parts, left_out = ledger.parts_to_show(asset, people=people)
     names = {record.source_id: record.source.name for record in records}
     return page(
         request,
@@ -197,14 +199,22 @@ def _show(
         joins=joins,
         maybe=matching.open_pairs(db, asset.id),
         macs=_known_macs(db, asset, records),
-        parts=parts,
+        parts=[part for part in parts if part.kind not in LISTED_PARTS],
         other_parts=[
-            (COMPONENT_KINDS.get(kind, kind), ", ".join(sorted(_source_names(db, ids, names))))
+            (
+                (COMPONENT_KINDS | LISTED_PARTS).get(kind, kind),
+                ", ".join(sorted(_source_names(db, ids, names))),
+            )
             for kind, ids in sorted(left_out.items())
         ],
         links=_by_words(link for link in links if link[2].status == "active"),
         old_links=[link for link in links if link[2].status != "active"],
         people_hidden=len(links) < len(every_link),
+        parts_hidden=[
+            LISTED_HEADS[kind][0]
+            for kind in PRIVATE_PARTS
+            if not people and any(part.kind == kind for part in asset.components)
+        ],
         with_parts=WITH_PARTS,
         listed=[
             (kind, sorted((p for p in parts if p.kind == kind), key=_by_name))
@@ -212,6 +222,7 @@ def _show(
             if any(part.kind == kind for part in parts)
         ],
         listed_heads=LISTED_HEADS,
+        setup_parts=SETUP_PARTS,
         **_rack_context(db, asset),
         on_device=storage.devices_of(db, [asset]).get(asset.id),
         storages=ledger.by_source(db, storage.on_device(db, asset))

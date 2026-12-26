@@ -92,6 +92,9 @@ What a device tells differs for each system. It can be:
 - Only HTTPS is used, and there is no choice to do otherwise.
 - The login goes only to the kind of system that an admin chose. After another system or
   address is chosen, the certificate has to be trusted again.
+- A certificate that you trusted stays trusted after its end date, for as long as the device
+  shows that same one. A Cisco Nexus makes one that is valid for 24 hours and keeps using it.
+  When a device makes a new one, you are asked to trust that.
 - A login that was refused is not tried over and over: see
   [locks and alarms](devices.md#locks-and-alarms).
 - Most of these APIs have no sign-in of their own: the login goes along with each question.

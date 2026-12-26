@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, defer, joinedload, selectinload
 
 from app import assets as ledger
 from app import sources
-from app.fields import KINDS, MACHINE_ACCOUNT, PRIVATE_KINDS, FieldError, Kind
+from app.fields import KINDS, MACHINE_ACCOUNT, MAX_TEXT, PRIVATE_KINDS, FieldError, Kind
 from app.models import (
     Asset,
     AssetValue,
@@ -44,8 +44,13 @@ class Choice:
     details: bool = True
     history: bool = False
     since: str = ""
+    since_time: str = ""
     until: str = ""
+    until_time: str = ""
+    # Only for "changes": a person or source, the name of an asset and a kind of change.
     who: str = ""
+    asset: str = ""
+    kind: str = ""
 
     @property
     def about(self) -> tuple[str, str]:
@@ -115,7 +120,7 @@ class Contents:
         return asset.shown.get(key) or self.accounts.get(asset.id, {}).get(label, "")
 
     def parts(self, asset: Asset) -> list[Component]:
-        shown, _ = ledger.parts_to_show(asset)
+        shown, _ = ledger.parts_to_show(asset, people=self.people)
         return [part for part in shown if self.everything_ever or part.removed_on is None]
 
     def about(self) -> list[tuple[str, str]]:
@@ -137,11 +142,21 @@ class Contents:
             if choice.q.strip():
                 rows.append(("Only with", choice.q.strip()))
         if self.changes is not None:
-            since, until = choice.since.strip(), choice.until.strip()
+            since, until = (
+                f"{day.strip()} {time.strip()}".strip()
+                for day, time in (
+                    (choice.since, choice.since_time),
+                    (choice.until, choice.until_time),
+                )
+            )
             span = " ".join(
                 [f"from {since}" if since else "", f"to and including {until}" if until else ""]
             ).strip()
             rows.append(("Changes", span[:1].upper() + span[1:] if span else "All of them"))
+            if choice.asset:
+                rows.append(("Changes of", choice.asset))
+            if choice.kind:
+                rows.append(("Kind of change", ledger.CHANGE_KINDS[choice.kind]))
             if choice.who:
                 rows.append(("Changes by", choice.who))
         if not self.people:
@@ -160,7 +175,7 @@ def read(
         found.changes = _changes(db, found, None, most)
         found.sources = _sources(db, None)
         if not found.changes:
-            raise ExportError("There are no changes in that time.")
+            raise ExportError("There are no changes like that.")
         return found
 
     source = None
@@ -312,15 +327,21 @@ def _changes(db: Session, found: Contents, chosen: Select | None, most: int) -> 
     choice = found.choice
     try:
         query = ledger.history(
-            choice.since, choice.until, choice.who, people=found.people, zone=found.zone
+            choice.since,
+            choice.until,
+            choice.who,
+            since_time=choice.since_time,
+            until_time=choice.until_time,
+            asset=choice.asset,
+            kind=choice.kind,
+            people=found.people,
+            zone=found.zone,
         )
     except FieldError as exc:
         raise ExportError(str(exc)) from exc
     if chosen is not None:
         # The history of what was joined to an asset is its history too.
-        family = chosen.cte("family", recursive=True)
-        family = family.union(select(Asset.id).join(family, Asset.joined_to_id == family.c.id))
-        query = query.where(Change.asset_id.in_(select(family.c.id)))
+        query = query.where(Change.asset_id.in_(ledger.with_joined(chosen)))
     number = db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
     if number > most:
         raise _too_much(number, "changes")
@@ -343,6 +364,9 @@ def _changes(db: Session, found: Contents, chosen: Select | None, most: int) -> 
 def given(form: Mapping[str, str]) -> Choice:
     """The choice in a submitted form. What was not one of the options becomes the usual."""
     status = form.get("status", "")
+    changes = form.get("what") == "changes"
+    kind = form.get("kind", "")
+    times = ("since", "since_time", "until", "until_time")
     return Choice(
         what=form.get("what", "all"),
         status=_status(form.get("what", ""), status),
@@ -350,10 +374,11 @@ def given(form: Mapping[str, str]) -> Choice:
         # The page of one asset has all of it, so its export has too.
         details=form.get("details") == "yes" or form.get("what", "").startswith("asset:"),
         # Dates alone ask for it too.
-        history=any(form.get(key, "").strip() for key in ("history", "since", "until")),
-        since=form.get("since", ""),
-        until=form.get("until", ""),
+        history=any(form.get(key, "").strip() for key in ("history", *times)),
+        **{key: form.get(key, "") for key in times},
         who=form.get("who", "")[:100],
+        asset=form.get("asset", "").strip()[:MAX_TEXT] if changes else "",
+        kind=kind if changes and kind in ledger.CHANGE_KINDS else "",
     )
 
 

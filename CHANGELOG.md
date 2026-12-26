@@ -10,6 +10,149 @@ what changes in it.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+**Shows what was changed on a computer before a problem, and protects the sign-in, the stored
+logins and the history better.**
+
+Make a [backup](docs/backup.md) first, then [update](docs/updating.md). The database is brought up
+to date by itself, and cannot be used by an older version after that. Your `docker-compose.yml`
+keeps working, but [take over the new one](docs/updating.md#take-over-the-new-docker-composeyml) for
+the better protection of the database. Then:
+
+- Change the passwords and SNMP communities that stood in group policies: they were shown to
+  everyone who can sign in, and older backups and exports still have them.
+- Behind a reverse proxy on the same server, change `ports` in `docker-compose.yml` to
+  `"127.0.0.1:8443:8443"`.
+
+### Added
+
+- **Multi-factor authentication.** After the password, InfraLedger can also ask for a code from an
+  app on a phone, or for a security key or passkey, also one in a password manager. Each person
+  turns it on for their own account, with one or several of these, and gets ten recovery codes. It
+  is optional and highly recommended: the overview says so until it is on or put off. When signing
+  in, a key or passkey is asked for at once, and the other ways appear if that fails. Admins see
+  who has it, and can turn it off for someone who lost theirs. `python -m app.resetmfa` does that
+  on the server. An update to this version changes the database, so make a
+  [backup](docs/backup.md) first (#15). See [the guide](docs/mfa.md).
+- **Choose the time zone in the web pages.** New installs ask for it with the first account, with
+  that of the browser filled in, instead of showing everything in UTC. Admins can change it for
+  everyone with **Times in …** at the top of every page, without a restart. `INFRALEDGER_TIMEZONE`
+  keeps working until a time zone is chosen there. Dates that were saved without a time stay as
+  they are (#17).
+- **The local accounts of Linux and FreeBSD computers.** The page of a computer that is read over
+  SSH lists its user accounts, with who is an administrator. The history tells when an account is
+  added or removed, and when its rights, groups or shell change, from the first read with this
+  version on. Only editors and admins see them (#18). See [the guide](docs/ssh.md#local-accounts).
+- **What was changed on a computer before a problem.** The page of a computer that is read over SSH
+  now also lists its services and whether each starts by itself (#21), the disks and shares it
+  connects at startup (#24), its scheduled jobs (#25), and its name servers, gateways and routes
+  (#26). The history tells when one of these is added, removed or changed. Passwords in them are not
+  kept. See [the guide](docs/ssh.md#services-startup-disks-jobs-and-network-settings).
+- **SSH, firewall and sudo settings of Linux computers.** They are listed on the page of the
+  computer, and the history tells when a line was added, removed or changed (#27). Most of these
+  files can only be read by root, so this needs a longer rule for `sudo` than before: replace the
+  old one with that of [step 3 of the guide](docs/ssh.md#3-allow-three-programs-for-what-only-root-may-read).
+  Without it, all else is still read. Only editors and admins see the settings of SSH and sudo.
+- **Accounts, services and scheduled tasks of Windows computers.** The page of a computer that is
+  read over WinRM lists its local accounts, with who is an administrator, its services and
+  whether each starts by itself, and its scheduled tasks with when each runs. The history tells
+  when one is added, removed or changed (#28). Services and tasks need a login with
+  administrator rights, accounts do not. See
+  [the guide](docs/windows.md#accounts-services-and-scheduled-tasks).
+- **Find what changed on one computer, or in one hour.** The page **Changes** can now show one
+  asset, one kind of change such as services, software or restarts, and a time as well as a date.
+  **Export** on that page follows the same choice (#23).
+- **Software, restarts and kernels in the history.** For computers that are read over SSH or WinRM,
+  and for a Synology, the history now tells which software was installed, updated or removed since
+  the read before, as one line that opens to the names and versions (#20). It also tells when the
+  computer was restarted, and when it got another kernel or version of Windows (#22). For Linux, the
+  page of the computer now also says when it last started. See
+  [the guide](docs/ssh.md#software-and-restarts).
+
+### Security
+
+- **Passwords and SNMP communities in group policies.** A password of only digits, an SNMP
+  community, and a password stored as bytes were recorded and shown to everyone who can sign in.
+  They are left out now, and the update also takes them out of the assets and the history. This
+  cannot be undone. Backups and exports from before still have them, so change such passwords and
+  communities (GHSA-rxhw-hfgv-hqw4).
+- **A device can no longer stop all syncs.** An answer made for it, also the web page of any host
+  that a network discovery finds, could keep InfraLedger busy for hours, and a connection test
+  could stop its pages. Such answers are now read as quickly as any other. An answer over the web
+  may have 64 MB in place of 256 MB, and one of a printer 4 MB (GHSA-v8qw-g4r8-29pc).
+- **No tokens of devices in the log.** With `INFRALEDGER_LOG_LEVEL=debug`, the log held the headers
+  of every answer over the web, and with them the token or cookie of a sign-in to a device. They
+  are left out now. Do not share a debug log from before (#32).
+- **An open browser no longer gives away stored logins.** InfraLedger asks for your password again
+  before a stored login goes to an address that the source did not use it for: with a new source,
+  another login or another address. It asks the same before making a new admin, changing a role,
+  setting someone else's password or turning off their MFA. A right password then counts for 10
+  minutes in that browser, so adding many devices asks once (#33).
+- **Images are signed.** Anyone can check that an image was built from the code of InfraLedger and
+  was not changed since: see [the guide](docs/updating.md#check-where-the-image-comes-from). An
+  image is now only published after all tests passed for the same code, and the scanner for known
+  holes can no longer reach what publishes it (#30).
+- **A new `docker-compose.yml` that protects the database better.** The web pages and the worker get
+  an account in the database that cannot change the history or turn off its protection, in place of
+  the main one. The database runs without extra rights on a read-only file system, and the web pages
+  can no longer replace the key for the stored logins. An install that keeps its own file works as
+  before, without this: [take over the new file](docs/updating.md#take-over-the-new-docker-composeyml).
+  Restoring a backup now needs `--no-privileges`, as [the guide](docs/backup.md) says (#31).
+- **No old TLS, whatever the system allows.** Connections to devices use TLS 1.2 or newer. InfraLedger
+  now sees to that itself, in place of leaving it to Python. Nothing changes for devices that could
+  be read before.
+- **A link on another site can no longer start a connection test.** When it was not opened from the
+  pages of a source, the test asks first. Without HTTPS a browser does not tell where someone came
+  from, so there it always asks (GHSA-4vxf-mp93-f5pp).
+- **Failed sign-ins no longer fill the disk.** An address that is locked out gets one entry in the
+  activity log for that time, and not one for every try. The example Compose file now also limits
+  the size of the container logs: add its lines with `logging` to your own `docker-compose.yml`
+  (GHSA-x4c3-9p4j-2vj4).
+- **The limit on failed sign-ins holds behind a reverse proxy.** Visitors over IPv6 are counted by
+  their network (/64), and text that is no address no longer counts as a new visitor
+  (GHSA-m9jq-f7rw-rxwc). With `INFRALEDGER_TLS: "proxy"`, also change `ports` in your
+  `docker-compose.yml` to `"127.0.0.1:8443:8443"`, as the example now says. Otherwise others can go
+  past the proxy and try passwords without a limit (GHSA-53jx-hr52-3985).
+
+### Changed
+
+- **The network map suggests a second cable.** A server or NAS with a cable to each of two switches
+  only got one of them suggested, once the other was linked by hand or reported. Now both are, when
+  what the switches have seen shows that it is a cable of its own (#35). See
+  [the guide](docs/network-map.md#where-the-lines-come-from).
+- **The image is built from a fixed list of packages.** Every Python package in it now has an exact
+  version and a checksum, and the image it is based on is fixed too, so a new or tampered package
+  cannot get in unnoticed. Published images are scanned again every day for holes that became known
+  later. Those who install without the image need newer lowest versions of FastAPI, Jinja2,
+  cryptography, AsyncSSH and WeasyPrint, because the old ones had known holes (#29).
+
+### Fixed
+
+- **Port names in the tree of the network map.** The port of a second cable, such as that of a NAS
+  on two switches, was covered by the round button under a switch. It now has a place of its own,
+  also clear of the lines and port names of the tree (#37).
+- **A UniFi Dream Machine is a router.** Read through a UniFi console, some were recorded as a
+  switch, because the console tells the full name of the model, such as "UniFi Dream Machine PRO SE".
+  The same goes for the Dream Router, Dream Wall, Cloud Gateway and others. The type is put right
+  with the next sync, and the addresses of the router in each network are added (#36).
+- **Port names of a Cisco Nexus over SNMP.** Under "MAC addresses seen", some ports were shown as a
+  number, such as 101 in place of Ethernet1/26, because the switch leaves them out of the table that
+  names them. They have their name now, also in the connections that the network map suggests. A
+  switch is put right with its next sync (#34).
+- **Those who follow the betas also get the full releases.** With `INFRALEDGER_TAG=beta`, an
+  update now brings the newest version: a beta when it is newer than the last full release, and
+  the full release when that comes out. Before, it stayed on the last beta (#16).
+- **A trusted certificate stays trusted after its end date.** A device that keeps using a
+  certificate that has ended, such as a Cisco Nexus with its own one that is valid for 24 hours,
+  was no longer read over HTTPS or LDAPS, and trusting the certificate again did not help. Now the
+  exact certificate that an admin trusted is accepted whatever its dates are. Any other one is
+  still refused (#14).
+- **A wifi port no longer fills the history of a Linux computer.** Its random MAC addresses, a new
+  one every few minutes, were recorded as changes. Now the address that the card was made with is
+  recorded, and the one in use is only shown. A computer with wifi gets these lines one last time,
+  when its address is put right (#19).
+
 ## [0.1.0] - 2026-12-24
 
 **The first release: a self-hosted record of IT infrastructure that fills itself in and keeps

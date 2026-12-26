@@ -17,9 +17,9 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
-from app import __version__, updates
+from app import __version__, happened, updates
 from app.config import Settings
-from app.fields import KINDS, PRIVATE_KINDS, Kind
+from app.fields import KINDS, LISTED_PARTS, PRIVATE_KINDS, SETUP_PARTS, Kind
 from app.models import Change, Source, User
 from app.security import SESSION_COOKIE, csrf_token, session_user, today
 from app.users import role_allows
@@ -188,6 +188,15 @@ def _checked_form(form: OpenForm, caller: MaybeCaller) -> dict[str, str]:
     return form
 
 
+def asked_here(request: Request, under: str) -> bool:
+    """Whether a page of InfraLedger itself led here, one whose address starts with this. A
+    browser tells, and no other site can change it, but not over plain HTTP: then nobody
+    knows, so the answer is no. The address matters because a link from elsewhere can come by
+    way of the sign-in page."""
+    path = request.headers.get("referer", "").partition("://")[2].partition("/")[2]
+    return request.headers.get("sec-fetch-site") == "same-origin" and f"/{path}".startswith(under)
+
+
 # A signed-in person's form. Put it after the role in a route's arguments, so
 # someone signed out is sent to sign in rather than told the form is too old.
 CheckedForm = Annotated[dict[str, str], Depends(_checked_form)]
@@ -242,6 +251,8 @@ def page(
 def change_words(change: Change) -> str:
     """One history entry as a sentence, without who and when."""
     old, new = change.old_value or "empty", change.new_value or "empty"
+    # These are not parts of the machine, but how it is set up.
+    setup = change.subject.startswith(tuple(f"{LISTED_PARTS[kind]} " for kind in SETUP_PARTS))
     match change.action:
         case "created":
             return f"Added as {new}"
@@ -253,13 +264,21 @@ def change_words(change: Change) -> str:
             return f"{change.subject}: {old} → {new}"
         case "part added":
             detail = f" ({change.new_value})" if change.new_value else ""
+            if setup:
+                return f"{change.subject} added{detail}"
             return f"Part added: {change.subject}{detail}"
+        case "part removed" if setup:
+            return f"{change.subject} removed on {new}"
         case "part removed":
             return f"Part removed: {change.subject}, on {new}"
         case "link added":
             return f"Link added: {change.subject.lower()} {new}"
         case "link removed":
             return f"Link removed: {change.subject.lower()} {old}"
+        case "restarted":
+            return f"Restarted, running since {new}"
+        case "software":
+            return happened.in_words(change.subject, new)
         case "joined":
             why = f" ({change.subject})" if change.subject else ""
             return f"Joined with {new}, which is the same thing{why}"

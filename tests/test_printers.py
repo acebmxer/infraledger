@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+import time
 from http.server import BaseHTTPRequestHandler
 
 import pytest
@@ -135,6 +136,35 @@ def test_supplies_in_the_newer_form(start):
     )
     facts = dict(read(fake).facts)
     assert (facts["Cyan"], facts["Waste"]) == ("25%", "Not told")
+
+
+def test_a_supply_that_makes_no_sense_takes_no_long_time():
+    rows = {
+        "printer-supply-description": ["Cyan"],
+        "printer-supply": ["type=toner; maxcapacity=80;level=20;" + "a" * 65_000] * 5_000,
+    }
+    before = time.process_time()
+    assert ipp._supplies(rows) == [("Cyan", "25%")]
+    assert time.process_time() - before < 5
+
+
+@pytest.mark.parametrize(
+    ("told", "model"),
+    [
+        ("HP LaserJet M507, driverless", "LaserJet M507"),
+        ("HP LaserJet M507, driverless, cups-filters 1.28", "LaserJet M507"),
+        ("HP LaserJet M507 Driverless driverless", "LaserJet M507"),
+        ("HP driverless box", "driverless box"),
+    ],
+)
+def test_the_kind_of_driver_is_no_part_of_the_model(told, model):
+    assert ipp._made({"printer-make-and-model": [told]})[1] == model
+
+
+def test_an_answer_that_is_too_large(start, monkeypatch):
+    monkeypatch.setattr(ipp, "_LARGEST", 100)
+    with pytest.raises(CollectorError, match="too large"):
+        read(start())
 
 
 def test_older_printers(start):

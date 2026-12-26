@@ -1,10 +1,32 @@
 # Contributing
 
+## What belongs in InfraLedger
+
+InfraLedger documents IT infrastructure by itself and records what changes in it. New
+features are welcome when they make it better at that. None may turn it into something else.
+This goes for every idea, whoever it comes from.
+
+An idea fits when the answer to each of these is yes:
+
+- Does it help to record what is there, to see what changed, or to find, show or export that?
+- Does it only read from the systems, and change nothing on them?
+- Does it compare how things are now with how they were at the last read? InfraLedger does
+  not collect logs or events, and is no SIEM.
+- Is it still useful without someone watching it? It does not monitor systems or send alerts.
+
+An example: a list of the accounts on a computer, and a line in the history when one is
+removed, fits. A list of who signed in and when does not.
+
+Not sure? Open a [feature request](https://github.com/acebmxer/infraledger/issues/new/choose)
+before you write any code. See also [What it will not do](README.md#what-it-will-not-do).
+
 ## Development setup
 
+With [uv](https://docs.astral.sh/uv/getting-started/installation/), which makes `.venv` with the
+same versions of all packages as the image and CI have:
+
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+uv sync --locked --extra dev
 ```
 
 PDF exports need the Pango libraries. On Debian or Ubuntu:
@@ -33,6 +55,11 @@ export INFRALEDGER_TEST_SAMBA=$(docker inspect -f '{{range .NetworkSettings.Netw
 ```
 
 To run the whole stack from your copy, see [Try it](README.md#try-it).
+
+**Packages.** `pyproject.toml` says which versions are allowed, and `uv.lock` which
+exact ones go into the image, with their hashes. After every change to `pyproject.toml`, the
+version of InfraLedger included, run `uv lock` and commit both files. CI and the image build stop
+when they do not fit together. Newer versions come as a pull request from Dependabot.
 
 **Database changes.** The tables are in `app/models.py`. Every change to them
 needs a new file in `app/migrations/versions/`, numbered after the last one; a
@@ -78,14 +105,18 @@ numbers and users in samples, tests and screenshots with made-up ones.
 Work happens on `dev` and reaches `main` through a pull request. The changelog
 version section is part of the branch the pull request carries. The tag is
 created on `main` after the merge, by publishing a release on GitHub, and that
-starts the image build.
+starts the image build. It moves `:latest`, and also `:beta` unless a newer
+version or a beta of one is already out.
 
 To publish a beta, open **Actions > Publish beta (dev channel) > Run
 workflow** with the `dev` branch selected. It pushes `:beta`, `:X.Y.Z-beta.N`
 and `:dev-<short sha>` to GHCR, then creates a GitHub pre-release
 `vX.Y.Z-beta.N` whose notes are the `[Unreleased]` section of the changelog.
 N counts up per version, and the run stops once `vX.Y.Z` has been released
-until the version in `pyproject.toml` is bumped.
+until the version in `pyproject.toml` is bumped, followed by `uv lock`.
+
+Every day, a scan looks for holes that became known in the newest release and in the PostgreSQL
+image. When **Scan published images** fails under **Actions**, one with a fix was found.
 
 ## Conduct and security
 

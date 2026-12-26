@@ -18,7 +18,7 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app import matching, sources, sync, updates
+from app import matching, sources, sync, updates, zone
 from app.collectors.base import CollectorError
 from app.config import ConfigError, Settings, load_settings
 from app.db import current_revision, make_engine, newest_revision
@@ -38,10 +38,11 @@ log = logging.getLogger("infraledger.worker")
 
 
 def one_round(engine: Engine, settings: Settings) -> bool:
-    """The housekeeping. False while the web container still has to upgrade the database."""
+    """The housekeeping. False while the database still has to be upgraded."""
     if current_revision(engine) != newest_revision():
         return False
     with Session(engine) as db:
+        settings = zone.applied(db, settings)
         purge_expired(db, settings)
         sync.forget_old_runs(db)
         db.commit()
@@ -175,7 +176,9 @@ class Syncs:
     def _run(self, run_id: int) -> None:
         with self._slots:
             try:
-                sync.run(self._engine, self._settings, run_id)
+                with Session(self._engine) as db:
+                    settings = zone.applied(db, self._settings)
+                sync.run(self._engine, settings, run_id)
             except Exception:
                 log.exception("sync %d could not be finished", run_id)
                 self._give_up(run_id)

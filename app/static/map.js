@@ -322,7 +322,8 @@
   // Cytoscape wants the corners of a line relative to its ends, so they are worked out again
   // whenever something moves.
   function route() {
-    branches.forEach(({ edge, high, low, at }) => {
+    branches.forEach((branch) => {
+      const { edge, high, low, at } = branch;
       const [upper, lower] = [map.getElementById(high), map.getElementById(low)];
       const begin = { x: upper.position("x"), y: upper.position("y") + upper.height() / 2 };
       const end = {
@@ -337,6 +338,7 @@
         { x: begin.x, y: lane - step },
         { x: end.x, y: lane },
       ];
+      branch.path = [begin, ...corners, end];
       const upward = edge.source().id() === low;
       if (upward) corners.reverse();
       const [first, last] = upward ? [end, begin] : [begin, end];
@@ -418,17 +420,35 @@
     return points;
   }
 
+  // Points along a line of the tree, close enough together that none passes a name unseen.
+  function alongBranch({ path }) {
+    return path.slice(1).flatMap((end, number) => {
+      const start = path[number];
+      const steps = Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / 8) || 1;
+      return Array.from({ length: steps }, (_, step) => ({
+        x: start.x + ((end.x - start.x) * step) / steps,
+        y: start.y + ((end.y - start.y) * step) / steps,
+      }));
+    });
+  }
+
   // Port names stand on their line, as near to their device as they can without covering a
-  // device, another port name or another cable of that device. Where all is taken, they go
-  // where they cover the least.
+  // device, a button, another port name, another cable of that device or a line of the tree.
+  // Where all is taken, they go where they cover the least.
   function placePorts() {
     // Those of the tree have their place already.
     const edges = map.edges().not(".branch");
-    const taken = devices.map((node) => {
+    const taken = map.nodes().map((node) => {
       const [x, y] = [node.position("x"), node.position("y")];
       const [w, h] = [node.width() / 2 + 4, node.height() / 2 + 4];
       return { x1: x - w, x2: x + w, y1: y - h, y2: y + h };
     });
+    branches.forEach(({ edge, path }) => {
+      const { x, y } = path[path.length - 1];
+      const w = Math.max(...["from", "to"].map((end) => pen.measureText(edge.data(end)).width)) / 2;
+      taken.push({ x1: x - w - 4, x2: x + w + 4, y1: y - 52, y2: y - 6 });
+    });
+    const lines = branches.map(alongBranch);
     const covered = (box) =>
       taken.reduce((sum, other) => {
         const w = Math.min(box.x2, other.x2) - Math.max(box.x1, other.x1);
@@ -460,7 +480,8 @@
         const others = device
           .connectedEdges()
           .filter((other) => other.id() !== edge.id() && paths.has(other.id()))
-          .map((other) => paths.get(other.id()));
+          .map((other) => paths.get(other.id()))
+          .concat(lines);
         let best = null;
         for (const point of points) {
           const far = fromEnd ? length - point.far : point.far;

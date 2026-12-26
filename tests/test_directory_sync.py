@@ -6,13 +6,15 @@ from __future__ import annotations
 import datetime as dt
 
 import pytest
+from alembic.script import ScriptDirectory
 from sqlalchemy import select, text, update
 from sqlalchemy.exc import DBAPIError
 
 from app import assets as ledger
 from app import credentials, matching, sources, sync
 from app.assets import Actor, AssetError
-from app.collectors import ad
+from app.collectors import ad, ad_policy
+from app.db import alembic_config
 from app.models import Asset, AssetPair, Change, Component, Join, SourceRecord, SyncRun
 from app.security import utcnow
 from tests.fake_ad import DN, FakeDirectory, example, registry
@@ -452,20 +454,21 @@ def test_a_source_is_added_and_changed_on_its_form(db, admin, directory):
 
 
 @pytest.fixture
-def aged(go, db, domain, directory):
+def aged(go, db, domain, directory, owner):
     """Bob was deleted, and all that happened so far is more than 100 days old."""
     domain.leave(f"CN=Engineers,{STAFF}", f"CN=Alice,{STAFF}")
     go()
     domain.join(f"CN=Engineers,{STAFF}", f"CN=Alice,{STAFF}")
     domain.drop(f"CN=Bob,{STAFF}")
     go(), go()
-    with db.begin_nested():
-        db.execute(text("ALTER TABLE changes DISABLE TRIGGER changes_append_only"))
-        db.execute(text("UPDATE changes SET at = at - interval '100 days'"))
-        db.execute(text("ALTER TABLE changes ENABLE TRIGGER changes_append_only"))
-        db.execute(text("UPDATE lifecycle_periods SET installed_on = installed_on - 400"))
-        db.execute(text("UPDATE lifecycle_periods SET removed_on = removed_on - 100"))
     db.commit()
+    with owner.begin() as conn:
+        conn.execute(text("ALTER TABLE changes DISABLE TRIGGER changes_append_only"))
+        conn.execute(text("UPDATE changes SET at = at - interval '100 days'"))
+        conn.execute(text("ALTER TABLE changes ENABLE TRIGGER changes_append_only"))
+        conn.execute(text("UPDATE lifecycle_periods SET installed_on = installed_on - 400"))
+        conn.execute(text("UPDATE lifecycle_periods SET removed_on = removed_on - 100"))
+    db.expire_all()
     domain.set(f"CN=Alice,{STAFF}", title="Manager")
     go()
 
@@ -497,7 +500,7 @@ def test_old_history_of_people_goes_and_all_else_stays(aged, go, db, settings, d
     assert go().counts["added"] == 0
 
 
-def test_the_history_itself_still_refuses(aged, db):
+def test_the_history_itself_still_refuses(aged, db, owner):
     alice = asset(db, "Alice").id
     group = asset(db, "Engineers").id
     for allowed, statement in (
@@ -505,13 +508,86 @@ def test_the_history_itself_still_refuses(aged, db):
         (True, f"UPDATE changes SET actor = 'x' WHERE asset_id = {alice}"),
         (True, f"DELETE FROM changes WHERE asset_id = {group} AND action = 'created'"),
     ):
-        with pytest.raises(DBAPIError, match="cannot be altered"), db.begin_nested():
+        with pytest.raises(DBAPIError, match="cannot be altered"), owner.begin() as conn:
             if allowed:
-                db.execute(text("SELECT set_config('infraledger.forget', 'on', true)"))
-            db.execute(text(statement))
+                conn.execute(text("SELECT set_config('infraledger.forget', 'on', true)"))
+            conn.execute(text(statement))
 
 
 def test_a_group_policy_part_reads_as_a_setting(go, db):
     go()
     part = db.scalar(select(Component).where(Component.kind == "record"))
     assert ledger.component_words(part).startswith("DNS record ")
+
+
+# ---- what earlier versions let through ----
+
+
+def test_an_update_takes_stored_passwords_out_of_policies(db, owner, make):
+    source = make("ad.example.test", "ad")
+    policy = Asset(kind="ad_gpo", name="P", shown={"name": "P"}, search_text="p")
+    db.add(policy)
+    db.flush()
+    snmp = "Services\\SNMP\\Parameters\\ValidCommunities\\"
+    area = "Computer, registry"
+    stored = [
+        ("Soft\\DefaultPassword", "48151623"),
+        ("Soft\\PasswordLength", "14"),
+        ("Soft\\Level", "48151623"),
+        ("Minimum password length", "1000"),
+        ("Policies\\SNMP\\Parameters\\ValidCommunities\\1", "Geheim"),
+        (f"{snmp}Geheim", "4"),
+        (f"{snmp}Geheim2", "8"),
+        (f"{snmp}90210777", "4"),
+        (f"{snmp}Geheim3", "Removed from the registry"),
+        (f"{snmp}*", "Everything else in this key is removed"),
+        ("Soft\\Secret", "48,15,16,23,"),
+    ]
+    for name, value in stored:
+        db.add(
+            Component(
+                asset_id=policy.id,
+                source_id=source.id,
+                external_id=f"{area}|{name}",
+                kind="setting",
+                name=name,
+                model=area,
+                details=value,
+                added_on=dt.date(2026, 1, 1),
+                added_assumed=True,
+            )
+        )
+        for action, subject, old, new in (
+            ("part added", f"Setting {name}", "", f"{area}, {value}"),
+            ("changed", f"Setting {name}: value", value, "other"),
+        ):
+            db.add(
+                Change(
+                    asset_id=policy.id,
+                    action=action,
+                    subject=subject,
+                    old_value=old,
+                    new_value=new,
+                    actor_kind="source",
+                    actor="ad",
+                )
+            )
+    db.commit()
+    revision = ScriptDirectory.from_config(alembic_config()).get_revision("0013")
+    with owner.begin() as conn:
+        revision.module.clean(conn)
+    db.expire_all()
+    parts = {part.name: part.details for part in db.scalars(select(Component))}
+    assert parts["Soft\\DefaultPassword"] == ad_policy.HIDDEN and parts["Soft\\Level"] == "48151623"
+    assert parts["Soft\\PasswordLength"] == "14" and parts["Minimum password length"] == "1000"
+    assert len({part.external_id for part in db.scalars(select(Component))}) == len(stored)
+    assert parts["Soft\\Secret"] == ad_policy.HIDDEN
+    assert parts[f"{snmp}*"] == "Everything else in this key is removed"
+    assert parts[f"{snmp}(not shown) (4)"] == "Removed from the registry"
+    changes = db.scalars(select(Change)).all()
+    told = str([(one.subject, one.old_value, one.new_value) for one in changes])
+    assert "Geheim" not in told + str(parts) and told.count("48151623") == 2
+    assert "90210777" not in told + str(parts) and "48,15" not in told
+    # And nothing else can alter them again.
+    with pytest.raises(DBAPIError), owner.begin() as conn:
+        conn.execute(text("UPDATE changes SET new_value = 'x'"))

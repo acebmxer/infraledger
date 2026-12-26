@@ -1,11 +1,8 @@
 {% extends "base.html" %}
+{% from "_parts.html" import change_choice, change_dates %}
 {% block title %}{% if of %}Export {{ of.name }}{% elif choice.what == "changes" %}Export changes{% else %}Export{% endif %}{% endblock %}
 {% block above %}{% if of %}<p class="breadcrumb"><a href="/assets/{{ of.id }}">{{ of.name }}</a></p>{% elif choice.what == "changes" %}<p class="breadcrumb"><a href="/changes">Changes</a></p>{% endif %}{% endblock %}
 {% block content %}
-{% macro dates() %}
-      <label>From <input type="date" name="since" value="{{ choice.since }}"></label>
-      <label>To <input type="date" name="until" value="{{ choice.until }}"></label>
-{% endmacro %}
 {% if not of and choice.what != "changes" %}
 <p class="lead">Makes an Excel file or a PDF of what is recorded here. Stored logins are never in it.</p>
 {% endif %}
@@ -47,17 +44,12 @@
     {% endif %}
     {% if choice.what == "changes" %}
     <div class="line">
-      {{ dates() }}
-      <label>Who
-        <select name="who">
-          <option value="">Everyone</option>
-          {% for name in people %}<option{% if name == choice.who %} selected{% endif %}>{{ name }}</option>{% endfor %}
-        </select>
-      </label>
+      {{ change_dates(choice) }}
+      {{ change_choice(choice, people, change_kinds, names) }}
     </div>
     {% else %}
     <label class="check"><input type="checkbox" class="tick" name="history" value="yes"{% if choice.history %} checked{% endif %}> {{ "Its history" if of else "The history of these" }}</label>
-    <div class="line">{{ dates() }}</div>
+    <div class="line">{{ change_dates(choice) }}</div>
     <p class="hint">Without dates, all of it.{% if not of %} For everything that changed in some time, also what is gone since, use <a href="/export?what=changes">Export changes</a>.{% endif %}</p>
     {% endif %}
     <div class="button-row below">

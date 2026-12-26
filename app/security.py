@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import hmac
+import ipaddress
 import secrets
 
 from argon2 import PasswordHasher
@@ -14,12 +15,15 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models import LoginAttempt, User, UserSession
+from app.models import LoginAttempt, MfaStep, User, UserSession
 
 SESSION_COOKIE = "infraledger_session"
 
 # A page opened moments ago already moved the expiry; no need to write it again.
 _TOUCH_EVERY = dt.timedelta(minutes=1)
+
+# For so long, a password that was given again counts in that browser.
+CONFIRMED_MINUTES = 10
 
 _hasher = PasswordHasher()
 
@@ -55,7 +59,7 @@ def verify_password(plain: str, stored_hash: str) -> bool:
 # ---- sessions ----
 
 
-def _token_hash(token: str) -> str:
+def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
@@ -65,7 +69,7 @@ def create_session(db: Session, user: User, settings: Settings) -> str:
     now = utcnow()
     db.add(
         UserSession(
-            token_hash=_token_hash(token),
+            token_hash=token_hash(token),
             user_id=user.id,
             created_at=now,
             expires_at=now + dt.timedelta(hours=settings.session_hours),
@@ -77,7 +81,7 @@ def create_session(db: Session, user: User, settings: Settings) -> str:
 def session_user(db: Session, token: str, settings: Settings) -> User | None:
     """The account a cookie belongs to, or None. Use moves the expiry forward, up to
     the longest life a session may have. Commits when it changes something."""
-    found = db.get(UserSession, _token_hash(token))
+    found = db.get(UserSession, token_hash(token))
     if found is None:
         return None
     now = utcnow()
@@ -94,22 +98,40 @@ def session_user(db: Session, token: str, settings: Settings) -> User | None:
     return found.user
 
 
+def confirmed(db: Session, token: str) -> bool:
+    """Whether the password was given again in this session a moment ago."""
+    found = db.get(UserSession, token_hash(token))
+    if found is None or found.confirmed_at is None:
+        return False
+    return utcnow() - found.confirmed_at < dt.timedelta(minutes=CONFIRMED_MINUTES)
+
+
+def confirm(db: Session, token: str) -> None:
+    """The password was given again in this session, and it was right."""
+    found = db.get(UserSession, token_hash(token))
+    if found is not None:
+        found.confirmed_at = utcnow()
+
+
 def end_session(db: Session, token: str) -> None:
-    db.execute(delete(UserSession).where(UserSession.token_hash == _token_hash(token)))
+    db.execute(delete(UserSession).where(UserSession.token_hash == token_hash(token)))
 
 
 def end_user_sessions(db: Session, user: User, *, keep: str | None = None) -> None:
-    """Sign an account out everywhere, except the session with the cookie ``keep``."""
-    query = delete(UserSession).where(UserSession.user_id == user.id)
-    if keep:
-        query = query.where(UserSession.token_hash != _token_hash(keep))
-    db.execute(query)
+    """Sign an account out everywhere, except the session with the cookie ``keep``. A sign-in
+    that still waits for its second factor ends too."""
+    for table in (UserSession, MfaStep):
+        query = delete(table).where(table.user_id == user.id)
+        if keep:
+            query = query.where(table.token_hash != token_hash(keep))
+        db.execute(query)
 
 
 def purge_expired(db: Session, settings: Settings) -> None:
     """Drop sessions and failed sign-ins that no longer matter. Run by the worker."""
     now = utcnow()
     db.execute(delete(UserSession).where(UserSession.expires_at <= now))
+    db.execute(delete(MfaStep).where(MfaStep.expires_at <= now))
     window = dt.timedelta(minutes=settings.login_lockout_minutes)
     db.execute(delete(LoginAttempt).where(LoginAttempt.attempted_at <= now - window))
 
@@ -117,10 +139,33 @@ def purge_expired(db: Session, settings: Settings) -> None:
 # ---- failed sign-ins ----
 
 
+def _address(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """The address that this is, or None. An IPv6 one can end with % and any text: left out."""
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    if address.version == 4:
+        return address
+    return address.ipv4_mapped or ipaddress.IPv6Address(int(address))
+
+
 def client_ip(request: Request) -> str:
     """The address failed sign-ins are counted against. Behind a proxy named in
-    INFRALEDGER_TRUSTED_PROXIES, uvicorn has already put the visitor's address here."""
-    return request.client.host if request.client else "unknown"
+    INFRALEDGER_TRUSTED_PROXIES, uvicorn has already put the visitor's address here. It takes
+    any text for one, so what is no address is "unknown": made-up text must not get tries of
+    its own, or pass for an account."""
+    address = _address(request.client.host) if request.client else None
+    return str(address) if address else "unknown"
+
+
+def _counted(who: str) -> str:
+    """What tries from this address are counted under. One visitor has a whole IPv6 network
+    (/64) to choose addresses from. What is no address, such as an account, stays as it is."""
+    address = _address(who)
+    if address is None or address.version == 4:
+        return str(address or who)
+    return str(ipaddress.IPv6Network((int(address), 64), strict=False))
 
 
 def start_attempt(db: Session, ip: str, settings: Settings) -> LoginAttempt | None:
@@ -129,6 +174,7 @@ def start_attempt(db: Session, ip: str, settings: Settings) -> LoginAttempt | No
     The try is stored before the password is checked, so many tries sent at the
     same moment cannot all slip past the limit. Commits.
     """
+    ip = _counted(ip)
     attempt = LoginAttempt(ip=ip)
     db.add(attempt)
     db.commit()
@@ -144,6 +190,18 @@ def start_attempt(db: Session, ip: str, settings: Settings) -> LoginAttempt | No
     db.delete(attempt)
     db.commit()
     return None
+
+
+def first_refusal(db: Session, who: str, settings: Settings) -> bool:
+    """Whether a refused try from ``who`` is the first for a while. Only that one goes in the
+    activity log: a visitor without an account could fill the disk with the others."""
+    key = f"refused {_counted(who)}"
+    since = utcnow() - dt.timedelta(minutes=settings.login_lockout_minutes)
+    seen = select(LoginAttempt.id).where(LoginAttempt.ip == key, LoginAttempt.attempted_at > since)
+    if db.scalar(seen.limit(1)) is not None:
+        return False
+    db.add(LoginAttempt(ip=key))
+    return True
 
 
 def take_back(db: Session, attempt: LoginAttempt) -> None:

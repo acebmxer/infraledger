@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from app.collectors import ssh
+from app.collectors import security, ssh
 from app.collectors.base import CollectorError, Observed
 from app.collectors.tls import NotTrusted
 from tests.fake_ssh import PASSWORD, SERVER, SYNOLOGY, TRUENAS, VM, XCP, FakeSsh
@@ -126,6 +126,7 @@ def test_without_the_rights_for_it_the_rest_is_still_read(start):
     checked, _ = ssh.check(ssh.connect(fake.settings, fake.login))
     wrong = [what for what, _, problem in checked if problem]
     assert "Serial numbers and memory modules" in wrong and "Health of disks" in wrong
+    assert "SSH, firewall and sudo settings" in wrong
 
 
 def test_a_virtual_machine_goes_by_the_id_its_host_gave_it(start):
@@ -198,6 +199,83 @@ def test_a_command_that_fails_keeps_what_was_known(start):
     assert "disk" in listing.objects[0].keep_parts
 
 
+def test_a_card_goes_by_the_address_it_was_made_with(start):
+    """A wifi card uses made-up addresses, and another one every few minutes."""
+    seen = []
+    for now in ("ca:95:27:00:00:01", "82:26:3b:00:00:02"):
+        nics = f"eno1|yes|3c:ec:ef:00:01:01|up|1000\nwlp1s0|yes|{now}|up|\n"
+        links = (
+            "2: eno1: <UP> mtu 1500 state UP \\    link/ether 3c:ec:ef:00:01:01 brd ff\n"
+            f"3: wlp1s0: <UP> mtu 1500 state UP \\    link/ether {now} brd ff:ff:ff:ff:ff:ff "
+            "permaddr 3c:ec:ef:00:01:09 promiscuity 0 \\    altname wlx3cecef000109\n"
+        )
+        seen.append(read(start(SERVER | {"nics": nics, "links": links})))
+        assert dict(seen[-1].facts)["MAC address in use now"] == f"{now} on wlp1s0"
+    first, second = seen
+    assert first.fields == second.fields and first.parts == second.parts
+    assert first.fields["mac_address"] == "3c:ec:ef:00:01:01, 3c:ec:ef:00:01:09"
+    assert ("wlp1s0", "", "", "3c:ec:ef:00:01:09") in parts(first, "port")
+    assert ("mac", "3c:ec:ef:00:01:09") in first.identifiers
+
+
+def test_a_card_that_uses_its_own_address_says_nothing_of_another(start):
+    assert dict(read(start(SERVER)).facts)["MAC address in use now"] == ""
+
+
+# ---- accounts ----
+
+
+def test_the_accounts_and_who_of_them_is_an_administrator(start):
+    fake = start(SERVER)
+    assert parts(read(fake), "account") == [
+        ("root", "Administrator", "", "ID 0, shell /bin/bash"),
+        ("daemon", "System", "", "ID 1, shell /usr/sbin/nologin"),
+        ("nobody", "System", "", "ID 65534, shell /usr/sbin/nologin, groups nogroup"),
+        ("reader", "Normal", "", "ID 1000, shell /bin/sh, groups docker"),
+        ("marieke", "Administrator", "", "ID 1001, shell /bin/bash, groups docker, sudo"),
+    ]
+    checked, _ = ssh.check(ssh.connect(fake.settings, fake.login))
+    assert ("Local accounts", 5, "") in checked
+
+
+def test_an_administrator_by_a_second_account_with_number_0_or_by_the_own_group(start):
+    words = (
+        "root:*:0:0:Charlie:/root:/bin/sh\ntoor:*:0:0::/root:\n"
+        "# a remark\n+::::::\nshort:x:5\nanna:*:1001:10::/home/anna:/bin/sh\n"
+        "sync:x:5:0:sync:/sbin:/bin/sync\n==\nroot:*:0:\nwheel:*:10:\n"
+    )
+    found = parts(read(start(TRUENAS | {"accounts": words}, "FreeBSD")), "account")
+    assert found == [
+        ("root", "Administrator", "", "ID 0, shell /bin/sh"),
+        ("toor", "Administrator", "", "ID 0, groups root"),
+        ("anna", "Administrator", "", "ID 1001, shell /bin/sh, groups wheel"),
+        ("sync", "System", "", "ID 5, shell /bin/sync, groups root"),
+    ]
+
+
+@pytest.mark.parametrize("answer", [("", 1), "root:x:0:0::/root:/bin/sh\n", "a:x:1:1::/:\n==\n"])
+def test_accounts_that_were_not_all_read_stay_as_they_were(start, answer):
+    found = read(start(SERVER | {"accounts": answer}))
+    assert parts(found, "account") == [] and "account" in found.keep_parts
+
+
+# ---- its last start ----
+
+
+def test_when_it_started(start):
+    found = read(start(SERVER))
+    assert found.started.isoformat() == "2025-12-17T19:33:20+00:00"
+    assert found.boot_id == "5f0c1d2e-0000-4000-8000-000000000001"
+    assert dict(found.facts)["Last started"] == "2025-12-17 20:33"
+    assert found.noted == {"Kernel": "6.12.48+deb13-amd64"}
+    # Without an ID of the start, only the moment counts.
+    found = read(start(TRUENAS | {"boot": "\n1766000000\n2025-12-17 20:33\n"}, "FreeBSD"))
+    assert found.started and found.boot_id == ""
+    # A container knows only that of the computer it runs on.
+    inside = read(start(SERVER | {"inside": "lxc\ncontainer\n"}))
+    assert not (inside.started or inside.boot_id or inside.noted)
+
+
 # ---- signing in ----
 
 
@@ -266,7 +344,13 @@ def test_a_command_that_hangs_or_floods_is_cut_off(start, monkeypatch):
 def test_the_guide_allows_exactly_what_is_run():
     guide = (Path(__file__).parents[1] / "docs" / "ssh.md").read_text()
     rule = re.search(r"Cmnd_Alias INFRALEDGER = (.*?)\n\S", guide, re.DOTALL)[1]
-    allowed = [line.strip().replace("\\=", "=") for line in rule.replace("\\\n", "").split(",")]
+    lines = re.sub(r"\s*\\\n\s*", " ", rule).split(",")
+    allowed = [line.strip().replace("\\=", "=") for line in lines]
+    # A folder in it opens all that is below, and the private keys are in this one.
+    assert allowed.pop() == f"/usr/bin/{security.COMMAND}"
+    assert "/etc/ssh" not in security.COMMAND.split()
+    # sudo would read these as a pattern, or as the end of the command.
+    assert not re.search(r"[*?\[\]\\,:=!]", security.COMMAND)
     assert allowed[0] == f'/usr/sbin/{ssh._DMIDECODE.line} ""'
     start = "/usr/sbin/" + ssh._SMART.format("")
     assert len(allowed) > 3 and all(line.startswith(start) for line in allowed[1:])

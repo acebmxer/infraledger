@@ -135,6 +135,16 @@
   {% endfor %}
   </div>
   {% endif %}
+  {% if ask %}
+  <p class="alert alert-warn" role="alert">This sends a stored login to an address that is new for this source. {{ ask }}</p>
+  <div class="form-grid form-one">
+  <div class="field">
+    <label for="f_current">Your current password</label>
+    <input id="f_current" name="current" type="password" autocomplete="current-password" required autofocus>
+    <p class="hint">{{ confirm_hint }}</p>
+  </div>
+  </div>
+  {% endif %}
   <div class="button-row">
     <button type="submit" class="btn btn-primary">{{ "Save" if source else "Add" }}</button>
     <a class="btn" href="{{ '/sources/%d' % source.id if source else '/sources' }}">Cancel</a>

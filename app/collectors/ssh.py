@@ -1,13 +1,15 @@
 """A computer over SSH: Linux, XCP-ng hosts, and systems based on FreeBSD.
 
 One source is one computer. Only the commands listed here are ever run, each of which
-only reads. Serial numbers of the computer and its memory modules, and what disks say of
-their health, are for root alone; a rule for sudo can allow exactly those (docs/ssh.md).
+only reads. Serial numbers of the computer and its memory modules, what disks say of
+their health, and the settings of SSH, the firewall and sudo are for root alone; a rule for
+sudo can allow exactly those (docs/ssh.md).
 """
 
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import ipaddress
 import json
 import os
@@ -19,7 +21,7 @@ from typing import Any
 
 import asyncssh
 
-from app.collectors import leases, products, recorder, zfs
+from app.collectors import leases, products, recorder, security, setup, zfs
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused, Table
 from app.collectors.networks import Port, networks
 from app.collectors.tls import NotTrusted
@@ -94,6 +96,31 @@ _LEASES = (
     "/var/db/dhcpd/dhcpd.leases /var/lib/kea/kea-leases4.csv /var/db/kea/kea-leases4.csv; "
     'do [ -r "$f" ] && echo "== $f" && cat "$f"; done; true'
 )
+# Only what every user may read: no passwords, nor whether an account is locked.
+_ACCOUNTS = _Command("accounts", "Local accounts", "cat /etc/passwd && echo == && cat /etc/group")
+# What tells one start from another, the moment of the last one in seconds since 1970, and the
+# same on the clock of the computer.
+_BOOT = (
+    "cat /proc/sys/kernel/random/boot_id; b=$(sed -n 's/^btime //p' /proc/stat); echo $b; "
+    "date -d @$b '+%Y-%m-%d %H:%M'"
+)
+_FREEBSD_BOOT = (
+    "echo $(sysctl -n kern.boot_id 2>/dev/null); "
+    "b=$(sysctl -n kern.boottime | sed 's/^{ sec = \\([0-9]*\\).*/\\1/'); echo $b; "
+    "date -r $b '+%Y-%m-%d %H:%M'"
+)
+# How the computer is set up. Their results become parts of these kinds.
+_SETUP = {
+    "accounts": "account",
+    "services": "service",
+    "mounts": "mount",
+    "timers": "job",
+    "cron": "job",
+    "network": "network",
+}
+# What these print is not needed in a sample: it is about other devices or people, or can hold
+# a password.
+_PRIVATE = ("leases", "accounts", "mounts", "cron", "network")
 _LINUX = (
     _Command("release", "Operating system", "cat /etc/os-release"),
     _Command("kernel", "Kernel", "uname -r"),
@@ -141,6 +168,13 @@ _LINUX = (
     _Command("pools", "Storage pools", _POOLS),
     _Command("leases", "DHCP leases", _LEASES),
     _Command("packages", "Packages", _PACKAGES),
+    _ACCOUNTS,
+    _Command("services", "Services", setup.SERVICES),
+    _Command("mounts", "Disks at startup", setup.MOUNTS),
+    _Command("timers", "Timers", setup.TIMERS),
+    _Command("boot", "Last start", _BOOT),
+    _Command("cron", "Scheduled jobs", setup.CRON),
+    _Command("network", "Network settings", setup.NETWORK),
 )
 _FREEBSD = (
     _Command("release", "Operating system", "freebsd-version -u; cat /etc/version 2>/dev/null"),
@@ -155,9 +189,16 @@ _FREEBSD = (
     _Command("pools", "Storage pools", _POOLS),
     _Command("leases", "DHCP leases", _LEASES),
     _Command("packages", "Packages", _PACKAGES),
+    _ACCOUNTS,
+    _Command("services", "Services", setup.FREEBSD_SERVICES),
+    _Command("mounts", "Disks at startup", setup.MOUNTS),
+    _Command("boot", "Last start", _FREEBSD_BOOT),
+    _Command("cron", "Scheduled jobs", setup.CRON),
+    _Command("network", "Network settings", setup.FREEBSD_NETWORK),
 )
 # Must stay word for word what docs/ssh.md allows for sudo.
 _DMIDECODE = _Command("dmidecode", "Serial numbers and memory modules", "dmidecode", root=True)
+_SECURITY = _Command("security", "SSH, firewall and sudo settings", security.COMMAND, root=True)
 # A disk that is asleep is left asleep.
 _SMART = "smartctl --json=c -n standby -i -H -A /dev/{}"
 _DISK = re.compile(r"sd[a-z]{1,2}|nvme\d{1,2}|ada\d{1,2}|da\d{1,2}")
@@ -257,10 +298,15 @@ class Client:
                 answers = _Answers(self.where, name)
                 for command in _LINUX if name == "Linux" else _FREEBSD:
                     answers.given[command.key] = found = await self._run(line, command.line)
-                    # What a DHCP server gave out is about other devices, and not needed.
-                    recorder.note(command.line, found.out if command.key != "leases" else "")
+                    recorder.note(command.line, "" if command.key in _PRIVATE else found.out)
                 answers.given["dmidecode"] = await self._as_root(line, _DMIDECODE.line)
                 recorder.note(_DMIDECODE.line, answers["dmidecode"].out)
+                answers.given["security"] = told = await self._as_root(line, _SECURITY.line)
+                if told.status not in security.ANSWERED:
+                    # Some of these files can often be read by everyone.
+                    plain = await self._run(line, f"{_SECURITY.line} 2>&1")
+                    answers.given["readable"] = plain
+                recorder.note(_SECURITY.line, "")
                 for disk in answers.disk_names():
                     answers.smart[disk] = await self._as_root(line, _SMART.format(disk))
                     recorder.note(_SMART.format(disk), answers.smart[disk].out)
@@ -331,7 +377,7 @@ class _Answers:
             return self._geom()
         found = []
         for line in self["disks"].lines:
-            row = dict(re.findall(r'([A-Z]+)="([^"]*)"', line))
+            row = dict(re.findall(r'(?<![A-Z])([A-Z]+)="([^"]*)"', line))
             name = row.get("NAME", "")
             if row.get("TYPE") == "disk" and not re.match(r"zram|ram|loop|fd|nbd|zd|td[a-z]", name):
                 if int(row.get("SIZE") or 0) > 0:
@@ -341,7 +387,7 @@ class _Answers:
     def _geom(self) -> list[dict[str, str]]:
         found = []
         for block in self["disks"].out.split("Geom name: ")[1:]:
-            row = dict(re.findall(r"^\s+(\w+): (.*)$", block, re.MULTILINE))
+            row = dict(re.findall(r"^[ \t]+(\w+): (.*)$", block, re.MULTILINE))
             size = re.match(r"\d+", row.get("Mediasize", ""))
             name = block.split("\n", 1)[0].strip()
             if size and int(size[0]) > 0 and not name.startswith("cd"):
@@ -409,21 +455,33 @@ _NOT_ALLOWED = "not permitted, or the program is missing: see the guide"
 
 def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
     answers = client.fetch()
+    computer = _Computer(answers)
     found: list[tuple[str, int | None, str]] = []
     for command in _LINUX if answers.system == "Linux" else _FREEBSD:
         if command.key == "pools":
-            pools = _Computer(answers).pools()
+            pools = computer.pools()
             if pools or answers["pools"].status:
                 found.append((command.what, len(pools) or None, "" if pools else "no answer"))
             continue
-        if command.key in ("board", "synology", "xen", "inside", "links", "leases"):
+        if command.key in ("board", "synology", "xen", "inside", "links", "leases", "boot"):
             continue  # only there on some, and used when it is
+        if kind := _SETUP.get(command.key):
+            # Not every system has all of these.
+            listed = computer.setup[kind]
+            if listed is None and kind == "account":
+                found.append((command.what, None, "no answer"))
+            elif listed is not None and command.key != "timers":
+                found.append((command.what, len(listed), ""))
+            continue
         answer = answers[command.key]
         count = len(answer.lines) if command.key == "packages" else int(bool(answer.lines))
         count = len(answers.disks()) if command.key == "disks" else count
         there = bool(answer.lines)
         found.append((command.what, count if there else None, "" if there else "no answer"))
-    computer = _Computer(answers)
+    if computer.linux:
+        listed = [computer.setup[kind] for kind in security.KINDS]
+        number = sum(len(some or ()) for some in listed)
+        found.append((_SECURITY.what, number or None, _NOT_ALLOWED if None in listed else ""))
     if not computer.virtual:
         allowed = answers["dmidecode"].status == 0
         found.append((_DMIDECODE.what, int(allowed) or None, "" if allowed else _NOT_ALLOWED))
@@ -515,6 +573,48 @@ def _package(line: str) -> tuple[str, str]:
     return name, version
 
 
+# Who is in one of these may usually do everything, with sudo or on a NAS.
+_ADMINS = {"wheel", "sudo", "admin", "administrators", "builtin_administrators"}
+# Below this are the accounts of the system and its services, and above it one for nobody.
+_FIRST_PERSON = 1000
+_NOBODY = {65533, 65534}
+
+
+def _accounts(answer: _Answer) -> list[Part]:
+    """The accounts that the computer itself keeps, or none when not all of it was read."""
+    users, _, groups = answer.out.partition("\n==\n")
+    if answer.status or not groups.strip():
+        return []
+    names: dict[str, str] = {}
+    member_of: dict[str, set[str]] = {}
+    for line in groups.splitlines():
+        cells = line.strip().split(":")
+        if len(cells) == 4 and cells[2].isdigit():
+            names.setdefault(cells[2], cells[0])
+            for user in filter(None, cells[3].split(",")):
+                member_of.setdefault(user.strip(), set()).add(cells[0])
+    found: dict[str, Part] = {}
+    for line in users.splitlines():
+        cells = line.strip().split(":")
+        # A line that starts with + stands for accounts that are kept elsewhere.
+        if len(cells) != 7 or not cells[2].isdigit() or cells[0].startswith(("+", "-", "#")):
+            continue
+        name, number, shell = cells[0], int(cells[2]), cells[6]
+        within = member_of.get(name, set()) | ({names[cells[3]]} if cells[3] in names else set())
+        if number == 0 or within & _ADMINS:
+            rights = "Administrator"
+        elif number < _FIRST_PERSON or number in _NOBODY:
+            rights = "System"
+        else:
+            rights = "Normal"
+        # Most accounts have a group of their own, with the same name.
+        others = ", ".join(sorted(within - {name}))
+        about = [f"ID {number}", f"shell {shell}" if shell else "", f"groups {others}"]
+        details = ", ".join(filter(None, about if others else about[:2]))
+        found.setdefault(name, Part(f"account:{name}", "account", name, rights, details=details))
+    return list(found.values())
+
+
 class _Computer:
     def __init__(self, answers: _Answers) -> None:
         self.answers = answers
@@ -528,6 +628,7 @@ class _Computer:
         self.host = "control_d" in self.xen.get("caps", "")
         maker = f"{self.dmi.get('sys_vendor', '')} {self.dmi.get('product_name', '')}"
         guest = not self.linux and inside[:1] not in ([], ["none"])
+        self.setup = self._setup()
         self.virtual = not self.host and (
             self.contained
             or guest
@@ -561,6 +662,25 @@ class _Computer:
             found[key] = found.get(key) or values.get(name, "")
         return {key: value for key, value in found.items() if value}
 
+    def _setup(self) -> dict[str, list[Part] | None]:
+        """How it is set up, by kind of part. None is what could not be read."""
+        given = self.answers
+        found: dict[str, list[Part] | None] = {"account": _accounts(given["accounts"]) or None}
+        for key, read in (
+            ("services", setup.services),
+            ("mounts", setup.mounts),
+            ("network", setup.network),
+        ):
+            found[_SETUP[key]] = None if given[key].status else read(given[key].out)
+        failed = given["cron"].status or (self.linux and given["timers"].status)
+        jobs = [*setup.timers(given["timers"].out), *setup.cron(given["cron"].out)]
+        found["job"] = None if failed else jobs
+        if self.linux:
+            told = given["security"]
+            root = told.status in security.ANSWERED
+            found |= security.read(told.out if root else given["readable"].out, root)
+        return found
+
     # -- parts --
 
     def _processors(self) -> list[Part]:
@@ -571,7 +691,8 @@ class _Computer:
         sockets: dict[str, list[str]] = {}
         names: dict[str, str] = {}
         for block in self.answers["cpu"].out.split("\n\n"):
-            row = dict(re.findall(r"^([^\t:]+?)\s*: (.*)$", block, re.MULTILINE))
+            pairs = (line.partition(": ") for line in block.splitlines())
+            row = {name.strip(): value for name, colon, value in pairs if colon}
             if "processor" not in row:
                 continue
             socket = row.get("physical id", "0")
@@ -644,13 +765,14 @@ class _Computer:
         """Network cards that exist as such: (name, MAC address, state, speed in Mb/s)."""
         found = []
         if self.linux:
+            permanent = self._permanent()
             for line in self.answers["nics"].lines:
                 name, physical, address, state, speed = (line.split("|") + [""] * 5)[:5]
                 # A container's own card is not a piece of hardware either.
                 own = physical == "yes" or (self.contained and re.match(r"e(th|n)", name))
                 if own and mac(address):
                     fast = int(speed) if speed.isdigit() else 0
-                    found.append((name, mac(address), state, fast))
+                    found.append((name, permanent.get(name) or mac(address), state, fast))
             return found
         for name, block in self._ifconfig():
             address = re.search(r"\bether ([0-9a-f:]{17})", block)
@@ -661,6 +783,26 @@ class _Computer:
                 state = "up" if "status: active" in block else "down"
                 found.append((name, mac((perm or address)[1]), state, 0))
         return found
+
+    def _permanent(self) -> dict[str, str]:
+        """The address each card was made with, of those that use another one now. For its
+        privacy, a wifi card gets a new made-up one every few minutes."""
+        found = {}
+        for line in self.answers["links"].lines:
+            told = re.match(r"\d+: ([^\s:@]++).*? permaddr ([0-9a-f:]{17})\b", line)
+            if told and mac(told[2]):
+                found[told[1]] = mac(told[2])
+        return found
+
+    def _in_use(self) -> str:
+        """The addresses that are not those of the cards themselves, with their ports."""
+        rows = [line.split("|") for line in self.answers["nics"].lines]
+        now = {row[0]: mac(row[2]) for row in rows if len(row) > 2 and row[1] == "yes"}
+        return ", ".join(
+            f"{now[name]} on {name}"
+            for name, own in self._permanent().items()
+            if now.get(name, own) not in ("", own)
+        )
 
     def _ifconfig(self) -> list[tuple[str, str]]:
         blocks = re.split(r"^(?=\S+: flags)", self.answers["nics"].out, flags=re.MULTILINE)
@@ -716,7 +858,7 @@ class _Computer:
                 mtu=int(mtu[1]) if mtu else 0,
             )
         for line in self.answers["links"].lines:
-            told = re.match(r"\d+: ([^\s:@]+).*? master (\S+)", line)
+            told = re.match(r"\d+: ([^\s:@]++).*? master (\S+)", line)
             if told and told[2] in ports:
                 ports[told[2]].members.append(told[1])
         for line in self.answers["addresses"].lines:
@@ -730,14 +872,14 @@ class _Computer:
         for name, block in self._ifconfig():
             tag = re.search(r"\bvlan: (\d+)", block)
             mtu = re.search(r"\bmtu (\d+)", block)
-            words = re.search(r"^\s+description: (.+)$", block, re.MULTILINE)
+            words = re.search(r"^[ \t]+description: (.+)$", block, re.MULTILINE)
             parent = re.search(r"\bparent interface: (\S+)", block)
             port = Port(
                 name,
                 vlan=int(tag[1]) if tag else 0,
                 words=words[1].strip() if words else "",
                 parent=parent[1] if parent and tag else "",
-                members=re.findall(r"^\s+member: (\S+)", block, re.MULTILINE),
+                members=re.findall(r"^[ \t]+member: (\S+)", block, re.MULTILINE),
                 mtu=int(mtu[1]) if mtu else 0,
             )
             for address, mask in re.findall(r"\binet ([0-9.]+) netmask 0x([0-9a-f]{8})", block):
@@ -904,6 +1046,12 @@ class _Computer:
                     )
                 )
         found.parts += [Part(f"port:{n}", "port", n, details=a) for n, a, _, _ in cards]
+        for kind, listed in self.setup.items():
+            if listed is None:
+                found.keep_parts.add(kind)
+            else:
+                found.listed_parts.add(kind)
+                found.parts += listed
         self._describe(found, v4 + v6, cards)
         return found
 
@@ -922,13 +1070,29 @@ class _Computer:
             ids.add(("serial", serial_key(found.fields["manufacturer"], serial)))
         found.identifiers = {(kind, value) for kind, value in ids if value}
 
+    def _started(self, found: Observed) -> str:
+        """Notes when it started, and gives that for people."""
+        lines = [line.strip() for line in self.answers["boot"].out.splitlines()]
+        if self.contained or len(lines) != 3 or not re.fullmatch(r"\d{9,11}", lines[1]):
+            return ""  # a container tells that of the computer it runs on
+        found.started = dt.datetime.fromtimestamp(int(lines[1]), dt.UTC)
+        found.boot_id = lines[0] if re.fullmatch(r"[0-9a-f-]{32,36}", lines[0]) else ""
+        return lines[2]
+
     def _describe(self, found, addresses: list[str], cards) -> None:
         answers = self.answers
-        packages = answers["packages"].lines
+        kernel = next(iter(answers["kernel"].lines), "")
+        if kernel and not self.contained:
+            found.noted["Kernel"] = kernel
+        packages = [] if answers["packages"].status else answers["packages"].lines
+        if not packages:
+            found.keep_tables.add("Packages")
         health = {name: self.health(name) for name in answers.smart}
         found.facts = [
-            ("Kernel", next(iter(answers["kernel"].lines), "")),
+            ("Kernel", kernel),
+            ("Last started", self._started(found)),
             ("All addresses", ", ".join(addresses)),
+            ("MAC address in use now", self._in_use() if self.linux else ""),
             ("Packages", str(len(packages)) if packages else ""),
         ]
         disks = [

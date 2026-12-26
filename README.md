@@ -10,9 +10,11 @@
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml.example)
 [![Platform: Linux](https://img.shields.io/badge/platform-linux-333333?logo=linux&logoColor=white)](#try-it)
-[![Tests](https://img.shields.io/badge/tests-1205%20unit-informational)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-2039%20unit-informational)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/badge/ruff-clean-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![Trivy](https://img.shields.io/badge/trivy-scanned-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
+
+**Website:** [infraledger.pozzatech.com](https://infraledger.pozzatech.com/)
 
 A self-hosted app that documents IT infrastructure by itself and records what
 changes in it, for home labs and small or medium businesses.
@@ -53,6 +55,18 @@ tried on a real device yet: the [guide](docs) of each says what it was tested wi
   and NAS units, apart for each device.
 - List the storage of hypervisors, and the ZFS pools and volumes of NAS units and servers,
   each with the device that it is on.
+- List the [local accounts](docs/ssh.md#local-accounts) of Linux, FreeBSD and
+  [Windows](docs/windows.md#accounts-services-and-scheduled-tasks) computers, and record when one
+  is added, removed or gets other rights.
+- Record changes to the
+  [services, startup disks, scheduled jobs and network settings](docs/ssh.md#services-startup-disks-jobs-and-network-settings)
+  of those computers, to see what was changed before a problem. Of Windows, the services and
+  scheduled tasks.
+- Record changes to the [SSH, firewall and sudo settings](docs/ssh.md#security-settings) of
+  Linux computers.
+- Record which [software](docs/ssh.md#software-and-restarts) was installed, updated or removed on
+  a computer, when it was restarted, and when it got another kernel.
+- Look up what changed on one computer, of one kind, or between two times.
 - Read the users, groups, computers, organisational units, group policies and DNS
   of an [Active Directory](docs/active-directory.md) domain.
 - Find devices that are not recorded yet, by searching address ranges or only from what
@@ -74,6 +88,8 @@ tried on a real device yet: the [guide](docs) of each says what it was tested wi
 - Retire something with a removal date, and put it back later. Nothing recorded
   is deleted, except what is kept about people when an admin sets a time for it.
 - Three roles: viewer, editor and admin.
+- Sign in with [multi-factor authentication](docs/mfa.md), which each person can turn on: codes
+  from an app on a phone, security keys, and passkeys, also those in a password manager.
 - Store the logins the syncs use, encrypted.
 
 ## Screenshots
@@ -100,6 +116,8 @@ real.
 | The network map, with a dashed line where a connection is only suggested | The same map as a tree, which can also follow the order of the racks |
 | ![A rack with its front and its back beside each other, and the devices and panels in their units](docs/images/racks-dark.png) | ![The Updates page, with the new version, the commands to update and the release notes](docs/images/updates-dark.png) |
 | What is on the front and the back of each rack | A new version is out, and how to update to it |
+| ![The account page, with a passkey and an authenticator app that were added, and when each was last used](docs/images/mfa-light.png) | ![The page after the password, asking for a code from an authenticator app](docs/images/mfa-sign-in-dark.png) |
+| The apps and keys of an account | Signing in with a code from an app, after the password |
 | ![The page of a NAS that is read over SSH and SNMP, with the way each detail comes from](docs/images/device-ways-light.png) | ![The form of a device, with a place for a stored login for each way, such as SSH, Redfish and SNMP](docs/images/device-form-dark.png) |
 | A NAS read in two ways, with where each detail comes from and what would give the rest | Choosing the ways in which a device is read |
 | ![The page of a UniFi console, with its sites, connected clients and Wi-Fi networks](docs/images/unifi-light.png) | ![A TrueNAS that is read over its own API, with its storage pools and disks](docs/images/truenas-dark.png) |
@@ -147,7 +165,8 @@ image is not built for ARM, such as a Raspberry Pi.
 
 3. Open `https://localhost:8443`, or the server's own name or address with
    `:8443`. The browser warns about the certificate, because InfraLedger made it
-   itself. Continue, and make the first account with the setup code.
+   itself. Continue, and make the first account with the setup code. Your time zone is filled in
+   on that page; an admin can change it later, with **Times in …** at the top of every page.
 
 4. Let it read something. Under **Stored logins**, add a login that may only read, and under
    **Sources**, add what to read with it, such as a [server, switch or NAS](docs/devices.md) or
@@ -155,9 +174,8 @@ image is not built for ARM, such as a Raspberry Pi.
    page tries the connection and asks you to trust the device's key or certificate. Then choose
    **Sync now**: what was found is under **Assets**.
 
-The settings are in `docker-compose.yml`, each with an explanation: the name in
-the certificate, your own certificate or a reverse proxy, the time zone, and how
-long a sign-in lasts.
+The other settings are in `docker-compose.yml`, each with an explanation: the name in
+the certificate, your own certificate or a reverse proxy, and how long a sign-in lasts.
 
 **Updating** to the newest version, from the same folder. Make a [backup](docs/backup.md) first: an
 update can change the database, and an older version cannot use it after that.
@@ -172,8 +190,8 @@ shows its release notes. For that, InfraLedger asks GitHub for the list of relea
 which can be turned off there. See [the guide](docs/updating.md).
 
 To stay on one version instead, put it in a file `.env` beside `docker-compose.yml`, such as
-`INFRALEDGER_TAG=0.1.0`. With `INFRALEDGER_TAG=beta` you get the newest beta, to try what comes
-next.
+`INFRALEDGER_TAG=0.2.0`. With `INFRALEDGER_TAG=beta` you always get the newest version:
+a beta when there is one to try, and the full release when that comes out.
 
 **Building it yourself** from the newest code, instead of step 1:
 
@@ -188,6 +206,13 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
 ```bash
 docker compose exec web python -m app.resetpw USERNAME
+```
+
+And this turns off multi-factor authentication for it, for when the phone or key and the
+[recovery codes](docs/mfa.md#recovery-codes) are lost:
+
+```bash
+docker compose exec web python -m app.resetmfa USERNAME
 ```
 
 **Backups** are two files: a copy of the database, and the key for the stored

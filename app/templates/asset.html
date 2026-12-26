@@ -24,13 +24,16 @@
 {% endmacro %}
 {% macro listed_table(kind, rows, removed) %}
   {% set _, name, model, details = listed_heads[kind] %}
-  {% set head %}{% for words in ((model, name, details) if kind == "setting" else (name, model, details)) %}<th>{{ words }}</th>{% endfor %}<th>First seen</th>{% if removed %}<th>Gone since</th>{% endif %}{% endset %}
-  {{ table_open(head, ("setting" if kind == "setting" else "listed") ~ ("-gone" if removed else "")) }}
+  {#- What nothing has a value for takes no room. -#}
+  {% set short = kind in setup_parts and not rows|selectattr("details")|list %}
+  {% set columns = (model, name, details) if kind == "setting" else ((name, model) if short else (name, model, details)) %}
+  {% set head %}{% for words in columns %}<th>{{ words }}</th>{% endfor %}<th>First seen</th>{% if removed %}<th>Gone since</th>{% endif %}{% endset %}
+  {{ table_open(head, ("setting" if kind == "setting" else ("listed-short" if short else "listed")) ~ ("-gone" if removed else "")) }}
       {% for part in rows %}
       {{ table_half(loop, head) }}
       <tr{% if removed %} class="gone"{% endif %}>
         {% if kind == "setting" %}<td>{{ part.model }}</td><td class="long">{{ part.name }}</td>{% else %}<td class="long">{{ part.name }}</td><td>{{ part.model }}</td>{% endif %}
-        <td class="long">{{ part.details }}</td><td class="nowrap">{{ part.added_on }}</td>{% if removed %}<td class="nowrap">{{ part.removed_on }}</td>{% endif %}
+        {% if not short %}<td class="long">{{ part.details }}</td>{% endif %}<td class="nowrap">{{ part.added_on }}</td>{% if removed %}<td class="nowrap">{{ part.removed_on }}</td>{% endif %}
       </tr>
       {% endfor %}
   {{ table_close(rows, head) }}
@@ -39,7 +42,12 @@
 {% set now, before = rows|selectattr("removed_on", "none")|list, rows|rejectattr("removed_on", "none")|list %}
 <section class="card card-flush">
   <h2 class="card-title">{{ listed_heads[kind][0] }} ({{ now|length }})</h2>
-  {% if now %}{{ listed_table(kind, now, false) }}{% endif %}
+  {% if now|length > 50 and kind in setup_parts %}
+  <details class="empty">
+    <summary>Show all {{ now|length }}</summary>
+    {{ listed_table(kind, now, false) }}
+  </details>
+  {% elif now %}{{ listed_table(kind, now, false) }}{% endif %}
   {% if before %}
   <details class="empty">
     <summary>{{ before|length }} no longer there</summary>
@@ -49,7 +57,7 @@
 </section>
 {% endmacro %}
 {% macro parts_section() %}
-{% if asset.kind in with_parts and (asset.kind == "device" or asset.components or editor) %}
+{% if asset.kind in with_parts and (asset.kind == "device" or parts or editor) %}
 <section class="card card-flush">
   <h2 class="card-title">Parts {% if editor %}<a class="btn btn-quiet" href="/assets/{{ asset.id }}/parts/new">Add a part</a>{% endif %}</h2>
   {% if parts %}
@@ -247,6 +255,12 @@
 </section>
 {% endfor %}
 {% for kind, rows in listed %}{{ listed_section(kind, rows) }}{% endfor %}
+{% for title in parts_hidden %}
+<section class="card card-flush">
+  <h2 class="card-title">{{ title }}</h2>
+  <p class="empty">Only editors and admins see these.</p>
+</section>
+{% endfor %}
 
 <section class="card card-flush">
   <h2 class="card-title">History</h2>

@@ -37,7 +37,9 @@ _USES = {
 def disk_name(device: str) -> str:
     """/dev/sda1 as "sda": the disk that a partition is on."""
     name = device.removeprefix("/dev/")
-    found = re.fullmatch(r"(sd[a-z]+|x?vd[a-z]+|a?da\d+)(p?\d+)?|(nvme\d+n\d+|nda\d+)(p\d+)?", name)
+    found = re.fullmatch(
+        r"(sd[a-z]+|x?vd[a-z]+|a?da\d++)(p?\d+)?|(nvme\d+n\d+|nda\d+)(p\d+)?", name
+    )
     return (found[1] or found[3]) if found else name
 
 
