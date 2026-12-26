@@ -114,6 +114,10 @@ what changes in it.
 
 ### Fixed
 
+- **A UniFi Dream Machine is a router.** Read through a UniFi console, some were recorded as a
+  switch, because the console tells the full name of the model, such as "UniFi Dream Machine PRO SE".
+  The same goes for the Dream Router, Dream Wall, Cloud Gateway and others. The type is put right
+  with the next sync, and the addresses of the router in each network are added (#36).
 - **Port names of a Cisco Nexus over SNMP.** Under "MAC addresses seen", some ports were shown as a
   number, such as 101 in place of Ethernet1/26, because the switch leaves them out of the table that
   names them. They have their name now, also in the connections that the network map suggests. A

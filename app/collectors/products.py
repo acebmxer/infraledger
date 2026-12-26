@@ -92,6 +92,12 @@ PRODUCTS = (
             "U7": "Access point",
             "UAP": "Access point",
             "UX": "Router",
+            "UDW": "Router",
+            "EF": "Router",
+            "UGW": "Router",
+            # A console tells the full name of some.
+            **dict.fromkeys(("DREAM ", "CLOUD GATEWAY", "SECURITY GATEWAY", "GATEWAY"), "Router"),
+            **dict.fromkeys(("EXPRESS", "ENTERPRISE FIREWALL"), "Router"),
         },
     ),
     Product(
@@ -390,9 +396,11 @@ def asked_of(number: int) -> list[Product]:
 
 
 def type_of_model(name: str, model: str) -> str:
-    """What a model of the product ``name`` is, by how it starts, or empty."""
+    """What a model of the product ``name`` is, by how it starts, or empty. The name of the
+    product may be in front of it."""
     types = next(one.types for one in PRODUCTS if one.name == name)
-    starts = [start for start in types if model.strip().upper().startswith(start)]
+    model = model.strip().upper().removeprefix(f"{name.upper()} ")
+    starts = [start for start in types if model.startswith(start)]
     return types[max(starts, key=len)] if starts else ""
 
 
