@@ -102,6 +102,10 @@ what changes in it.
 
 ### Changed
 
+- **The network map suggests a second cable.** A server or NAS with a cable to each of two switches
+  only got one of them suggested, once the other was linked by hand or reported. Now both are, when
+  what the switches have seen shows that it is a cable of its own (#35). See
+  [the guide](docs/network-map.md#where-the-lines-come-from).
 - **The image is built from a fixed list of packages.** Every Python package in it now has an exact
   version and a checksum, and the image it is based on is fixed too, so a new or tampered package
   cannot get in unnoticed. Published images are scanned again every day for holes that became known

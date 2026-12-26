@@ -49,9 +49,11 @@ changes, and a viewer can move things too.
   that reports no neighbour. There may be another switch in between that InfraLedger does
   not know, so check it. **Yes, link them** in the list makes it a link by hand.
 
-Nothing is suggested where cables already lead from one device to the other, or where
-several devices are behind a port and it is not clear which one comes first. The card of a
-virtual machine counts as its host.
+Where cables already lead from one device to the other, by way of a third, another one is
+suggested only when the switch has the device alone on a port, and has the way that is known on
+another port. So a server with a cable to each of two switches gets both. Nothing is suggested
+when that is not clear, or where several devices are behind a port and it is not clear which one
+comes first. The card of a virtual machine counts as its host.
 
 ## When something is missing
 

@@ -297,6 +297,55 @@ def test_nothing_is_suggested_where_a_cable_explains_it(db, lab):
     assert all(line[4] == "reported" for line in lines(db)) and len(lines(db)) == 2
 
 
+def two_cards(name: str, one: int, other: int):
+    return thing(name, ("mac", f"{CARD}{one}"), ("mac", f"{CARD}{other}"))
+
+
+def test_a_second_cable_is_suggested_beside_one_that_is_known(db, lab, editor):
+    # One card in each switch. The access switch sees the card in the other on its way there.
+    lab(
+        box("core", 1, near("47", "access", "25", 2), seen=[(2, "47"), (3, "Po41"), (4, "47")]),
+        box("access", 2, near("25", "core", "47", 1), seen=[(3, "25"), (4, "2")]),
+        two_cards("nas", 3, 4),
+    )
+    # The core sees the nas on two ports, and only one is its own.
+    uplink = ("access", "25", "core", "47", "reported")
+    direct = ("core", "Po41", "nas", "", "suggested")
+    assert lines(db) == [("access", "2", "nas", "", "suggested"), uplink, direct]
+
+    ids = dict(db.execute(select(Asset.name, Asset.id)).all())
+    for switch in ("access", "core"):
+        form = {"kind": "connected_to", "other": str(ids["nas"]), "back": "map"}
+        editor.submit(f"/assets/{ids[switch]}/links/new", **form)
+        assert ("access", "2", "nas", "", "typed") in lines(db) and uplink in lines(db)
+        assert len(lines(db)) == 3
+        assert ("core", "Po41", "nas", "", "typed" if switch == "core" else "suggested") in lines(
+            db
+        )
+
+
+@pytest.mark.parametrize(
+    ("core", "access"),
+    [
+        # The switch between them is on the same port, or nobody knows where.
+        ([(2, "Po1"), (3, "Po1")], []),
+        ([(3, "Po1")], []),
+        # It says itself that the device is behind it.
+        ([(2, "1"), (3, "Po1")], [(3, "2")]),
+        # Not alone on that port: there is another switch.
+        ([(2, "1"), (3, "Po1"), (5, "Po1")], []),
+    ],
+)
+def test_no_second_cable_is_suggested_when_that_is_not_clear(db, lab, core, access):
+    lab(
+        box("core", 1, near("1", "access", "9", 2), seen=core),
+        box("access", 2, near("9", "core", "1", 1), near("2", "nas", "", 4), seen=access),
+        two_cards("nas", 3, 4),
+        box("desk", 5),
+    )
+    assert [line for line in lines(db) if line[4] == "suggested"] == []
+
+
 def test_a_chain_of_switches_that_report_no_neighbours(db, lab):
     # first - second - third, with a device on the first and the last.
     lab(

@@ -181,6 +181,9 @@ class _Builder:
         ]
         self.nodes: dict[str, Node] = {}
         self.lines: list[Line] = []
+        # Switch, port: the devices behind it, and which of their network cards.
+        self.behind: dict[int, dict[str, set[int]]] = defaultdict(lambda: defaultdict(set))
+        self.cards: dict[int, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
 
     def _final(self, asset_id: int) -> int:
         while asset_id in self.joined:
@@ -391,9 +394,7 @@ class _Builder:
         return found
 
     def _suggested(self, busy: set[tuple[int, str]]) -> dict[tuple[int, int], Line]:
-        owners = self._owners()
-        # Switch, port: the devices behind it.
-        behind: dict[int, dict[str, set[int]]] = defaultdict(lambda: defaultdict(set))
+        owners, behind = self._owners(), self.behind
         for record, _ in self.records:
             me = record.asset_id
             for table in record.raw.get("tables", ()):
@@ -401,16 +402,21 @@ class _Builder:
                     continue
                 for row in table["rows"]:
                     cells = dict(zip(table["columns"], row, strict=True))
-                    owner = owners.get(cells.get("MAC address", ""))
+                    card = cells.get("MAC address", "")
+                    owner = owners.get(card)
                     if owner and owner != me and cells.get("Port"):
                         behind[me][cells["Port"]].add(owner)
-        reach = _Groups(self._pairs())
+                        self.cards[me][cells["Port"]].add(card)
+        pairs = self._pairs()
+        reach = _Groups(pairs)
         found: dict[tuple[int, int], Line] = {}
         for me, ports in sorted(behind.items()):
             for port, devices in sorted(ports.items(), key=lambda item: _natural(item[0])):
                 other = self._next(me, devices, behind)
-                # Devices that cables lead to already are behind those.
-                if other is None or (me, port) in busy or reach.together(me, other):
+                if other is None or (me, port) in busy:
+                    continue
+                # Devices that cables lead to already are behind those, as a rule.
+                if reach.together(me, other) and not self._own_cable(pairs, me, port, other):
                     continue
                 pair = (min(me, other), max(me, other))
                 line = found.get(pair)
@@ -457,10 +463,50 @@ class _Builder:
                 fits.append(one)
         return fits[0] if len(fits) == 1 else None
 
+    def _own_cable(self, pairs: set[tuple[int, int]], me: int, port: str, other: int) -> bool:
+        """Whether a port has a cable of its own to a device that other cables lead to as well,
+        such as a server with a cable to each of two switches. It has when the device is alone
+        there, and every switch that would be next on the way to it is behind another port."""
+        if self.behind[me][port] != {other} or tuple(sorted((me, other))) in pairs:
+            return False
+        without_me = _Groups(pair for pair in pairs if me not in pair)
+        for pair in pairs:
+            if me not in pair:
+                continue
+            via = pair[0] if pair[1] == me else pair[1]
+            if not without_me.together(via, other):
+                continue
+            ports = {name for name, devices in self.behind[me].items() if via in devices}
+            if not ports or port in ports or self._leads_away(via, self.cards[me][port], me):
+                return False
+        return True
+
+    def _leads_away(self, switch: int, cards: set[str], me: int) -> bool:
+        """Whether a switch has one of these cards behind a port that does not lead to me."""
+        to_me = [
+            port
+            for line in self.lines
+            for one, port, other in ((line.a, line.a_port, line.b), (line.b, line.b_port, line.a))
+            if one.asset_id == switch and other.asset_id == me
+        ]
+        return any(
+            seen & cards
+            and me not in self.behind[switch][port]
+            and not any(same_port(port, one) for one in to_me)
+            for port, seen in self.cards[switch].items()
+        )
+
     def _add_suggested(self, suggested: dict[tuple[int, int], Line]) -> None:
-        reach = _Groups(self._pairs())
+        pairs = self._pairs()
+        reach = _Groups(pairs)
         for pair, line in suggested.items():
-            if reach.together(*pair):
+            if reach.together(*pair) and not any(
+                port and self._own_cable(pairs, me, port, other)
+                for me, port, other in (
+                    (pair[0], line.a_port, pair[1]),
+                    (pair[1], line.b_port, pair[0]),
+                )
+            ):
                 continue
             for node in (line.a, line.b):
                 self.nodes.setdefault(node.key, node)
