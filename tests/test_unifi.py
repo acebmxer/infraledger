@@ -158,6 +158,9 @@ def test_networks_wifi_and_clients(console):
     printer, phone = dict(found["printer"].facts), dict(found["phone"].facts)
     assert printer["Ports"] == "By cable, Port 5 of access" and printer["Maker"] == "Kyocera"
     assert (phone["Ports"], phone["Address"], phone["MAC address"]) == ("By Wi-Fi, hall", "", PHONE)
+    behind = {"device": SWITCH, "port": "Port 5", "wireless": False}
+    assert found["printer"].behind == behind
+    assert found["phone"].behind == {"device": AP, "port": "", "wireless": True}
 
 
 def test_nothing_secret_is_kept(console):

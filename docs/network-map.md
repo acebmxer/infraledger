@@ -22,19 +22,44 @@ The buttons above the drawing switch between them. Your choice is remembered.
   that is in no rack hangs from the nearest one that is.
 
 In a tree, the names of both ports are above the lower device: first the port of the upper
-device, then its own. The round button under a device folds away what hangs from it. That is
-not remembered. Networks that no cable connects are separate trees.
+device, then its own. Networks that no cable connects are separate trees.
+
+The round button under a device folds away what hangs from it. It stays folded when you open
+the map again, also on another computer, until you press the button again. Each of the two trees
+remembers its own, for you only. A link to a device in a folded branch opens that branch for
+that one time.
+
+## Clients
+
+**Clients**, above the drawing, shows or hides what is connected to your network but is not
+recorded: phones, laptops, printers and so on. It is off at first, and your choice is
+remembered. It needs a [UniFi console](unifi.md) as a source, the only one that tells which
+clients are connected and where.
+
+- Clients stand together, below or near the switch or access point that they use, each with
+  its port or **Wi-Fi**. They are also in the list. Choose one to see its address, network
+  card and maker, with a link to the source that lists it, where you can record it.
+- A client that is recorded, by its network card, is shown as that device, once. If its cable
+  is on the map already, nothing is added. A virtual machine is shown as its host.
+- UniFi knows only its own switches. For what is behind a switch of another maker, it names the
+  port that leads to that switch. InfraLedger then shows the client at that switch, with its
+  port there if the switch has seen its network card.
+- Only what was connected at the last sync is shown. A client that has left is not, and neither
+  is one of which UniFi does not say where it is connected.
+- Clients are not in the cabling of an [export](exports.md).
 
 ## Move devices
 
 A device that you drag stays where you put it, also when you open the map again or on another
 computer. Every arrangement remembers its own places. They are yours: nobody else's map
-changes, and a viewer can move things too.
+changes, and a viewer can move things too. The clients of a device move together, and go along
+when you move the device.
 
 - By cables, the first move keeps the whole drawing as it is. A device that is found later is
   put near what it is connected to.
 - In the trees, only what you moved is kept. The rest follows when a cable or a rack changes.
-- **Arrange again** forgets the moves of the arrangement that you are looking at.
+- **Arrange again** forgets the moves of the arrangement that you are looking at, and opens
+  its folded branches.
 - A neighbour that is "Not recorded" gets a new place once it is recorded.
 
 ## Where the lines come from
@@ -61,9 +86,11 @@ comes first. The card of a virtual machine counts as its host.
 - **"Not recorded"** is a neighbour that matches nothing here by its network card or
   serial number. A name alone is not enough. Add it as a source, and it is
   matched as soon as it has been read.
-- **"Not on the map"** lists the devices that nothing is known about. Link them by hand.
+- **"Not on the map"** lists the devices that nothing is known about. Link them by hand. One
+  that uses Wi-Fi can be there as a [client](#clients).
 - After an update from a version without the map, port names appear with the next sync of
-  each switch.
+  each switch. After one from a version without **Clients**, those appear with the next sync
+  of the UniFi source.
 - When the device at the other end is off, its cable stays, and the list says that there
   is no signal.
 - The map shows how it is now. When a cable came or went is in the history of both

@@ -8,14 +8,15 @@ import json
 import re
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import cast, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 
 from app import assets as ledger
 from app import netmap
 from app.assets import Actor
 from app.collectors import snmp
-from app.collectors.base import Neighbour, Table
-from app.models import Asset, MapView, Relationship
+from app.collectors.base import Neighbour, Observed, Table
+from app.models import Asset, MapView, Relationship, SourceRecord
 from tests.fake_snmp import COMMUNITY, FakeSnmp
 from tests.test_assets import add
 from tests.test_matching import CARD, thing
@@ -616,3 +617,245 @@ def test_the_answers_of_two_real_switches(db, make, say):
         frozenset(("mgmt0", "0/11")),
     }
     assert db.scalar(select(Relationship.kind).limit(1)) == "connected_to"
+
+
+# ---- clients, and what is folded away ----
+
+
+@pytest.fixture
+def unifi(db, make, say):
+    """A console with a switch and an access point, and these clients: (card, name, device,
+    port), without a port by Wi-Fi."""
+    source = make("console", "unifi", url="https://192.0.2.1")
+    switch = box("access", 1, near("Port 3", "hall", "", 2), near("Port 9", "core", "7", 3))
+    switch.external_id = "sw"
+    hall = box("hall", 2)
+    hall.external_id = "ap"
+
+    def run(*clients, also=()) -> None:
+        listed = [
+            Observed(
+                f"client:{CARD}{card}",
+                "found",
+                name,
+                facts=[("Name", name), ("Address", "192.0.2.77"), ("MAC address", f"{CARD}{card}")],
+                behind={"device": device, "port": port, "wireless": not port},
+            )
+            for card, name, device, port in clients
+        ]
+        say(source, switch, hall, *also, *listed)
+
+    return run
+
+
+def with_clients(db) -> list[tuple[str, str, str, str]]:
+    db.expire_all()
+    return sorted(
+        (one.a.name, one.a_port, one.b.name, one.note)
+        for one in netmap.build(db, clients=True).lines
+        if one.how == "client"
+    )
+
+
+def test_clients_are_on_the_map_for_who_wants_them(db, unifi, viewer, editor):
+    unifi((8, "phone", "ap", ""), (9, "printer", "sw", "Port 5"))
+    page = viewer.get("/map").text
+    assert re.search(r'name="clients" value="yes"[^>]*aria-pressed="false">Clients<', page)
+    assert "printer" not in page and "legend-client" not in page
+    assert viewer.submit("/map/clients", clients="yes").headers["location"] == "/map"
+    page = viewer.get("/map").text
+    assert re.search(r'name="clients" value="no"[^>]*aria-pressed="true">Clients<', page)
+    assert '<a href="/sources/1">printer</a> <span class="dim">192.0.2.77, ' in page
+    # They are no neighbours that nobody could match.
+    assert page.count("Not recorded</span>") == 1, "only the core"
+    nodes = {node["name"]: node for node in drawn(viewer)["nodes"]}
+    ids = {name: node["id"] for name, node in nodes.items()}
+    assert nodes["phone"]["on"] == ids["hall"] and nodes["printer"]["on"] == ids["access"]
+    assert nodes["phone"]["type"] == "Client" and "on" not in nodes["hall"]
+    by_wifi = {line["to"]: line.get("wireless") for line in drawn(viewer)["lines"]}
+    assert by_wifi[ids["phone"]] == "yes" and by_wifi[ids["printer"]] is None
+    assert with_clients(db) == [
+        ("access", "Port 5", "printer", "Told by console, by cable"),
+        ("hall", "", "phone", "Told by console, by Wi-Fi"),
+    ]
+    # Everyone chooses for themselves, and an export has the cables only.
+    assert "printer" not in editor.get("/map").text
+    assert all(line.how != "client" for line in netmap.build(db).lines)
+    viewer.submit("/map/clients", clients="no")
+    assert "printer" not in viewer.get("/map").text
+
+
+def test_a_client_that_left_is_not_on_the_map(db, unifi):
+    unifi((8, "phone", "ap", ""), (9, "printer", "sw", "Port 5"))
+    unifi((9, "printer", "sw", "Port 6"))
+    assert [row[:3] for row in with_clients(db)] == [("access", "Port 6", "printer")]
+
+
+def test_a_client_that_is_recorded_is_there_once(db, unifi, editor):
+    unifi((8, "phone", "ap", ""), (3, "core", "sw", "Port 9"), (6, "laptop", "ap", ""))
+    laptop = add(editor, "Carol's laptop", mac_address=f"{CARD}6")
+    found = netmap.build(db, clients=True)
+    # The core is a neighbour that the switch names already.
+    assert [node.name for node in found.nodes] == [
+        "access",
+        "Carol's laptop",
+        "core",
+        "hall",
+        "phone",
+    ]
+    assert found.loose == [] and [one.name for one in netmap.build(db).loose] == ["Carol's laptop"]
+    editor.submit("/map/clients", clients="yes")
+    page = editor.get("/map").text
+    assert f'href="/assets/{laptop}">Carol&#39;s laptop</a>' in page
+    # One that has a cable as well keeps that, and is no client of the access point only.
+    editor.submit(
+        f"/assets/{laptop}/links/new",
+        kind="connected_to",
+        other=str(db.scalar(select(Asset.id).where(Asset.name == "access"))),
+    )
+    found = netmap.build(db, clients=True)
+    assert f"a{laptop}" not in found.guests
+    assert ("hall", "", "Carol's laptop", "Told by console, by Wi-Fi") in with_clients(db)
+
+
+def test_a_card_that_two_have_is_no_client(db, make, say, unifi):
+    card = ("mac", f"{CARD}6")
+    clones = [thing(one, ("uuid", one), card, key=one, kind="vm") for one in ("web", "web-copy")]
+    say(make("xo", "xo", url="https://xo.example.com"), *clones)
+    unifi((6, "laptop", "ap", ""))
+    assert with_clients(db) == []
+
+
+def test_a_virtual_machine_that_is_a_client_is_its_host(db, make, say, unifi):
+    ids = ("mac", f"{CARD}7")
+    host = box("host", 5)
+    say(make("xo"), host, thing("vm", ids, key="vm", kind="vm", links={("runs_on", "self")}))
+    unifi((7, "vm", "sw", "Port 5"))
+    assert [row[:3] for row in with_clients(db)] == [("access", "Port 5", "host")]
+
+
+def test_a_client_behind_a_switch_of_another_maker(db, make, say, unifi):
+    core, other = make("core"), make("other")
+
+    def tell(*seen) -> None:
+        say(core, box("core", 3, near("7", "access", "Port 9", 1), seen=seen))
+
+    clients = (8, "phone", "ap", ""), (9, "printer", "sw", "Port 9")
+    tell((9, "12"), (1, "7"))
+    unifi(*clients)
+    behind = "Told by console, by cable behind Port 9 of access"
+    assert with_clients(db)[1] == ("hall", "", "phone", "Told by console, by Wi-Fi")
+    assert with_clients(db)[0] == ("core", "12", "printer", behind)
+    # It was seen there lately, or it has moved: then only the switch is certain.
+    tell((9, "12"), (9, "13"), (1, "7"))
+    assert with_clients(db)[0] == ("core", "", "printer", behind)
+    tell((9, "7"), (1, "7"))
+    assert with_clients(db)[0] == ("core", "", "printer", behind)
+    # And once more behind the next.
+    say(core, box("core", 3, near("7", "access", "Port 9", 1), near("12", "far", "1", 4)))
+    say(other, box("far", 4, near("1", "core", "12", 3), seen=[(9, "2"), (3, "1")]))
+    say(
+        core,
+        box(
+            "core", 3, near("7", "access", "Port 9", 1), near("12", "far", "1", 4), seen=[(9, "12")]
+        ),
+    )
+    assert with_clients(db)[0][:3] == ("far", "2", "printer")
+
+
+def test_a_client_beside_a_device_that_is_only_suggested(db, make, say, unifi):
+    """There can be something in between that nobody knows of."""
+    say(make("nas"), box("nas", 5))
+    unifi((9, "printer", "sw", "Port 5"))
+    db.execute(
+        update(SourceRecord)
+        .where(SourceRecord.external_id == "sw")
+        .values(
+            raw=SourceRecord.raw.op("||")(
+                cast(
+                    {
+                        "tables": [
+                            {
+                                "title": "MAC addresses seen",
+                                "columns": ["VLAN", "MAC address", "Port"],
+                                "rows": [["1", f"{CARD}5", "Port 5"], ["1", f"{CARD}9", "Port 5"]],
+                            }
+                        ]
+                    },
+                    JSONB,
+                )
+            )
+        )
+    )
+    db.commit()
+    assert ("access", "Port 5", "nas", "", "suggested") in lines(db)
+    assert [row[:3] for row in with_clients(db)] == [("access", "Port 5", "printer")]
+
+
+def test_the_tree_is_the_same_with_and_without_clients(db, unifi, viewer):
+    unifi((8, "phone", "ap", ""), (9, "printer", "sw", "Port 5"))
+    viewer.submit("/map/layout", layout="tree")
+    before = drawn(viewer)["tree"]
+    viewer.submit("/map/clients", clients="yes")
+    assert drawn(viewer)["tree"] == before and len(before) == 3
+
+
+def test_an_access_point_that_is_connected_to_nothing_else(db, make, say, viewer):
+    source = make("console", "unifi", url="https://192.0.2.1")
+    behind = {"device": "self", "port": "", "wireless": True}
+    facts = [("MAC address", f"{CARD}8")]
+    phone = Observed("client", "found", "phone", facts=facts, behind=behind)
+    say(source, box("hall", 2), phone)
+    page = viewer.get("/map").text
+    assert "No connections are known yet" in page and ">Clients</button>" in page
+    assert "with <strong>Clients</strong> on" in page
+    viewer.submit("/map/clients", clients="yes")
+    viewer.submit("/map/layout", layout="tree")
+    assert hangs(db, viewer) == [("hall", "")]
+
+
+def test_the_button_needs_something_that_tells_of_clients(db, lab, viewer):
+    lab(box("core", 1, near("1", "nas", "9", 2)), box("nas", 2))
+    assert ">Clients</button>" not in viewer.get("/map").text
+    viewer.submit("/map/clients", clients="yes")
+    assert "No clients to show." in viewer.get("/map").text
+
+
+def test_the_clients_of_a_device_have_a_place_together(db, unifi, viewer):
+    unifi((8, "phone", "ap", ""))
+    hall = f"a{db.scalar(select(Asset.id).where(Asset.name == 'hall'))}"
+    places = {f"clients {hall}": [5, 6], hall: [1, 2], "clients a999": [3, 4]}
+    viewer.submit("/map/places", layout="tree", places=json.dumps(places))
+    viewer.submit("/map/layout", layout="tree")
+    assert drawn(viewer)["places"] == {hall: [1, 2]}
+    viewer.submit("/map/clients", clients="yes")
+    assert drawn(viewer)["places"] == {hall: [1, 2], f"clients {hall}": [5, 6]}
+
+
+def test_what_is_folded_stays_folded_for_that_person(db, unifi, viewer, editor):
+    unifi()
+    access = f"a{db.scalar(select(Asset.id).where(Asset.name == 'access'))}"
+
+    def fold(shut: str, layout: str = "tree", key: str = access) -> int:
+        return viewer.submit("/map/fold", layout=layout, key=key, shut=shut).status_code
+
+    assert fold("no") == 204 and db.scalar(select(MapView)) is None
+    assert fold("yes") == 204
+    for browser in (viewer, editor):
+        browser.submit("/map/layout", layout="tree")
+    assert drawn(viewer)["folded"] == [access] and drawn(editor)["folded"] == []
+    assert not re.search(r'id="map-arrange-button" hidden', viewer.get("/map").text)
+    # Each arrangement has its own, and moving something does not open them.
+    viewer.submit("/map/layout", layout="rack-tree")
+    assert drawn(viewer)["folded"] == []
+    viewer.submit("/map/layout", layout="tree")
+    viewer.submit("/map/places", layout="tree", places=json.dumps({access: [1, 2]}))
+    assert drawn(viewer)["folded"] == [access] and drawn(viewer)["places"] == {access: [1, 2]}
+    assert fold("no") == 204
+    assert drawn(viewer)["folded"] == [] and drawn(viewer)["places"] == {access: [1, 2]}
+    fold("yes")
+    viewer.submit("/map/arrange", layout="tree")
+    assert drawn(viewer)["folded"] == [] and drawn(viewer)["places"] == {}
+    # Nothing that there is.
+    assert fold("yes", layout="cables") == fold("yes", key="a999") == fold("maybe") == 400
+    assert viewer.submit("/map/clients", clients="").status_code == 400

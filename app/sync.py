@@ -347,7 +347,7 @@ def _apply(
             if listed := item.listed_parts | set(record.raw.get("listed", ())):
                 raw["listed"] = sorted(listed)
         else:
-            raw = {}
+            raw = {"behind": item.behind} if item.behind else {}
         raw |= {
             "kind": item.kind,
             "name": _tidy(item.name),

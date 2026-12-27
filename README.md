@@ -81,7 +81,8 @@ tried on a real device yet: the [guide](docs) of each says what it was tested wi
 - Record physical devices, virtual machines, networks, storage and racks by
   hand, with a device's parts and the links between things.
 - Draw a [map of the network](docs/network-map.md) from the cables that switches
-  report, and show what is in each [rack](docs/racks.md), from the front and the back.
+  report, with the clients of a UniFi console if you want them, and show what is in
+  each [rack](docs/racks.md), from the front and the back.
 - See who changed what and when, for one asset or for everything in a range of
   dates.
 - Export everything to Excel, however much it is, or make a PDF report to print and keep, with what
@@ -115,8 +116,8 @@ real.
 | What network discovery found, with every way that fits it | Two records that look like the same thing, for someone to decide |
 | ![The Export page, with choices for what goes in, buttons for an Excel file and a PDF, and two files that are ready](docs/images/export-light.png) | ![Two pages of an exported PDF: its front page with the contents, and a server with its parts](docs/images/export-pdf-light.png) |
 | Choosing what goes in an export, with the files of the last 24 hours | Two pages of the PDF report it makes |
-| ![The network map, with two switches in the middle, the devices around them and the port at each end of a cable](docs/images/network-map-light.png) | ![The network map as a tree, from a switch at the top down to the devices that are connected to it](docs/images/network-map-tree-dark.png) |
-| The network map, with a dashed line where a connection is only suggested | The same map as a tree, which can also follow the order of the racks |
+| ![The network map, with two switches in the middle, the devices around them and the port at each end of a cable](docs/images/network-map-light.png) | ![The network map as a tree, from a switch at the top down to the devices and clients that are connected to it](docs/images/network-map-tree-dark.png) |
+| The network map, with a dashed line where a connection is only suggested | The same map as a tree, with the clients shown. It can also follow the order of the racks |
 | ![A rack with its front and its back beside each other, and the devices and panels in their units](docs/images/racks-dark.png) | ![The Updates page, with the new version, the commands to update and the release notes](docs/images/updates-dark.png) |
 | What is on the front and the back of each rack | A new version is out, and how to update to it |
 | ![The account page, with a passkey and an authenticator app that were added, and when each was last used](docs/images/mfa-light.png) | ![The page after the password, asking for a code from an authenticator app](docs/images/mfa-sign-in-dark.png) |

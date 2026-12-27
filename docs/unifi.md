@@ -49,6 +49,7 @@ UniFi console**. Or, as an admin:
   name, address, network card, and the port or access point. They do not become assets by themselves, because phones and guests come
   and go. Each has buttons to record it. One that is recorded already, by its network
   card, is listed apart. A client that has left stays in the list for a while, greyed out.
+  The [network map](network-map.md#clients) shows them too, with **Clients** on.
 
 Connections by VPN are left out: they have no network card to know them by.
 

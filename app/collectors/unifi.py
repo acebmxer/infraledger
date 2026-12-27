@@ -625,7 +625,8 @@ class _Site:
             if not card or card in self.names:
                 continue
             told = more[card]
-            behind = self.names.get(self.cards.get(_text(row.get("uplinkDeviceId")), ""), "")
+            uplink = self.cards.get(_text(row.get("uplinkDeviceId")), "")
+            behind = self.names.get(uplink, "")
             port = _port(told.get("sw_port"))
             wired = _text(row.get("type")) == "WIRED"
             where = f"{port} of {behind}" if wired and port and behind else behind
@@ -640,4 +641,7 @@ class _Site:
                 ("Maker", "" if made_up(card) else _text(told.get("oui"))),
                 ("Ports", ", ".join(filter(None, ["By cable" if wired else "By Wi-Fi", where]))),
             ]
+            if behind:
+                port = port if wired else ""
+                found.behind = {"device": uplink, "port": port, "wireless": not wired}
             self.listing.objects.append(found)

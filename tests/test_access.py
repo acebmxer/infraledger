@@ -20,6 +20,8 @@ VIEWER = {
     ("GET", "/changes"),
     ("GET", "/map"),
     ("POST", "/map/arrange"),
+    ("POST", "/map/clients"),
+    ("POST", "/map/fold"),
     ("POST", "/map/layout"),
     ("POST", "/map/places"),
     ("GET", "/racks"),

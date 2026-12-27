@@ -76,12 +76,14 @@ class User(Base):
     created_at: Mapped[dt.datetime] = _now()
     # How the network map was arranged when this person last chose (app/netmap.py, LAYOUTS).
     map_layout: Mapped[str] = mapped_column(server_default="cables")
+    # Whether the network map has the clients too.
+    map_clients: Mapped[bool] = mapped_column(server_default=text("false"))
     # Chose "Not now" where the overview recommends multi-factor authentication.
     mfa_later: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class MapView(Base):
-    """Where one person put things on the network map, in one of its layouts."""
+    """How one person left the network map, in one of its layouts."""
 
     __tablename__ = "map_views"
 
@@ -89,8 +91,10 @@ class MapView(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
     )
     layout: Mapped[str] = mapped_column(primary_key=True)
-    # Key of a node of the map: its [x, y].
+    # Key of a node of the map, or of the clients of one: its [x, y].
     places: Mapped[dict[str, Any]]
+    # Keys of the nodes of which the branch is folded away, each with true.
+    folded: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
 
 
 class UserSession(Base):

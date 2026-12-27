@@ -415,6 +415,7 @@ form:has(#kind option:not([value="patch"]):checked) .only-patch { display: none;
 .legend { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; letter-spacing: normal; text-transform: none; }
 .legend-line { width: 26px; border-top: 2px solid var(--text-3); }
 .legend-dashed { margin-left: 12px; border-top: 2px dashed var(--warn); }
+.legend-client { margin-left: 12px; border-top-width: 1px; }
 
 /* ---- wide windows: things stand beside each other instead of stretching ---- */
 

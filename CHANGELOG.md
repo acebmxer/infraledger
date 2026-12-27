@@ -12,6 +12,12 @@ what changes in it.
 
 ### Added
 
+- **The network map can show clients.** The new button **Clients** adds the phones, laptops and
+  other clients that a UniFi console lists, each at the switch port or access point that it uses.
+  It is off at first, and your choice is remembered. A client that is recorded already is shown as
+  that device, and one behind a switch of another maker is shown at that switch. They appear after
+  the next sync of the UniFi source. This changes the database, so make a
+  [backup](docs/backup.md) before the update (#55).
 - **The page of a source shows what each further way adds.** **Where each detail comes from**, and
   **Together** in a connection test, now also list the descriptions of ports, when the device was
   last started, every other list such as **IP addresses seen**, and single details such as the
@@ -29,6 +35,8 @@ what changes in it.
 
 ### Changed
 
+- **Folded branches of the network map stay folded** when you open it again, also on another
+  computer, for each person and each of the two trees. **Arrange again** opens them (#55).
 - **A PDF is now a report to keep.** It has devices with their main parts, virtual machines and what
   they run on, networks, storage, racks, cabling, firewall and SSH rules, backup jobs, and the domain
   with its accounts and administrators. Software, services, the status of ports and all other details
