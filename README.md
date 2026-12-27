@@ -181,7 +181,8 @@ image is not built for ARM, such as a Raspberry Pi.
    **Sync now**: what was found is under **Assets**.
 
 The other settings are in `docker-compose.yml`, each with an explanation: the name in
-the certificate, your own certificate or a reverse proxy, and how long a sign-in lasts.
+the certificate, your own certificate, and how long a sign-in lasts. To open InfraLedger at a name
+of its own without the browser's warning, put it [behind a reverse proxy](docs/reverse-proxy.md).
 
 **Updating** to the newest version, from the same folder. Make a [backup](docs/backup.md) first: an
 update can change the database, and an older version cannot use it after that.

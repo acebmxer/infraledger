@@ -12,6 +12,11 @@ what changes in it.
 
 ### Added
 
+- **A guide for running InfraLedger [behind a reverse proxy](docs/reverse-proxy.md)**, for any
+  proxy, with examples for nginx, Caddy and Traefik: how the proxy reaches InfraLedger, what to fill
+  in at `INFRALEDGER_TRUSTED_PROXIES`, how to keep others from going past the proxy, and what the
+  usual errors mean. The sample `docker-compose.yml`, the README and the guide for multi-factor
+  authentication lead to it (#59).
 - **The network map can show clients.** The new button **Clients** adds the phones, laptops and
   other clients that a UniFi console lists, each at the switch port or access point that it uses.
   It is off at first, and your choice is remembered. A client that is recorded already is shown as

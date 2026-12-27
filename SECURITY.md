@@ -36,9 +36,10 @@ systems on it, which makes it a target worth protecting.
 - Failed sign-ins are limited per address, whichever account they are for, and over
   IPv6 per network (/64). Wrong passwords are also limited per account, from all addresses
   together. A browser that signed in to the account before has tries of its own, so someone
-  else's guesses do not keep it out. They can keep out a new browser for as long as they go on. Behind a reverse proxy, name the proxy in
-  `INFRALEDGER_TRUSTED_PROXIES`, or all visitors share one limit, and let nothing
-  but the proxy reach the port, as `docker-compose.yml.example` says.
+  else's guesses do not keep it out. They can keep out a new browser for as long as they go on.
+  Behind a reverse proxy, name the proxy in `INFRALEDGER_TRUSTED_PROXIES`, or all visitors share
+  one limit. With `INFRALEDGER_TLS: "proxy"`, let nothing but the proxy reach the port.
+  [The guide](docs/reverse-proxy.md) says how.
 - HTTPS is on by default, with a certificate InfraLedger makes itself or your
   own. `INFRALEDGER_TLS=off` sends passwords unencrypted.
 - The first account needs a code from the web container's log.

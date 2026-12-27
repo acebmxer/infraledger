@@ -34,8 +34,8 @@ cannot be met.
   short one.
 - **HTTPS with a certificate that the browser trusts.** The certificate that InfraLedger makes
   for itself is not trusted, also not after you choose to continue past the warning. Use a
-  certificate of your own or a reverse proxy: the settings are in `docker-compose.yml`, at
-  `INFRALEDGER_TLS`.
+  [reverse proxy](reverse-proxy.md), or a certificate of your own: the settings for that are in
+  `docker-compose.yml`, at `INFRALEDGER_TLS_CERT`.
 - **The same name every time.** A key that was added at one name does not work at another.
 
 A passkey can be on the computer, on a phone, or in a password manager with an extension for the
