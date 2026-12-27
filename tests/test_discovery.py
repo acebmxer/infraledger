@@ -90,7 +90,9 @@ def pretend(monkeypatch):
     async def name(address: str) -> str:
         return ""
 
-    async def ask(addresses, *, everyone=True):
+    async def ask(addresses, *, everyone=True, only=()):
+        if only:
+            return {}  # for the logins, in tests/test_tries.py
         there.asked = list(addresses)
         return there.heard
 
@@ -203,6 +205,31 @@ def test_a_card_with_two_addresses_is_not_listed_once_more(pretend):
     found = look(seen=seen)
     assert set(found) == {"192.0.2.1", "192.0.2.2"}
     assert {facts["Name"] for facts in found.values()} == {"pc"}
+
+
+def test_ipv6_that_others_know(pretend):
+    pretend.open["192.0.2.1"] = {80: True}
+    card = "3c:ec:ef:30:00:0{}".format
+    seen = [
+        discovery.Seen("192.0.2.1", card(1), by="switch"),
+        discovery.Seen("2001:db8::9", card(1), by="switch"),
+        discovery.Seen("2001:db8::3eec:efff:fe30:1", card(1), by="switch"),
+        # Only known with IPv6: whether it is in these ranges, nobody knows.
+        discovery.Seen("2001:db8::7", card(2), "lamp", by="switch"),
+        discovery.Seen("2001:db8::8", "", "core", by="switch"),
+        # Its IPv4 address is in another network.
+        discovery.Seen("198.51.100.7", card(3), by="switch"),
+        discovery.Seen("2001:db8::5", card(3), by="switch"),
+        *(discovery.Seen(f"2001:db8::a{n}", card(4), by="switch") for n in range(9)),
+    ]
+    found = look(seen=seen)
+    assert set(found) == {"192.0.2.1", card(2), "2001:db8::8", card(4)}
+    # The one that stays comes first.
+    assert found["192.0.2.1"]["IPv6 addresses"] == "2001:db8::3eec:efff:fe30:1, 2001:db8::9"
+    assert found[card(2)]["Address"] == "2001:db8::7" and not found[card(2)]["IPv6 addresses"]
+    assert found["2001:db8::8"]["Name"] == "core"
+    assert found[card(4)]["Address"] == "2001:db8::a0"
+    assert found[card(4)]["IPv6 addresses"] == "2001:db8::a1, 2001:db8::a2, 2001:db8::a3"
 
 
 def test_an_ssh_server_speaks_first(monkeypatch):

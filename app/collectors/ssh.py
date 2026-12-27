@@ -40,6 +40,8 @@ from app.collectors.values import (
 os.environ.setdefault("LOGNAME", "infraledger")
 
 SELF = "self"
+# What it can read, as "uname" names them.
+SYSTEMS = ("Linux", "FreeBSD")
 _CONNECT = 15
 _COMMAND = 60
 _LARGEST = 8 * 1024 * 1024
@@ -280,11 +282,20 @@ class Client:
         except (OSError, asyncssh.Error) as exc:
             raise CollectorError(f"{self.where} cannot be reached over SSH: {exc}.") from exc
 
+    async def greet(self) -> tuple[str, str]:
+        """Signs in and asks only for its system and its name, for a network discovery."""
+        async with await self._connect() as line:
+            try:
+                told = (await self._run(line, "uname -sn")).out.split()
+            except (OSError, asyncssh.Error) as exc:
+                raise CollectorError(f"The connection to {self.where} was lost.") from exc
+        return (told[0], told[1]) if len(told) == 2 else ("", "")
+
     async def _fetch(self) -> _Answers:
         async with await self._connect() as line:
             try:
                 name = (await self._run(line, "uname -s")).out.strip()
-                if name not in ("Linux", "FreeBSD"):
+                if name not in SYSTEMS:
                     # Anything but a single word is the complaint of a system without uname.
                     runs = (
                         f"runs {name}"
@@ -436,20 +447,20 @@ class HostKey:
     kind: str
 
 
-def fetch_key(host: str, port: int) -> HostKey:
+async def host_key(host: str, port: int) -> HostKey:
     """The host key the computer shows. No login is sent to it."""
-
-    async def ask() -> asyncssh.SSHKey | None:
-        async with asyncio.timeout(_CONNECT):
-            return await asyncssh.get_server_host_key(host, port, config=None)
-
     try:
-        key = asyncio.run(ask())
+        async with asyncio.timeout(_CONNECT):
+            key = await asyncssh.get_server_host_key(host, port, config=None)
     except (OSError, asyncssh.Error) as exc:
         raise CollectorError(f"No host key could be read from {host} port {port}.") from exc
     if key is None:
         raise CollectorError(f"No host key could be read from {host} port {port}.")
     return describe(key.export_public_key().decode("ascii"))
+
+
+def fetch_key(host: str, port: int) -> HostKey:
+    return asyncio.run(host_key(host, port))
 
 
 def describe(line: str) -> HostKey:

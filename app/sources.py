@@ -35,6 +35,7 @@ from app.collectors import (
     proxmox,
     ssh,
     tls,
+    tries,
     unifi,
     vmware,
     xo,
@@ -302,6 +303,8 @@ KINDS = {
     ),
 }
 
+# In the form of a network discovery, before the ID of a login that it tries.
+TRY = "try_"
 # In the form, for a way that is read without a login.
 NO_LOGIN = "none"
 
@@ -333,7 +336,7 @@ FORGET_DAYS = 30
 # When more than this many would be retired at once, and more than this share, a person decides.
 _HOLD_NUMBER = 3
 _HOLD_SHARE = 0.2
-_MAX_NAME = 100
+MAX_NAME = 100
 _MAX_DAYS = 3650
 _TOKEN_WARNING = dt.timedelta(days=14)
 # Of a source that was removed: after every other one.
@@ -343,6 +346,10 @@ _LAST_RANK = 10_000
 def listed() -> Select:
     """The sources that there are, by name: all but those that were removed."""
     return select(Source).where(Source.removed_at.is_(None)).order_by(func.lower(Source.name))
+
+
+def named(db: Session, name: str) -> Source | None:
+    return db.scalar(listed().where(func.lower(Source.name) == name.lower()))
 
 
 def collector(source: Source) -> ModuleType:
@@ -357,7 +364,8 @@ def opening(
     if source.kind == "device":
         return partial(device.Client, [_line(source, way, settings) for way in source.ways])
     if source.kind == "discovery":
-        return partial(discovery.connect, source.settings | {"seen": seen_by_others(db)}, {})
+        given = source.settings | {"seen": seen_by_others(db)} | _to_try(db, source, settings)
+        return partial(discovery.connect, given, {})
     given: dict[str, str] = {}
     if source.credential_id is not None:
         given = _login(db.get_one(Credential, source.credential_id), settings)
@@ -418,6 +426,57 @@ def _login(login: Credential, settings: Settings) -> dict[str, str]:
         raise CollectorError(
             f"The stored login {login.name} cannot be opened with the current key file."
         ) from exc
+
+
+# ---- the logins that a network discovery tries ----
+
+
+def _to_try(db: Session, source: Source, settings: Settings) -> dict[str, object]:
+    """What it needs for that: nothing, unless an admin chose some."""
+    if not source.logins:
+        return {}
+    logins, problems = [], []
+    for one in sorted(source.logins, key=lambda one: tries.KINDS.index(one.kind)):
+        try:
+            logins.append(tries.Login(str(one.id), one.name, one.kind, _login(one, settings)))
+        except CollectorError as exc:
+            problems.append(str(exc))
+    return {
+        "logins": logins,
+        "tried": _tried(db, source),
+        "read": _Used(db).places(db),
+        "at": utcnow().isoformat(),
+        "problems": problems,
+    }
+
+
+def _tried(db: Session, source: Source) -> dict[str, dict[str, Any]]:
+    """How it ended when the logins were tried before, for those that did not change since and
+    where something was found."""
+    before = source.status.get("tried")
+    if not before:
+        return {}
+    changed = {str(one.id): one.changed_at for one in source.logins}
+    last = dt.datetime.fromisoformat(source.status["tried_at"])
+
+    def counts(login_id: str, at: dt.datetime) -> bool:
+        return login_id in changed and changed[login_id] <= at
+
+    records = db.scalars(select(SourceRecord.raw).where(SourceRecord.source_id == source.id))
+    there = {dict(raw["facts"]).get("Address") for raw in records}
+    return {
+        address: {
+            "card": one["card"],
+            "refused": {
+                login_id: at
+                for login_id, at in one["refused"].items()
+                if counts(login_id, dt.datetime.fromisoformat(at))
+            },
+            "accepted": [login_id for login_id in one["accepted"] if counts(login_id, last)],
+        }
+        for address, one in before.items()
+        if address in there
+    }
 
 
 # ---- the ways of a device ----
@@ -494,6 +553,7 @@ def waiting_source(db: Session, source: Source) -> str:
 def try_again(source: Source) -> None:
     """A person asked for it, so logins that were refused are tried too."""
     forget_refusal(source)
+    source.status = {key: value for key, value in source.status.items() if key != "tried"}
     for way in source.ways:
         way.refusals = 0
 
@@ -586,6 +646,8 @@ def sign_ins(source: Source) -> set[tuple[object, ...]]:
     if source.credential_id:
         where = (given.get(key) for key in ("url", "host", "port", "secure"))
         found.add((source.credential_id, *where))
+    # A search sends each of these to whatever it finds in these ranges.
+    found |= {(login.id, given["ranges"]) for login in source.logins}
     return found
 
 
@@ -739,6 +801,18 @@ def _chosen_login(db: Session, chosen: str, kinds: Sequence[str]) -> Credential:
     return login
 
 
+def _check_tries(db: Session, given: Mapping[str, str]) -> list[Credential]:
+    """The logins that were ticked for a network discovery to try."""
+    ticked = [key.removeprefix(TRY) for key in given if key.startswith(TRY)]
+    logins = [_chosen_login(db, one, tries.KINDS) for one in ticked]
+    if sum(login.kind == "ssh_key" for login in logins) > tries.MOST_KEYS:
+        raise SourceError(
+            f"Choose {tries.MOST_KEYS} SSH keys at most. Many computers lock out who fails more "
+            "often than that."
+        )
+    return logins
+
+
 def _check_system(way: Way, chosen: str, login: Credential | None) -> str:
     if not way.choices or login is None:
         return ""
@@ -822,9 +896,9 @@ def _days(given: Mapping[str, str], key: str) -> int | None:
 def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
     """Put a submitted form's values on ``source``, or refuse them all."""
     name = given.get("name", "").strip()
-    if not 1 <= len(name) <= _MAX_NAME:
-        raise SourceError(f"A name needs 1 to {_MAX_NAME} characters.")
-    taken = db.scalar(listed().where(func.lower(Source.name) == name.lower()))
+    if not 1 <= len(name) <= MAX_NAME:
+        raise SourceError(f"A name needs 1 to {MAX_NAME} characters.")
+    taken = named(db, name)
     if taken is not None and taken is not source:
         raise SourceError(f"There is already a source named {name}.")
     kind = KINDS[source.kind]
@@ -833,6 +907,7 @@ def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
     if kind.logins:
         login = _chosen_login(db, given.get("credential_id", ""), kind.logins)
     ways = _check_ways(db, source, given) if source.kind == "device" else {}
+    to_try = _check_tries(db, given) if source.kind == "discovery" else []
     interval = given.get("interval_minutes", "")
     if interval not in map(str, INTERVALS):
         raise SourceError("Choose how often to sync from the list.")
@@ -853,6 +928,7 @@ def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
         _set_ways(source, ways, moved=not same)
     source.name, source.settings = name, changed
     source.credential_id = login.id if login else None
+    source.logins = to_try
 
 
 def create(db: Session, kind: str, given: Mapping[str, str]) -> Source:
@@ -970,7 +1046,7 @@ def remove(db: Session, source: Source, actor: ledger.Actor) -> bool:
         return False
     forget_refusal(source)
     source.removed_at, source.enabled, source.live_since = utcnow(), False, None
-    source.credential_id, source.rank = None, _LAST_RANK
+    source.credential_id, source.rank, source.logins = None, _LAST_RANK, []
     for way in source.ways:
         _stop_reading(way)
     db.execute(sql_delete(SyncRun).where(SyncRun.source_id == source.id, SyncRun.state == "queued"))
@@ -1290,6 +1366,17 @@ class Found(NamedTuple):
     kinds: tuple[Suggestion, ...] = ()
     # The source of the kind "device" that reads it already.
     reader: int | None = None
+    # Its IPv6 addresses, besides the address above.
+    sixes: str = ""
+    # By way, the ID of the stored login that it accepted there.
+    accepts: Mapping[str, str] = {}
+    # What its SSH server showed then.
+    host_key: str = ""
+
+    @property
+    def lets_in(self) -> str:
+        """In words, where it accepted a stored login."""
+        return ", ".join(sorted(WAYS[way].label for way in self.accepts if way in WAYS))
 
 
 class _Used:
@@ -1332,6 +1419,30 @@ class _Used:
         """The ways and kinds in use, and the source that reads it as a device."""
         used = set().union(*(self._used.get(key, ()) for key in keys))
         return used, next((self._readers[key] for key in keys if key in self._readers), None)
+
+    def places(self, db: Session) -> dict[str, list[str]]:
+        """The ways of devices in use, by address, name and network card, for app/collectors/
+        tries.py. A device that is read counts with all of its addresses."""
+        found: dict[str, set[str]] = defaultdict(set)
+        ids = [key for key in self._used if isinstance(key, int)]
+        for key, ways in self._used.items():
+            if isinstance(key, str):
+                found[key.lower()] |= ways
+        told = select(
+            Asset.id, Asset.shown["ip_address"].astext, Asset.shown["mac_address"].astext
+        ).where(Asset.id.in_(ids))
+        cards = (
+            select(SourceRecord.asset_id, Identifier.value)
+            .join(SourceRecord, SourceRecord.id == Identifier.source_record_id)
+            .where(Identifier.kind == "mac", SourceRecord.gone_at.is_(None))
+            .where(SourceRecord.asset_id.in_(ids))
+        )
+        for asset_id, *all_of_it in (*db.execute(told), *db.execute(cards)):
+            for key in ", ".join(filter(None, all_of_it)).split(", "):
+                found[key] |= self._used[asset_id]
+        return {
+            key: sorted(ways & WAYS.keys()) for key, ways in found.items() if ways & WAYS.keys()
+        }
 
 
 def _suggest(
@@ -1394,11 +1505,13 @@ def found_devices(db: Session, records: Sequence[SourceRecord]) -> dict[str, lis
         facts = dict(record.raw["facts"])
         card = facts.get("MAC address", "")
         address = facts.get("Address") or ("" if card else record.external_id)
-        name = facts.get("Name", "")
+        name, sixes = facts.get("Name", ""), facts.get("IPv6 addresses", "")
+        accepts = facts.get("Accepts", "")
         if card and "Ways" not in facts:
             owner = owners.get(card)  # a controller always knows it
         else:
-            owner = owners.get(address) or owners.get(card) or owners.get(name.lower())
+            keys = (address, card, *sixes.split(", "), name.lower())
+            owner = next((owners[key] for key in keys if key and key in owners), None)
         asset = owner[0].removeprefix("/assets/") if owner else ""
         there, reader = used.there(address, name.lower(), int(asset) if asset.isdigit() else None)
         fitting, ways, kinds = _suggest(facts.get("Ways", ""), address, there)
@@ -1416,14 +1529,17 @@ def found_devices(db: Session, records: Sequence[SourceRecord]) -> dict[str, lis
                 ways,
                 kinds,
                 reader,
+                sixes,
+                dict(one.split(":", 1) for one in accepts.split(",") if one),
+                facts.get("Host key", ""),
             )
         )
     for rows in result.values():
-        rows.sort(key=lambda one: (not one.address, _in_order(one.address), one.name.lower()))
+        rows.sort(key=lambda one: (not one.address, in_order(one.address), one.name.lower()))
     return result
 
 
-def _in_order(address: str) -> tuple[int, int]:
+def in_order(address: str) -> tuple[int, int]:
     """IPv4 before IPv6, and each by number."""
     found = ipaddress.ip_address(address) if address else ipaddress.ip_address(0)
     return found.version, int(found)

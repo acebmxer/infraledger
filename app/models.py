@@ -16,12 +16,14 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Column,
     Date,
     DateTime,
     ForeignKey,
     Identity,
     Index,
     MetaData,
+    Table,
     UniqueConstraint,
     func,
     text,
@@ -203,6 +205,15 @@ class Credential(Base):
     changed_by: Mapped[str]
 
 
+# The stored logins that a network discovery tries on what it finds.
+source_logins = Table(
+    "source_logins",
+    Base.metadata,
+    Column("source_id", ForeignKey("sources.id", ondelete="CASCADE"), primary_key=True),
+    Column("credential_id", ForeignKey("credentials.id", ondelete="RESTRICT"), primary_key=True),
+)
+
+
 class Source(Base):
     """One configured connection: one Xen Orchestra, one switch, one domain."""
 
@@ -235,6 +246,10 @@ class Source(Base):
     # Only a device has these.
     ways: Mapped[list[SourceWay]] = relationship(
         order_by="SourceWay.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+    # Only a network discovery has these.
+    logins: Mapped[list[Credential]] = relationship(
+        secondary=source_logins, order_by="func.lower(Credential.name)"
     )
 
 

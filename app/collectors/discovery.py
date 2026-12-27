@@ -2,7 +2,8 @@
 
 An admin chooses how it looks (``LOOKS``). Trying an address is a ping and a try at common
 TCP ports, both without a login. A port that refuses also proves that something is there.
-What the other sources know of the ranges is always added, which costs no traffic.
+What the other sources know of the ranges is always added, which costs no traffic. Stored
+logins are tried only where an admin chose some, and only on what was found (tries.py).
 """
 
 from __future__ import annotations
@@ -11,12 +12,11 @@ import asyncio
 import ipaddress
 import socket
 import struct
-from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.collectors import announced, recognise
+from app.collectors import announced, recognise, tries
 from app.collectors.base import CollectorError, Listing, Observed
 
 MOST_ADDRESSES = 4096
@@ -90,6 +90,12 @@ class Host:
     says: set[str] = field(default_factory=set)
     ways: set[str] = field(default_factory=set)
     by: set[str] = field(default_factory=set)
+    # Its IPv6 addresses, besides the one above.
+    sixes: list[str] = field(default_factory=list)
+    # The way: the ID of the stored login that it accepted there.
+    accepts: dict[str, str] = field(default_factory=dict)
+    # What its SSH server showed while the logins were tried.
+    host_key: str = ""
 
     def words(self) -> str:
         """Why it is on the list."""
@@ -176,6 +182,21 @@ async def _open_pings() -> _Pings | None:
     return pings
 
 
+async def _ping(addresses: list[str]) -> set[str] | None:
+    """Those that answer, or None where the system does not allow it."""
+    pings = await _open_pings()
+    if pings is None:
+        return None
+    for number in range(_PINGS):
+        for place, address in enumerate(addresses):
+            pings.send(address, number)
+            if place % _AT_ONCE == 0:
+                await asyncio.sleep(0.02)  # not all in one burst
+        await asyncio.sleep(_WAIT)
+    pings.transport.close()
+    return pings.answered
+
+
 # ---- one address ----
 
 
@@ -219,6 +240,18 @@ class Client:
         self.how = settings.get("look", "search")
         self._networks = parse_ranges(settings["ranges"], self.how)
         self._seen: list[Seen] = settings.get("seen", [])
+        self._tries = tries.Tries(
+            settings.get("logins", ()),
+            settings.get("tried", {}),
+            settings.get("read", {}),
+            settings.get("at", ""),
+            settings.get("problems", ()),
+        )
+
+    @property
+    def logins(self) -> tuple[int, str]:
+        """How many stored logins it tries, and what is wrong with others."""
+        return len(self._tries.logins), " ".join(self._tries.problems)
 
     def __enter__(self) -> Client:
         return self
@@ -258,9 +291,7 @@ class Client:
             async with slots:
                 host.name = await _name(host.address) or host.name
 
-        await asyncio.gather(
-            *(named(host) for host in hosts.values() if self._inside(host.address))
-        )
+        await asyncio.gather(*(named(host) for host in hosts.values() if host.address))
         return list(hosts.values()), pinged
 
     # -- trying addresses --
@@ -268,16 +299,8 @@ class Client:
     async def _try_all(self) -> tuple[list[Host], bool]:
         everyone = _hosts(self._networks)
         ports = MORE_PORTS if self.how == "full" else PORTS
-        pings = await _open_pings()
-        if pings:
-            for number in range(_PINGS):
-                for place, address in enumerate(everyone):
-                    pings.send(address, number)
-                    if place % _AT_ONCE == 0:
-                        await asyncio.sleep(0.02)  # not all in one burst
-                await asyncio.sleep(_WAIT)
-            pings.transport.close()
-        answered = pings.answered if pings else set()
+        pinged = await _ping(everyone)
+        answered = pinged or set()
         slots, open_ones = asyncio.Semaphore(_AT_ONCE), asyncio.Semaphore(_CONNECTIONS)
 
         async def knock(address: str, port: int) -> bool | str | None:
@@ -299,7 +322,7 @@ class Client:
             )
 
         found = await asyncio.gather(*(one(address) for address in everyone))
-        return [host for host in found if host], pings is not None
+        return [host for host in found if host], pinged is not None
 
     async def _look_at_pages(self, hosts: dict[str, Host]) -> None:
         looker, slots = recognise.Looker(), asyncio.Semaphore(_AT_ONCE)
@@ -332,23 +355,71 @@ class Client:
             await looker.close()
 
     def _add_seen(self, hosts: dict[str, Host]) -> None:
-        """What other sources know. Something without an address counts too, because it
+        """What other sources know. Something without an IPv4 address counts too, because it
         may well be in these ranges."""
         places: dict[str, set[str]] = {}
+        sixes: dict[str, set[str]] = {}
         for one in self._seen:
             if one.address and one.card:
-                places.setdefault(one.card, set()).add(one.address)
-        often = Counter({card: len(all_of_it) for card, all_of_it in places.items()})
+                into = sixes if ":" in one.address else places
+                into.setdefault(one.card, set()).add(one.address)
+        often = {card for card, all_of_it in places.items() if len(all_of_it) > _MOST_PER_CARD}
         for one in self._seen:
-            card = one.card if often[one.card] <= _MOST_PER_CARD else ""
+            card = "" if one.card in often else one.card
+            six = ":" in one.address
             # Known by its card alone: it is wherever another source saw that card.
-            for address in [one.address] if one.address else places.get(card, {""}):
-                if address and not self._inside(address) or not (address or card):
+            known = one.address and not (six and card)
+            for address in [one.address] if known else places.get(card, {""}):
+                if address and not (six and known) and not self._inside(address):
+                    continue
+                if not (address or card):
                     continue
                 host = hosts.setdefault(address or card, Host(address))
                 host.card = host.card or card
                 host.name, host.maker = host.name or one.name, host.maker or one.maker
                 host.by |= {one.by} - {""}
+        for host in hosts.values():
+            found = sorted(sixes.get(host.card, ()), key=_lasting)[:_MOST_PER_CARD]
+            if found and not host.address:
+                host.address = found.pop(0)
+            host.sixes = found
+
+    # -- the stored logins --
+
+    def try_logins(self, found: list[Host]) -> tries.Tries | None:
+        """Those that an admin chose, on what is there now. None when there are none."""
+        if self._tries.logins:
+            asyncio.run(self._try_logins(found))
+        return self._tries if self._tries.logins or self._tries.problems else None
+
+    async def _try_logins(self, found: list[Host]) -> None:
+        hosts = [host for host in found if self._inside(host.address)]
+        if self.how == "quiet":
+            await self._see_who_is_there(hosts)
+        await self._tries.run([host for host in hosts if host.answered or host.says])
+
+    async def _see_who_is_there(self, hosts: list[Host]) -> None:
+        """Nothing was sent to these before, and one that is off must not count as refusing."""
+        answered = await _ping([host.address for host in hosts]) or set()
+        slots = asyncio.Semaphore(_AT_ONCE)
+
+        async def one(host: Host) -> None:
+            async with slots:
+                told = await _knock(host.address, 22)
+            host.answered = told is not None or host.address in answered
+            if told:
+                host.ports = [22]
+                host.greeting = told if isinstance(told, str) else ""
+            host.ways = recognise.ways(host.ports, host.greeting, host.maker, host.ways)
+
+        await asyncio.gather(*(one(host) for host in hosts))
+
+
+def _lasting(address: str) -> tuple[bool, int]:
+    """For sorting: an IPv6 address made from the network card stays, and others are made anew
+    every day."""
+    one = ipaddress.ip_address(address)
+    return one.packed[11:13] != b"\xff\xfe", int(one)
 
 
 def connect(settings: dict, login: dict[str, str]) -> Client:
@@ -369,23 +440,35 @@ def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
         rows.append(("Devices that tell about themselves", sum(bool(h.says) for h in found), ""))
         rows.append(("Devices with a way to read them", sum(bool(h.ways) for h in found), ""))
     rows.append(("Devices that other sources know of", sum(bool(h.by) for h in found), ""))
+    logins, problem = client.logins
+    if logins or problem:
+        words = "Stored logins that a search tries, and this test does not"
+        rows.append((words, logins or None, problem))
     return rows, None
 
 
 def read(client: Client) -> Listing:
     found, pinged = client.look()
+    tried = client.try_logins(found)
     listing = Listing(scopes={""})
     for host in found:
         facts = [
             ("Ports", host.words()),
             ("Name", host.name),
             ("Address", host.address),
+            ("IPv6 addresses", ", ".join(host.sixes)),
             ("MAC address", host.card),
             ("Maker", host.maker),
             ("Model", host.model),
             ("Ways", ",".join(sorted(host.ways))),
+            ("Accepts", ",".join(f"{way}:{login}" for way, login in sorted(host.accepts.items()))),
+            ("Host key", host.host_key if host.accepts.keys() & {"ssh", "cli"} else ""),
         ]
-        key = host.address or host.card
+        # An IPv6 address can be another one tomorrow.
+        key = (host.card if ":" in host.address else "") or host.address or host.card
         listing.objects.append(Observed(key, "found", host.name or key, facts=facts))
     listing.status = {"pinged": pinged}
+    if tried:
+        listing.status |= {"tried": tried.ended, "tried_at": tried.at}
+        listing.problems = tried.problems
     return listing

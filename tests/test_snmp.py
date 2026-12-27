@@ -105,6 +105,26 @@ def test_where_a_neighbour_can_be_managed(start):
     assert sum(map(bool, lines.values())) == 1
 
 
+def test_ipv6(start):
+    fake = start("switch-cisco")
+    seen = oid("1.3.6.1.2.1.4.35.1.4.83886080")
+    address = (0x20, 1, 0x0D, 0xB8, *[0] * 11, 9)
+    fake.rows[(*seen, 2, 16, *address)] = bytes.fromhex("3cecef000021")
+    # On one cable only, and one of IPv4 that the older table has as well.
+    fake.rows[(*seen, 2, 16, 0xFE, 0x80, *[0] * 13, 1)] = bytes.fromhex("3cecef000022")
+    fake.rows[(*seen, 1, 4, 192, 0, 2, 10)] = bytes.fromhex("3cecef000001")
+    # The management address of a neighbour that has only this one.
+    row = oid("1.0.8802.1.1.2.1.4.2.1.3.0.436231168.1")
+    fake.rows[(*row, 2, 16, *address)] = 2
+    found = read(fake)
+    (table,) = [one for one in found.tables if one.title == "IP addresses seen"]
+    assert [(ip, card) for ip, card, _ in table.rows if ":" in ip] == [
+        ("2001:db8::9", "3c:ec:ef:00:00:21")
+    ]
+    assert len([ip for ip, *_ in table.rows if ip == "192.0.2.10"]) == 1
+    assert [line.address for line in found.neighbours if line.address] == ["2001:db8::9"]
+
+
 def test_two_switches_name_each_other_by_something_both_have(start):
     cisco, unifi = read(start("switch-cisco")), read(start("switch-unifi"))
     assert (unifi.fields["manufacturer"], unifi.fields["firmware"]) == ("Ubiquiti", "8.0.8.17876")

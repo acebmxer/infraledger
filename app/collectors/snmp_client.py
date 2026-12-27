@@ -78,9 +78,19 @@ def _plain(value: Any) -> int | bytes | str | None:
 class Session:
     """One device, for the length of one read. Use it inside one asyncio loop."""
 
-    def __init__(self, host: str, port: int, kind: str, login: Mapping[str, str]) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        kind: str,
+        login: Mapping[str, str],
+        *,
+        timeout: float = _TIMEOUT,
+        retries: int = _RETRIES,
+    ) -> None:
         self.where = host if port == 161 else f"{host} port {port}"
         self._address = (host, port)
+        self._patience = {"timeout": timeout, "retries": retries}
         self._logins = self._sign_ins(kind, login)
         self._known = (host, port, login.get("username", ""))
         self._logins.sort(key=lambda one: _privacy(one) != _worked.get(self._known))
@@ -108,7 +118,7 @@ class Session:
             hlapi.Udp6TransportTarget if ":" in self._address[0] else hlapi.UdpTransportTarget
         )
         try:
-            self._target = await transport.create(self._address, timeout=_TIMEOUT, retries=_RETRIES)
+            self._target = await transport.create(self._address, **self._patience)
         except Exception as exc:  # the library's own, for a name that is not found
             raise CollectorError(f"{self.where} was not found.") from exc
         problem: CollectorError | None = None

@@ -10,9 +10,9 @@ from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import audit, credentials, sources, sync
+from app import audit, credentials, ready, sources, sync
 from app.assets import Actor
-from app.collectors import device, discovery
+from app.collectors import device, discovery, tries
 from app.collectors.base import CollectorError, Refused
 from app.collectors.tls import NotTrusted
 from app.collectors.ways import WAYS
@@ -41,6 +41,7 @@ router = APIRouter(prefix="/sources")
 
 _RUNS = 15
 Short = Annotated[str, Query(max_length=300)]
+Added = Annotated[int | None, Query(ge=1, le=2**63 - 1)]
 
 
 def _look(db: Session, source_id: int) -> Source:
@@ -96,6 +97,10 @@ def _show(
         .where(SourceRecord.source_id == source.id, SourceRecord.asset_id.is_(None))
         .order_by(SourceRecord.id)
     ).all()
+    found = None
+    if source.kind in ("discovery", "unifi"):
+        listed = [row for row in others if row.raw.get("kind") == "found"]
+        found = sources.found_devices(db, listed)
     return page(
         request,
         "source.html",
@@ -127,9 +132,10 @@ def _show(
         jobs=[row for row in others if row.raw.get("kind") == "backup_job"],
         templates=sources.templates(others),
         described=_described(db, source) if KINDS[source.kind].single else [],
-        found=sources.found_devices(db, [row for row in others if row.raw.get("kind") == "found"])
-        if source.kind in ("discovery", "unifi")
-        else None,
+        found=found,
+        ready=ready.ready(db, source, [*found["new"], *found["known"]])
+        if found and caller.may("admin")
+        else [],
         wifi=[row for row in others if row.raw.get("kind") == "wifi"],
         workloads=[row for row in others if row.raw.get("kind") == "workload"],
         asset_kinds=ASSET_KINDS,
@@ -195,6 +201,9 @@ def _form(
         ways=DIRECTORY_WAYS,
         sign_in_ways=SIGN_INS,
         looks=discovery.LOOKS,
+        tried=_tryable(db) if kind == "discovery" else {},
+        try_key=sources.TRY,
+        most_keys=tries.MOST_KEYS,
         retire_days=sources.RETIRE_DAYS,
         filled=filled,
         error=error,
@@ -202,6 +211,15 @@ def _form(
         confirm_hint=CONFIRM_HINT,
         status=status,
     )
+
+
+def _tryable(db: Session) -> dict[str, list[Credential]]:
+    """The stored logins that a network discovery can try, by kind."""
+    order = func.lower(Credential.name)
+    return {
+        kind: list(db.scalars(select(Credential).where(Credential.kind == kind).order_by(order)))
+        for kind in tries.KINDS
+    }
 
 
 class _PasswordNeeded(Exception):
@@ -283,14 +301,20 @@ def add(
 
 
 @router.get("/{source_id}")
-def source_page(request: Request, db: Db, caller: Viewer, source_id: RowId) -> Response:
-    return _show(request, db, caller, _look(db, source_id))
+def source_page(
+    request: Request, db: Db, caller: Viewer, source_id: RowId, added: Added = None
+) -> Response:
+    notice = None
+    if added and (reader := db.get(Source, added)):
+        what = "is read now with the login it accepted" if reader.enabled else "is turned off"
+        notice = f"{reader.name} was added, and {what}."
+    return _show(request, db, caller, _look(db, source_id), notice=notice)
 
 
 def _connection(source: Source) -> tuple:
     """What decides whether it can be read."""
     ways = [(way.way, way.credential_id, way.settings) for way in source.ways]
-    return source.settings, source.credential_id, ways
+    return source.settings, source.credential_id, ways, {login.id for login in source.logins}
 
 
 def _signs_in(given: Mapping[str, object]) -> str:
@@ -314,6 +338,7 @@ def edit_form(
         sources.RETIRE_AFTER: str(sources.retire_days(source)),
         sources.FORGET_AFTER: str(source.settings.get(sources.FORGET_AFTER) or ""),
     }
+    filled |= {f"{sources.TRY}{login.id}": "yes" for login in source.logins}
     suggested = sources.suggested(ways)
     filled |= _systems(suggested)
     for way in source.ways:
@@ -381,7 +406,9 @@ def _ask_removing(
         source=source,
         recorded=sources.in_history(db, source),
         alone=sources.only_there(db, source),
-        has_login=bool(source.credential_id or any(way.credential_id for way in source.ways)),
+        has_login=bool(
+            source.credential_id or source.logins or any(way.credential_id for way in source.ways)
+        ),
         **more,
     )
 
@@ -557,6 +584,33 @@ def trust(request: Request, db: Db, caller: Admin, form: CheckedForm, source_id:
     except CollectorError as exc:
         error = str(exc)
     return _show(request, db, caller, source, error=error, status=400)
+
+
+# ---- what a network discovery found ----
+
+
+@router.post("/{source_id}/found/{record_id}/add")
+def add_found(
+    request: Request,
+    db: Db,
+    caller: Admin,
+    form: CheckedForm,
+    source_id: RowId,
+    record_id: RowId,
+) -> Response:
+    """Adds a device that accepted a stored login. The password is not asked for: the search was
+    saved with it, and this device has that login already."""
+    source = _load(db, source_id)
+    try:
+        reader, new = ready.add(db, source, record_id, form.get("fingerprint", ""))
+    except SourceError as exc:
+        db.rollback()
+        return _show(request, db, caller, source, error=str(exc), status=400)
+    _note(db, request, caller, "source added" if new else "source changed", reader)
+    if reader.enabled:
+        sync.request(db, reader.id, "request", caller.name)
+    db.commit()
+    return redirect(f"/sources/{source.id}?added={reader.id}")
 
 
 # ---- syncing ----

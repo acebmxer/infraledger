@@ -21,9 +21,9 @@ _RECENT = dt.timedelta(days=2)
 
 
 def _address(raw: str) -> str:
-    """An IPv4 address, or empty: a discovery knows no others."""
+    """An address that something can be reached at, or empty."""
     try:
-        one = ipaddress.IPv4Address(raw)
+        one = ipaddress.ip_address(raw)
     except ValueError:
         return ""
     nowhere = one.is_unspecified or one.is_loopback or one.is_link_local or one.is_multicast

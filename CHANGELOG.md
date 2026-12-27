@@ -46,6 +46,14 @@ what changes in it.
   [Xen Orchestra](docs/xen-orchestra.md#in-the-history), [Proxmox VE](docs/proxmox.md#in-the-history),
   [VMware](docs/vmware.md#in-the-history) and [Hyper-V](docs/windows.md#what-it-shows), as far as each
   can tell. Only Xen Orchestra was tried with a real one (#53).
+- **A [network discovery](docs/discovery.md#stored-logins) can try stored logins on what it finds.** An
+  admin ticks SNMP logins and SSH keys for it, and nothing is tried without that. What accepts one is
+  listed under **Ready to add**, and one click adds it. Nothing is added by itself. What a device
+  refuses is not tried there again until the login changes or someone presses **Sync now**, and
+  passwords are never tried. Every device that is found gets these logins, and an SNMPv2c community is
+  sent unencrypted, so read the guide first (#57).
+- **A network discovery lists the IPv6 addresses that other sources know.** Switches and routers now
+  tell them over SNMP too, if they have them (#57).
 - **Templates are in exports**, on a sheet of their own in Excel and as a list in the PDF (#53).
 
 ### Changed
@@ -58,7 +66,7 @@ what changes in it.
   from before keeps working, but it answers everyone who can reach it, and gives out the settings and
   logs of every container, which can have passwords in them. Replace it (#51).
 - **The database cannot be used by an older version after this update.** Make a
-  [backup](docs/backup.md) first (#51, #53).
+  [backup](docs/backup.md) first (#51, #53, #57).
 - The column and filter **Asset** under **Changes**, also in Excel, is now **Asset or source** (#53).
 
 ### Fixed

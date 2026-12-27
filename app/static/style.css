@@ -264,7 +264,7 @@ details .line { margin-top: 8px; }
 legend .badge { margin-left: 8px; vertical-align: 1px; }
 fieldset { min-width: 0; margin: 0; padding: 4px 14px 14px; border: 1px solid var(--line); border-radius: 2px; }
 legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
-.check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 400; color: var(--text); }
+.check, .stack .check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 400; color: var(--text); }
 .tick { width: 15px; height: 15px; margin: 0; flex: none; }
 .check + .line, .check + .check, .hint + .check { margin-top: 10px; }
 .beside { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
@@ -481,6 +481,7 @@ form:has(#kind option:not([value="patch"]):checked) .only-patch { display: none;
 .cols-logins { --n: 5; --cols: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr) minmax(0, 4fr) 5.5em; }
 .cols-users { --n: 6; --cols: minmax(0, 1fr) 14em 12.7em 10.3em 28.4em 5.2em; }
 .cols-answered { --n: 6; --cols: 11em minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr) 12.5em minmax(16em, 2fr); }
+.cols-ready { --n: 5; --cols: 9em minmax(0, 2fr) minmax(0, 3fr) minmax(0, 5fr) minmax(11em, 1.5fr); }
 .cols-clients { --n: 7; --cols: 9em minmax(0, 2fr) 12.5em minmax(0, 2fr) minmax(0, 3fr) 12.5em 16em; }
 .cols-runs { --n: 9; --cols: 12.5em minmax(0, 3fr) 12.5em 6em 6em 6em 6em 6em minmax(0, 2fr); }
 .cols-runs-short { --n: 4; --cols: 12.5em minmax(0, 3fr) 12.5em minmax(0, 4fr); }

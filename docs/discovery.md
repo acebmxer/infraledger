@@ -1,8 +1,8 @@
 # Looking for devices in a network
 
 InfraLedger can list what is in a network and how each device can be read, so that
-nothing is forgotten. It does not sign in to anything it finds, and does not add
-anything by itself.
+nothing is forgotten. It signs in to what it finds only with the stored logins that an
+admin [chose for that](#stored-logins), and does not add anything by itself.
 
 **Enter only networks that you may do this in.** Trying every address is a port scan,
 and looks like an attack to a network that watches for one. There is also a way of
@@ -37,12 +37,49 @@ as `192.0.2.0/24`, and how to look:
 - **Try no address** scans nothing. It uses what the other sources know, and asks the
   server's own networks who wants to be found, as phones and computers do all the time.
 
-All ranges together can have 4096 addresses when each is tried. Nothing outside them is
-listed. IPv6 is not supported: its ranges are far too large to try.
+All ranges together can have 4096 addresses when each is tried, and only addresses in them are.
+IPv6 ranges cannot be entered, because they are far too large to try. The
+[IPv6 addresses that other sources know](#what-the-other-sources-know) are listed.
+
+## Stored logins
+
+Under **Stored logins to try**, tick SNMP logins and SSH keys to have a search try them on what
+it finds. What accepts one is listed as [ready to add](#ready-to-add). None is ticked at first,
+and passwords can never be chosen: a device that only poses as one of yours would get them.
+
+**Every device that is found gets what you tick**, also one that someone put there to collect
+logins. What that one learns:
+
+- **An SNMPv2c community**: all of it. It is a password that is sent unencrypted, to every address
+  that is tried. Choose one only if it is good for nothing but reading.
+- **An SNMPv3 user**: the user name, and something from which a short password could be guessed. It
+  is sent only to what answers SNMPv3. Use long passwords.
+- **An SSH key**: the user name and the public key. The private key is never sent. The host key of
+  an unknown computer cannot be checked before, so you compare it when you add the device.
+
+How often each is tried:
+
+- Only on an address that answers in that search, and never on IPv6.
+- One after the other: SNMPv3 users first, then communities. Once one is accepted, the others are
+  not tried any more. That one is tried at every search, until you add the device.
+- **What a device refuses is not tried there again** until you change that login or press
+  **Sync now**. No answer counts as a refusal too, because most devices say nothing to a wrong SNMP
+  login. A device is known by its network card where that was seen, and by its address otherwise.
+- With a few seconds between two SSH keys, and 4 keys at most, because many computers lock out who
+  fails five times. A computer that shows the same host key at several addresses gets a wrong key
+  only once.
+- Not over SSH or SNMP where a [device](devices.md) source reads it that way already.
+- For 5 minutes in all. What is left follows at the next search, and the list of syncs says so.
+
+An SSH key is tried where an SSH server answers, other than that of Windows. On a computer it then
+only asks for the name of its system. A device that writes failed logins to a log, or raises an
+alarm for them, does so for these too.
+
+**Test connection** does not try them.
 
 ## What it sends
 
-No login or password is ever sent, and nothing on a device is changed.
+Without stored logins to try, no login is ever sent. Nothing on a device is changed.
 
 - **To every address**, in both ways that try them: two pings and one try at each of
   the ports 22, 53, 80, 135, 139, 443, 445, 3389, 5000, 8006, 8080, 8443 and 9100.
@@ -59,13 +96,15 @@ No login or password is ever sent, and nothing on a device is changed.
 The names come from your DNS server, or from the devices themselves.
 
 **In Docker**, InfraLedger has a network of its own by default. The questions to a whole
-network then reach only that one, so *Try no address* finds only what the other sources
+network then reach only that one, so **Try no address** finds only what the other sources
 know. Most devices also answer mDNS only in their own network. The questions to single
 addresses are not affected.
 
 ## What the other sources know
 
-This costs no traffic, and is used in all three ways of looking:
+This costs no traffic, and is used in all three ways of looking. With stored logins to try, **Try
+no address** also pings the addresses in the ranges that are known this way, and tries port 22
+there, to not take one that is switched off for one that refuses.
 
 - the addresses that a switch, router or firewall has seen;
 - the addresses that a DHCP server gave out: read over the web API of FortiGate,
@@ -76,6 +115,26 @@ This costs no traffic, and is used in all three ways of looking:
 
 Only what was read in the last two days counts. Something of which only the network card
 is known is listed without an address, because it may be in these ranges.
+
+**IPv6 addresses** are listed below the IPv4 address of the same network card, four at most.
+Something that is only known by IPv6 is listed with that, because it may be in these networks. They
+come from switches and routers that tell them over SNMP, and from the neighbours that a device
+names. Many devices tell only IPv4 addresses.
+
+## Ready to add
+
+What accepted a stored login is at the top of the source's page, for admins, with the login and
+what it accepts it for.
+
+- **Add** makes it a [device](devices.md) source with that login, and reads it at once. A device
+  that accepts one over SNMP and one over SSH gets both.
+- **Over SSH**, the fingerprint of its host key is beside it. Compare that with the device's own
+  first: adding it trusts that host key, and it is not added if it shows another one than you saw.
+- Something that is read at the same address already gets the login as another way. Where it is
+  read at another of its addresses, **Add a way** opens its form.
+
+Your password is not asked for again, because the device had that login already. A login that is
+changed after the search has to be tried in a new one first.
 
 ## Use what it found
 
@@ -98,7 +157,10 @@ because of it.
 
 ## What it was tried on
 
-A real network with five ranges: it recognised a TrueNAS, a UniFi console, Xen Orchestra, a
+A real network with five ranges, without stored logins: it recognised a TrueNAS, a UniFi console, Xen Orchestra, a
 domain controller, a printer and a Cisco switch, and suggested ways for each. Recognising other
 products by their web pages, cameras over ONVIF and boards over IPMI was checked only against
 made-up answers.
+
+Stored logins were tried on a closed network of containers, with the SSH server of OpenSSH and the
+SNMP service of Net-SNMP. IPv6 addresses were checked only against made-up answers.

@@ -349,12 +349,14 @@ class _Sheets:
     def _answered(self) -> _Sheet:
         columns = (
             "Address",
+            "IPv6 addresses",
             "MAC address",
             "Name",
             "Maker",
             "Model",
             "What answers, or how it is connected",
             "Can be read by",
+            "Accepts a stored login over",
             "Last seen",
             "Recorded as",
             "Found by",
@@ -364,12 +366,14 @@ class _Sheets:
             sheet.add(
                 [
                     one.address,
+                    one.sixes,
                     one.card,
                     one.name,
                     one.maker,
                     one.model,
                     one.ports or "Only ping",
                     one.fitting,
+                    one.lets_in,
                     _time(self.found, one.record.last_seen_at),
                     one.owner[1] if one.owner else "Not recorded yet",
                     one.record.source.name,

@@ -83,7 +83,11 @@ _TABLES: dict[str, dict[str, str]] = {
         "seen_vlan": "1.3.6.1.2.1.17.7.1.2.2.1.2",
         "seen_plain": "1.3.6.1.2.1.17.4.3.1.2",
     },
-    "IP addresses seen": {"arp": "1.3.6.1.2.1.4.22.1.2"},
+    "IP addresses seen": {
+        "arp": "1.3.6.1.2.1.4.22.1.2",
+        # Newer, and with IPv6. Many devices have only the one before.
+        "arp_all": "1.3.6.1.2.1.4.35.1.4",
+    },
     "Printer": {
         "printer_serial": "1.3.6.1.2.1.43.5.1.1.17",
         "printer_pages": "1.3.6.1.2.1.43.10.2.1.4",
@@ -147,6 +151,15 @@ def _words(value: object) -> str:
 def _meant(value: object) -> str:
     found = _words(value)
     return "" if found.lower() in _NOTHING else found
+
+
+def _ip(numbers: Oid) -> str:
+    """An address of which the bytes are in the number of a row. Empty for one of IPv6 that only
+    works on one cable."""
+    if len(numbers) not in (4, 16) or max(numbers) > 255:
+        return ""
+    address = ipaddress.ip_address(bytes(numbers))
+    return "" if address.version == 6 and address.is_link_local else str(address)
 
 
 def _maker_number(told: object) -> int:
@@ -597,11 +610,11 @@ class _Device:
 
         local = {key[-1]: value for key, value in self.tables["lldp_local"].items()}
         # Behind the row of the neighbour: the kind of address, its length and its bytes.
-        managed = {
-            key[:3]: ".".join(map(str, key[5:]))
-            for key in reversed(self.tables["lldp_address"])
-            if len(key) == 9 and key[3:5] == (1, 4) and max(key[5:]) < 256
-        }
+        managed: dict[Oid, str] = {}
+        for wanted in ((2, 16), (1, 4)):  # an IPv4 address goes before one of IPv6
+            for key in reversed(self.tables["lldp_address"]):
+                if key[3:5] == wanted and (address := _ip(key[5:])):
+                    managed[key[:3]] = address
         for key, raw in self.tables["lldp_id"].items():
             if len(key) != 3:
                 continue
@@ -695,6 +708,12 @@ class _Device:
             (".".join(map(str, key[1:])), mac(raw), self._port_name(key[0]))
             for key, raw in self.tables["arp"].items()
             if len(key) == 5 and isinstance(raw, bytes)
+        ]
+        # Behind the port: the kind of address, its length and its bytes.
+        arp += [
+            (address, mac(raw), self._port_name(key[0]))
+            for key, raw in self.tables["arp_all"].items()
+            if key[1:3] == (2, 16) and isinstance(raw, bytes) and (address := _ip(key[3:]))
         ]
         neighbours = [(n.port, n.name, n.remote_port) for n in found.neighbours]
         return [

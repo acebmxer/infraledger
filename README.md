@@ -76,7 +76,8 @@ these have not been tried on a real device yet: the [guide](docs) of each says w
 - Read the users, groups, computers, organisational units, group policies and DNS
   of an [Active Directory](docs/active-directory.md) domain.
 - Find devices that are not recorded yet, by searching address ranges or only from what
-  the other sources know, and suggest every way each can be read. See
+  the other sources know, and suggest every way each can be read. SNMP logins and SSH keys that
+  you choose can be tried on them, to add what accepts one with one click. See
   [network discovery](docs/discovery.md).
 - Tell admins when a [new version](docs/updating.md) of InfraLedger is out, with its release
   notes and how to update.
@@ -120,8 +121,8 @@ real.
 | A server that two sources report, with where each value comes from | Its parts, with the replaced disk and the date it was removed |
 | ![A group policy's page, listing its settings with their values](docs/images/group-policy-light.png) | ![A switch's page with the state, speed and description of its ports](docs/images/switch-dark.png) |
 | A group policy with its settings and history | A switch read over SNMP, with its ports |
-| ![A network discovery's page, listing devices that are not recorded, with what each can be read by](docs/images/discovery-light.png) | ![The Duplicates page, comparing a virtual machine with a computer account](docs/images/duplicates-dark.png) |
-| What network discovery found, with every way that fits it | Two records that look like the same thing, for someone to decide |
+| ![A network discovery's page, with two devices that are ready to add, and a list of others with what each can be read by](docs/images/discovery-light.png) | ![The Duplicates page, comparing a virtual machine with a computer account](docs/images/duplicates-dark.png) |
+| What network discovery found: devices that accept a stored login, and every way that fits the others | Two records that look like the same thing, for someone to decide |
 | ![The Export page, with choices for what goes in, buttons for an Excel file and a PDF, and two files that are ready](docs/images/export-light.png) | ![Two pages of an exported PDF: its front page with the contents, and a server with its parts](docs/images/export-pdf-light.png) |
 | Choosing what goes in an export, with the files of the last 24 hours | Two pages of the PDF report it makes |
 | ![The network map, with two switches in the middle, the devices around them and the port at each end of a cable](docs/images/network-map-light.png) | ![The network map as a tree, from a switch at the top down to the devices and clients that are connected to it](docs/images/network-map-tree-dark.png) |
@@ -152,8 +153,8 @@ real.
 | A container whose image was updated twice, under the same name | All containers, by the computer they run on |
 | ![The page of a printer, with its state, pages printed and what is left in each cartridge](docs/images/printer-light.png) | ![The page of a UPS, with its battery, load and time left on battery](docs/images/ups-dark.png) |
 | A printer read over IPP | A UPS read from Network UPS Tools |
-| ![The form of a network discovery, with its address ranges and three ways to look](docs/images/discovery-form-light.png) | ![The form of a new device, with the ways that fit what was found marked as suggested](docs/images/suggested-ways-dark.png) |
-| A network discovery, which can also look without trying any address | A device that was found, with the ways that fit it first |
+| ![The form of a network discovery, with its address ranges, three ways to look and the stored logins to try](docs/images/discovery-form-light.png) | ![The form of a new device, with the ways that fit what was found marked as suggested](docs/images/suggested-ways-dark.png) |
+| A network discovery, which can also look without trying any address, and tries only the logins that are ticked | A device that was found, with the ways that fit it first |
 | ![The page of a Synology NAS, with its model, serial number, DSM version, and how its disks are now](docs/images/synology-light.png) | ![The end of a connection test, with the button that saves a sample of what the device answers](docs/images/sample-dark.png) |
 | A Synology NAS read over its own API | Saving a sample of what a device answers, to report what is missing |
 | ![The form of a Xen Orchestra source, with the number of days after which what is missing is retired](docs/images/retire-days-light.png) | ![The source of a Xen Orchestra, with a list of two virtual machines that are no longer listed there and the day each is retired](docs/images/missing-dark.png) |

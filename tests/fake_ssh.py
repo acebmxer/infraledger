@@ -293,6 +293,8 @@ class FakeSsh:
         )
 
     def _find(self, command: str) -> str | None:
+        if "uname -sn" in command:
+            return "greeting"
         if "uname -s" in command:
             return "system"
         if security.COMMAND in command:
@@ -317,6 +319,8 @@ class FakeSsh:
         key = self._find(process.command or "")
         self.asked.append(key or f"UNKNOWN {process.command}")
         found = f"{self.system}\n" if key == "system" else self.answers.get(key)
+        if key == "greeting":
+            found = f"{self.system} {self.answers.get('host', '')}"
         for_root = ("smart", "dmidecode", "security", "docker", "podman", "incus")
         if key and key.startswith(for_root) and not self.root:
             found = ("", 1)

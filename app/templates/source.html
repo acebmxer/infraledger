@@ -33,6 +33,7 @@
       {% if expires %}<dt>Token works until</dt><dd>{{ when(expires) }}</dd>{% endif %}
       {% if trusted and not source.removed_at %}<dt>Trusted certificate</dt><dd>{{ trusted }}</dd>{% endif %}
       {% if lists_only %}<dt>How it looks</dt><dd>{{ looks[look] }}</dd>{% endif %}
+      {% if caller.may("admin") and source.logins %}<dt>Tries on what it finds</dt><dd>{% for one in source.logins %}<a href="/logins/{{ one.id }}">{{ one.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
       {% if not source.removed_at %}<dt>{{ "Looks again" if lists_only else "Reads everything" }}</dt><dd>{{ interval }}</dd>{% endif %}
       {% if kind.live and not source.removed_at %}<dt>Changes as they happen</dt><dd>{% if source.live_since %}Yes, since {{ when(source.live_since) }}{% else %}Not now{% endif %}</dd>{% endif %}
       <dt>Last read completely</dt><dd>{{ when(source.last_success_at) if source.last_success_at else "Never" }}</dd>
@@ -210,7 +211,7 @@
       {{ table_half(loop, head) }}
       {% set called = (one.name or one.address or one.card)|urlencode %}
       <tr{% if one.record.missing_since %} class="gone"{% endif %}>
-        <td class="nowrap">{{ one.address }}{% if lists_only and one.card %}{% if one.address %}<br>{% endif %}<span class="dim">{{ one.card }}</span>{% endif %}</td><td class="long">{{ one.name }}{% if lists_only and (one.maker or one.model) %}{% if one.name %}<br>{% endif %}<span class="dim">{{ [one.maker, one.model]|select|join(" ") }}</span>{% endif %}</td>{% if not lists_only %}<td class="nowrap">{{ one.card }}</td><td class="long">{{ one.maker }}</td>{% endif %}<td class="long">{{ one.ports or "Only ping" }}</td>{% if lists_only %}<td class="long">{{ one.fitting }}</td>{% endif %}<td class="nowrap">{{ when(one.record.last_seen_at) }}</td>
+        <td class="long">{{ one.address }}{% if lists_only %}{% for more in [one.sixes, one.card]|select %}{% if one.address or not loop.first %}<br>{% endif %}<span class="dim">{{ more }}</span>{% endfor %}{% endif %}</td><td class="long">{{ one.name }}{% if lists_only and (one.maker or one.model) %}{% if one.name %}<br>{% endif %}<span class="dim">{{ [one.maker, one.model]|select|join(" ") }}</span>{% endif %}</td>{% if not lists_only %}<td class="nowrap">{{ one.card }}</td><td class="long">{{ one.maker }}</td>{% endif %}<td class="long">{{ one.ports or "Only ping" }}</td>{% if lists_only %}<td class="long">{{ one.fitting }}</td>{% endif %}<td class="nowrap">{{ when(one.record.last_seen_at) }}</td>
         <td>{% if one.owner %}<a href="{{ one.owner[0] }}">{{ one.owner[1] }}</a>{% endif %}
           {% if admin %}{% for fit in one.kinds %}<a class="btn btn-quiet" href="/sources/new?kind={{ fit.kind }}&amp;name={{ called }}&amp;address={{ fit.address }}">As {{ fit.label }}</a>
           {% endfor %}{% endif %}
@@ -223,6 +224,29 @@
       {% endfor %}
   {{ table_close(rows, head) }}
 {% endmacro %}
+{% if ready %}
+<section class="card card-flush">
+  <h2 class="card-title">Ready to add</h2>
+  <p class="empty">These accepted a stored login. Nothing is added by itself. For SSH, compare the fingerprint with the device's own first: adding it here trusts that host key.</p>
+  {% set head %}<th>Address</th><th>Name</th><th>Accepts</th><th>Host key</th><th></th>{% endset %}
+  {{ table_open(head, "ready") }}
+      {% for item in ready %}
+      {% set one = item.found %}
+      {{ table_half(loop, head) }}
+      <tr>
+        <td class="nowrap">{{ one.address }}</td><td class="long">{{ one.name }}{% if one.maker or one.model %}{% if one.name %}<br>{% endif %}<span class="dim">{{ [one.maker, one.model]|select|join(" ") }}</span>{% endif %}</td>
+        <td class="long">{% for way, login in item.logins.items() %}{% if not loop.first %}<br>{% endif %}{{ way_kinds[way].label }} with <a href="/logins/{{ login.id }}">{{ login.name }}</a>{% endfor %}</td>
+        <td class="long">{% if item.host_key %}<span class="mono">{{ item.host_key.fingerprint }}</span><br><span class="dim">{{ item.host_key.kind }}</span>{% endif %}</td>
+        <td>{% if item.elsewhere %}<a class="btn btn-quiet" href="/sources/{{ item.reader.id }}/edit?ways={{ one.ways }}">Add a way</a><br><span class="dim">{{ item.reader.name }} is read at another address</span>{% else %}<form method="post" action="/sources/{{ source.id }}/found/{{ one.record.id }}/add" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          {% if item.host_key %}<input type="hidden" name="fingerprint" value="{{ item.host_key.fingerprint }}">{% endif %}
+          <button type="submit" class="btn btn-primary">Add{% if item.reader %} to {{ item.reader.name }}{% endif %}</button>
+        </form>{% endif %}</td>
+      </tr>
+      {% endfor %}
+  {{ table_close(ready, head) }}
+</section>
+{% endif %}
 <section class="card card-flush">
   <h2 class="card-title">{{ "Found, not recorded yet" if lists_only else "Connected clients, not recorded yet" }}</h2>
   {% if found.new %}{{ found_table(found.new, false) }}{% else %}<p class="empty">Everything that {{ "was found" if lists_only else "is connected" }} is recorded already.</p>{% endif %}

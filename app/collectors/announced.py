@@ -16,7 +16,7 @@ import secrets
 import socket
 import struct
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 from xml.etree import ElementTree
@@ -352,9 +352,12 @@ def _ask_everyone(sock: socket.socket, interface: int, questions: dict[str, byte
         pass  # it is not in use
 
 
-async def ask(addresses: Iterable[str], *, everyone: bool = True) -> dict[str, Heard]:
+async def ask(
+    addresses: Iterable[str], *, everyone: bool = True, only: Collection[str] = tuple(_PORTS)
+) -> dict[str, Heard]:
     """Ask each of these, and with ``everyone`` also whoever listens on this server's own
-    networks. Nothing is sent to an address that is not in ``addresses``."""
+    networks. Nothing is sent to an address that is not in ``addresses``. ``only``: with which
+    of the protocols."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setblocking(False)
     sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
@@ -367,7 +370,8 @@ async def ask(addresses: Iterable[str], *, everyone: bool = True) -> dict[str, H
                 if name != "lo":
                     _ask_everyone(sock, number, questions)
         for place, address in enumerate(addresses, 1):
-            for key, question in questions.items():
+            for key in only:
+                question = questions[key]
                 transport.sendto(question, (address, _PORTS[key]))
             if place % _AT_ONCE == 0:
                 await asyncio.sleep(0.05)  # not all in one burst

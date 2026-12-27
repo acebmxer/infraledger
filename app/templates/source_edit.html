@@ -44,7 +44,7 @@
     <select id="f_look" name="look">
       {% for key, words in looks.items() %}<option value="{{ key }}"{% if filled.get("look") == key %} selected{% endif %}>{{ words }}</option>{% endfor %}
     </select>
-    <p class="hint">The first pings every address, tries common ports, asks what is there, and opens its web page, all without a login. The second only pings and tries fewer ports. All three use what the other sources know.</p>
+    <p class="hint">The first pings every address, tries common ports, asks what is there, and opens its web page. The second only pings and tries fewer ports. All three use what the other sources know. None of this uses a login.</p>
   </div>
   {% elif kind_key == "ad" %}
   <div class="field">
@@ -105,6 +105,25 @@
   </div>
   {% endif %}
   </div>
+  {% if kind_key == "discovery" %}
+  <h2 class="form-part">Stored logins to try</h2>
+  <p class="hint form-lead">Tick the ones to try on what the search finds, to list what accepts one as ready to add. Nothing is added by itself. What a device refuses is not tried there again until you change the login or press Sync now. Passwords are never tried.</p>
+  <p class="alert alert-warn">Every device that is found gets these, also one that someone put there to collect them. <a href="{{ guide }}#stored-logins">What each gives away</a></p>
+  <div class="form-grid">
+  {% for key, title, words in (
+    ("snmp_v3", "SNMPv3 users", "The user name is sent unencrypted, with something from which a short password could be guessed. Only to what knows SNMPv3."),
+    ("snmp_v2c", "SNMPv2c communities", "A community is a password, and is sent unencrypted to every address that is tried."),
+    ("ssh_key", "SSH keys", "The user name and the public key are sent, and never the private key. " ~ most_keys ~ " at most."),
+  ) %}
+  <fieldset class="stack">
+    <legend>{{ title }}</legend>
+    <p class="hint">{{ words }}</p>
+    {% for login in tried[key] %}<label class="check"><input type="checkbox" class="tick" name="{{ try_key }}{{ login.id }}" value="yes"{% if filled.get(try_key ~ login.id) %} checked{% endif %}> {{ login.name }}</label>
+    {% else %}<p class="hint">None is stored. <a href="/logins/new?kind={{ key }}">Store one</a></p>{% endfor %}
+  </fieldset>
+  {% endfor %}
+  </div>
+  {% endif %}
   {% if kind_key == "device" %}
   <h2 class="form-part">Ways to read it</h2>
   {% if suggested %}<p class="hint form-lead">What was found out about this device fits the ways marked as suggested. Others may work too.</p>{% endif %}

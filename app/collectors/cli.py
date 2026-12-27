@@ -159,6 +159,11 @@ class Client(ssh.Client):
         kinds = super()._host_key_kinds()
         return [*kinds, "ssh-rsa"] if "rsa-sha2-256" in kinds else kinds
 
+    async def greet(self) -> tuple[str, str]:
+        """Only signs in: there is no question that all of them know."""
+        async with await self._connect():
+            return "", ""
+
     async def _fetch(self) -> Answers:
         from app.collectors.cli_systems import QUESTIONS, SYSTEMS
 

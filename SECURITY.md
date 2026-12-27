@@ -106,7 +106,14 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   printer over HTTPS the certificate is not checked for that reason.
 - Active Directory is only read over an encrypted connection. Over LDAPS, where Kerberos does not
   work, the password itself is sent, inside that connection.
-- Network discovery sends no logins. It tries only addresses in the ranges an admin
+- Network discovery sends no logins, unless an admin chose stored SNMP logins or SSH keys for it to
+  try. Whatever is found in the ranges then gets them: an SNMPv2c community unencrypted, of an
+  SNMPv3 user the name and something to guess the password from, and of an SSH key the user name
+  and the public key. Passwords cannot be chosen. Choosing them, and changing the ranges they are
+  tried in, needs the admin's password. What a device refuses is not tried there again by itself.
+  The host key of a device is not checked while a key is tried, and an admin sees its fingerprint
+  before adding the device.
+- Network discovery tries only addresses in the ranges an admin
   entered, and can ask the server's own networks who wants to be found. Web pages are opened
   without checking the certificate, because nothing secret is sent. Trying addresses is a port
   scan, and security equipment may block the server for it: [the guide](docs/discovery.md)

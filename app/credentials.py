@@ -16,7 +16,7 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.crypto import DecryptionError, decrypt, encrypt
-from app.models import Credential, Source, SourceWay
+from app.models import Credential, Source, SourceWay, source_logins
 from app.security import utcnow
 
 
@@ -143,6 +143,7 @@ def update(
 
 def delete(db: Session, row: Credential) -> None:
     used = [exists().where(table.credential_id == row.id) for table in (Source, SourceWay)]
+    used.append(exists().where(source_logins.c.credential_id == row.id))
     if db.scalar(select(or_(*used))):
         raise CredentialError("A source still uses this login. Give the source another one first.")
     db.delete(row)
