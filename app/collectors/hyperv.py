@@ -29,6 +29,44 @@ def _owner(row: Row) -> str:
     return found[1].upper() if found else ""
 
 
+def _machine_of(row: Row) -> str:
+    """The same for the settings as a whole, which a checkpoint has too, under an ID of its own."""
+    return _text(row.get("VirtualSystemIdentifier")) or _owner(row)
+
+
+# What someone made, also in the way that Windows calls a production checkpoint. The other kinds
+# are made by a backup, by replication, and while a virtual machine is brought in.
+_BY_HAND = "Microsoft:Hyper-V:Snapshot:Realized"
+_ITSELF = "Microsoft:Hyper-V:System:Realized"
+
+
+def _checkpoints(rows: list[Row]) -> tuple[list[Part], int]:
+    """Those that someone made, and how many others there are. Windows makes some by itself when
+    a virtual machine starts."""
+    found, others = [], 0
+    for row in rows:
+        kind = _text(row.get("VirtualSystemType"))
+        if ":Snapshot:" not in kind:
+            continue
+        if kind != _BY_HAND or row.get("IsAutomaticSnapshot") == "true":
+            others += 1
+            continue
+        name, words = _text(row.get("ElementName")), " ".join(map(_text, values(row.get("Notes"))))
+        key = f"snapshot:{_owner(row).lower() or name}"
+        made = _moment(row.get("CreationTime"))
+        found.append(Part(key, "snapshot", name, made, details=words.strip()))
+    return found, others
+
+
+def _moment(value: object) -> str:
+    try:
+        moment = dt.datetime.fromisoformat(_text(value))
+    except ValueError:
+        return ""
+    moment = moment if moment.tzinfo else moment.replace(tzinfo=dt.UTC)
+    return moment.astimezone(dt.UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
 def _place(row: Row) -> str:
     """Of a card and of what it is connected with: the part of the ID that both have."""
     pieces = _text(row.get("InstanceID")).upper().split("\\")
@@ -40,7 +78,10 @@ def machines(host: str, answers: Mapping[str, list[Row]]) -> list[Observed]:
     of: dict[str, dict[str, list[Row]]] = defaultdict(lambda: defaultdict(list))
     for key, rows in answers.items():
         for row in rows:
-            owner = _text(row.get("SystemName")) if key == "vm_inside" else _owner(row)
+            if key == "vm_inside":
+                owner = _text(row.get("SystemName"))
+            else:
+                owner = _machine_of(row) if key == "vm_settings" else _owner(row)
             of[key][owner.upper()].append(row)
     switches = {
         _text(row.get("Name")).upper(): _text(row.get("ElementName"))
@@ -62,15 +103,10 @@ def _machine(
     def one(key: str) -> Row:
         return next(iter(rows.get(key, [])), {})
 
+    settings = rows.get("vm_settings", [])
     # Its checkpoints have settings too.
-    setting = next(
-        (
-            o
-            for o in rows.get("vm_settings", [])
-            if str(o.get("VirtualSystemType")).endswith("Realized")
-        ),
-        {},
-    )
+    setting = next((o for o in settings if o.get("VirtualSystemType") == _ITSELF), {})
+    checkpoints, others = _checkpoints(settings)
     name = _text(row.get("ElementName")) or ident
     found = Observed(f"vm:{ident.lower()}", "vm", name)
     found.links.add(("runs_on", host))
@@ -95,7 +131,11 @@ def _machine(
         called += f" {number}" if len(cards) > 1 else ""
         details = " ".join(filter(None, [address, about]))
         found.parts.append(Part(f"port:{_place(card)}", "port", called, details=details))
-    found.parts += disks
+    found.parts += disks + checkpoints
+    if "vm_settings" in rows:
+        found.listed_parts.add("snapshot")
+    if state := _STATES.get(_text(row.get("EnabledState"))):
+        found.noted["Power"] = state
     uuid = _text(setting.get("BIOSGUID")).strip("{}").lower()
     found.fields = {
         "name": name,
@@ -112,7 +152,7 @@ def _machine(
     if not v4:
         found.fill_fields.add("ip_address")
     for key, fields, kind in (
-        ("vm_settings", {"uuid", "description"}, ""),
+        ("vm_settings", {"uuid", "description"}, "snapshot"),
         ("vm_cpus", {"cpus"}, ""),
         ("vm_memory", {"memory"}, ""),
         ("vm_cards", {"mac_address"}, "port"),
@@ -139,7 +179,7 @@ def _machine(
         ),
         ("Memory changes with use", _yes(one("vm_memory").get("DynamicMemoryEnabled"))),
         ("Starts with the host", _STARTS.get(_text(setting.get("AutomaticStartupAction")), "")),
-        ("Checkpoints", str(max(len(rows.get("vm_settings", [])) - 1, 0) or "")),
+        ("Checkpoints that nobody made by hand", str(others or "")),
     ]
     return found
 

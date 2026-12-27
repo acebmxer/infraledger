@@ -1,9 +1,21 @@
 {
  "backup-jobs": [
   {
+   "compression": "",
    "id": "00000000-0000-4000-8000-000000000073",
    "mode": "delta",
    "name": "nightly",
+   "settings": {
+    "": {
+     "reportRecipients": [
+      "ops@example.com"
+     ]
+    },
+    "00000000-0000-4000-8000-000000000074": {
+     "exportRetention": 3
+    }
+   },
+   "type": "backup",
    "vms": "vm:(tags:backup)"
   }
  ],
@@ -680,6 +692,58 @@
    "MAC": "02:00:00:00:00:04",
    "device": "1",
    "id": "00000000-0000-4000-8000-000000000045"
+  }
+ ],
+ "vm-snapshots": [
+  {
+   "$snapshot_of": "00000000-0000-4000-8000-000000000007",
+   "id": "00000000-0000-4000-8000-000000000008",
+   "name_description": "Works well",
+   "name_label": "before-upgrade",
+   "other": {},
+   "snapshot_time": 1764928800
+  },
+  {
+   "$snapshot_of": "00000000-0000-4000-8000-000000000007",
+   "id": "00000000-0000-4000-8000-000000000009",
+   "name_description": "",
+   "name_label": "mail_2025-12-06",
+   "other": {
+    "base_template_name": "Debian"
+   },
+   "snapshot_time": 1765015200
+  },
+  {
+   "$snapshot_of": "00000000-0000-4000-8000-000000000007",
+   "id": "00000000-0000-4000-8000-000000000010",
+   "name_description": "",
+   "name_label": "[XO Backup nightly] mail",
+   "other": {
+    "xo:backup:datetime": "20251221T21:00:00Z",
+    "xo:backup:job": "00000000-0000-4000-8000-000000000073",
+    "xo:backup:vm": "00000000-0000-4000-8000-000000000007"
+   },
+   "snapshot_time": 1766350800
+  }
+ ],
+ "vm-templates": [
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "blockedOperations": {},
+   "id": "00000000-0000-4000-8000-000000000075",
+   "isDefaultTemplate": false,
+   "name_description": "With our own keys",
+   "name_label": "debian-13-base",
+   "other": {}
+  },
+  {
+   "$pool": "00000000-0000-4000-8000-000000000001",
+   "blockedOperations": {},
+   "id": "00000000-0000-4000-8000-000000000001-00000000-0000-4000-8000-000000000076",
+   "isDefaultTemplate": true,
+   "name_description": "",
+   "name_label": "Debian Bookworm 12",
+   "other": {}
   }
  ],
  "vms": [

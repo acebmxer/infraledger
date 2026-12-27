@@ -289,10 +289,24 @@ HYPERV: dict[str, list[dict[str, object]]] = {
             "AutomaticStartupAction": "4",
             "Notes": "The web shop",
         },
-        {
-            "InstanceID": f"Microsoft:{WEB01}",
-            "VirtualSystemType": "Microsoft:Hyper-V:Snapshot:Realized2",
-        },
+        # Its checkpoints: made by hand, by Windows itself, and by a backup.
+        *(
+            {
+                "InstanceID": f"Microsoft:{number}AAAAAAA-0000-4000-8000-000000000001",
+                "VirtualSystemIdentifier": WEB01,
+                "VirtualSystemType": f"Microsoft:Hyper-V:Snapshot:{kind}",
+                "IsAutomaticSnapshot": automatic,
+                "ElementName": name,
+                "CreationTime": "2025-12-05T10:00:00Z",
+                "Notes": "Works well",
+                "BIOSGUID": "{0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0}",
+            }
+            for number, kind, automatic, name in (
+                (1, "Realized", "false", "before-upgrade"),
+                (2, "Realized", "true", "Automatic Checkpoint"),
+                (3, "Recovery", "false", "web01 - Backup"),
+            )
+        ),
         {
             "InstanceID": f"Microsoft:{OLD01}",
             "VirtualSystemType": "Microsoft:Hyper-V:System:Realized",

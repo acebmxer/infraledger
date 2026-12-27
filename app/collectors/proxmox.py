@@ -1,5 +1,5 @@
 """Proxmox VE: the nodes of a cluster or a single server, with their virtual machines,
-containers, storage, networks and backup jobs.
+containers, their snapshots, storage, networks, templates and backup jobs.
 
 Uses its API with a token. Everything is a GET. Of the settings of a guest only the values named
 here are used: others can hold passwords.
@@ -16,7 +16,15 @@ from typing import Any
 
 from app.collectors import web
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused, Table
-from app.collectors.values import INSIDE, mac, real, size_text, tells_apart
+from app.collectors.values import (
+    INSIDE,
+    digest,
+    mac,
+    moment_text,
+    real,
+    size_text,
+    tells_apart,
+)
 from app.collectors.values import text as _text
 from app.collectors.web import Unavailable
 
@@ -72,6 +80,12 @@ _SYSTEMS = {
     "opensuse": "openSUSE",
     "ubuntu": "Ubuntu",
 }
+# In a list of snapshots, what a guest is now, and what a backup of a container makes.
+_NO_SNAPSHOT = ("current", "vzdump")
+# Of a backup job, what is told in words, and what moves by itself. Of the rest, only the fact
+# that it changed is kept: it can hold addresses.
+_IN_WORDS = ("id", "comment", "mode", "vmid", "all", "exclude", "pool", "storage", "enabled")
+_IN_WORDS += ("schedule", "starttime", "dow", "type", "next-run", "digest")
 # The part of the source that networks belong to. See Listing.scopes.
 _NETWORKS = "networks"
 _DISK = re.compile(r"(scsi|sata|ide|virtio|mp)\d+|rootfs")
@@ -255,7 +269,10 @@ class _Reader:
         for row in self.rows["node"]:
             self._one(f"node:{row['node']}", row["node"], row, self.node)
         for row in self._guests():
-            self._one(self._guest_key(row), _text(row.get("name")), row, self.guest)
+            key, make = self._guest_key(row), self.guest
+            if row.get("template"):
+                key, make = f"template:{key}", self.template
+            self._one(key, _text(row.get("name")), row, make)
         seen = set()
         for row in self.rows["storage"]:
             if (key := self._store_key(row.get("storage"), row.get("node"))) not in seen:
@@ -264,6 +281,7 @@ class _Reader:
         self.listing.objects += [self._network(*pair) for pair in sorted(self.networks)]
         self.listing.scopes |= {_NETWORKS} if self.told_all else set()
         self.listing.objects += [self._job(row) for row in self.extra.get("jobs", [])]
+        self.listing.told = {"template"} | ({"backup_job"} if "jobs" in self.extra else set())
         self.listing.status = {
             "cluster": next(
                 (_text(r.get("name")) for r in about if r.get("type") == "cluster"), ""
@@ -311,10 +329,14 @@ class _Reader:
 
     def node(self, key: str, row: dict[str, Any]) -> Observed | None:
         name = row["node"]
+        # Only whether the others can reach it is told, and not whether it is on.
+        state = {"online": "Online", "offline": "Offline"}.get(_text(row.get("status")), "")
+        noted = {"Cluster status": state} if state else {}
         if name not in self.online:
+            self.listing.noted[key] = noted
             return None
         told: dict[str, Any] = {}
-        found = Observed(key, "device", name)
+        found = Observed(key, "device", name, noted=noted)
         for path, (kind, what) in _OF_A_NODE.items():
             try:
                 told[path] = self.client.get(f"/nodes/{name}/{path}")
@@ -434,12 +456,12 @@ class _Reader:
     def guest(self, key: str, row: dict[str, Any]) -> Observed | None:
         node, contained = row["node"], row["type"] == "lxc"
         # What it would show of a guest whose node is off is only what it remembers.
-        if row.get("template") or node not in self.online:
+        if node not in self.online:
             return None
         place = f"/nodes/{node}/{row['type']}/{row['vmid']}"
         config = self.client.get(f"{place}/config")
         if config.get("template"):
-            return None
+            return self.template(f"template:{key}", row)
         name = _text(row.get("name")) or _text(config.get("name")) or str(row["vmid"])
         found = Observed(key, "vm", name)
         found.links.add(("runs_on", f"node:{node}"))
@@ -511,6 +533,40 @@ class _Reader:
             ("Pool", _text(row.get("pool"))),
             ("Privileged", "" if not contained else "No" if config.get("unprivileged") else "Yes"),
         ]
+        state = _text(row.get("status")).capitalize()
+        if state not in ("", "Unknown"):
+            found.noted["Power"] = state
+        self._snapshots(found, place)
+        return found
+
+    def _snapshots(self, found: Observed, place: str) -> None:
+        try:
+            rows = self.client.rows(f"{place}/snapshot")
+        except Refused:
+            raise
+        except Unavailable as exc:
+            self.listing.problems.append(f"Snapshots of {found.name}: {exc}.")
+            found.keep_parts.add("snapshot")
+            return
+        found.listed_parts.add("snapshot")
+        for row in rows:
+            name, made = _text(row.get("name")), row.get("snaptime")
+            if name and name not in _NO_SNAPSHOT:
+                # A name can be used again after the first one was removed.
+                key, words = f"snapshot:{name}:{made or ''}", _text(row.get("description"))
+                part = Part(key, "snapshot", name, moment_text(made), details=words)
+                found.parts.append(part)
+
+    def template(self, key: str, row: dict[str, Any]) -> Observed | None:
+        node = row["node"]
+        if node not in self.online:
+            return None
+        config = self.client.get(f"/nodes/{node}/{row['type']}/{row['vmid']}/config")
+        name = _text(row.get("name")) or _text(config.get("name")) or str(row["vmid"])
+        words = _text(config.get("description"))
+        found = Observed(key, "template", name)
+        found.facts = [("Description", words), ("Where", f"{node}, number {row['vmid']}")]
+        found.noted = {"Name": name, "Description": words}
         return found
 
     def _inside(
@@ -607,8 +663,8 @@ class _Reader:
     # -- backup jobs, for the source's page --
 
     def _job(self, row: dict[str, Any]) -> Observed:
-        key = _text(row.get("id"))
-        words = _text(row.get("comment")) or f"Backup to {_text(row.get('storage')) or 'a folder'}"
+        key, comment, store = (_text(row.get(one)) for one in ("id", "comment", "storage"))
+        words = comment or f"Backup to {store or 'a folder'}"
         found = Observed(f"job:{key}", "backup_job", words)
         chosen = [one for one in _text(str(row.get("vmid", ""))).split(",") if one]
         what = ", ".join(sorted(self.names.get(one) or one for one in chosen))
@@ -624,6 +680,16 @@ class _Reader:
             ("Virtual machines", what),
             ("Schedule", when + ("" if row.get("enabled", 1) else " (off)")),
         ]
+        found.noted = {"Name": words} | dict(found.facts) | {"Storage": store, "Other settings": ""}
+        left = {name: value for name, value in row.items() if name not in _IN_WORDS}
+        found.noted_by = {
+            # The name says where it goes when nobody wrote anything about it.
+            "Name": comment,
+            "Virtual machines": digest(
+                [row.get(one) for one in ("vmid", "all", "exclude", "pool")]
+            ),
+            "Other settings": digest(left),
+        }
         return found
 
 

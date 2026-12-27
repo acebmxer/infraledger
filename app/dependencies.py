@@ -260,6 +260,15 @@ def change_words(change: Change) -> str:
             return f"Retired, removed on {new}"
         case "restored":
             return f"Put back in service on {new}"
+        case "added":
+            detail = f" ({change.new_value})" if change.new_value else ""
+            return f"{change.subject} added{detail}"
+        case "deleted":
+            return f"{change.subject} deleted"
+        case "changed" if not (change.old_value or change.new_value):
+            return f"{change.subject} changed"
+        case "changed" if change.subject == happened.POWER:
+            return happened.switched(old, new)
         case "changed":
             return f"{change.subject}: {old} → {new}"
         case "part added":

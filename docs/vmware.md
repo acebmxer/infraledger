@@ -1,7 +1,7 @@
 # VMware
 
-InfraLedger reads the hosts, virtual machines, storage and networks of a vCenter Server, or of
-a single ESXi host. It only reads.
+InfraLedger reads the hosts, virtual machines with their snapshots, templates, storage and
+networks of a vCenter Server, or of a single ESXi host. It only reads.
 
 **It has not been tried on a real VMware yet**, only on the simulator that VMware publishes for
 this, both as a vCenter Server and as an ESXi host.
@@ -44,7 +44,22 @@ As an admin:
 - **Datastores** with their capacity, and **networks** with their VLAN. A network has a subnet
   when a host has an address in it.
 
-Templates and the uplinks of distributed switches are left out.
+- **Snapshots** of virtual machines, on the page of each.
+- **Templates**, on the source's page.
+
+The uplinks of distributed switches are left out. VMware has no backup jobs of its own.
+
+## In the history
+
+- When a virtual machine or host was switched on or off, suspended or put in standby.
+- When a snapshot was made or removed. The temporary one of Veeam is left out. VMware does not
+  tell who made a snapshot, so that of another backup program is listed when a reading comes just
+  while it is there.
+- When a template was added, changed or deleted. This is under **Changes** with the name of the
+  source.
+
+What was there at the first reading is not written to the history. The time is that of the
+reading, so a quick restart between two readings is not seen.
 
 ## Good to know
 
@@ -58,3 +73,7 @@ Templates and the uplinks of distributed switches are left out.
 **Hosts, virtual machines, datastores and networks** that are no longer listed are shown as
 missing, and [retired after 15 days](devices.md#when-something-disappears). The source has a
 setting for another number of days.
+
+A **template** leaves the list after two readings in a row without it, and the history says that it
+was deleted. Many at once wait for those same days. A **snapshot** leaves the page of its virtual
+machine at the next reading.

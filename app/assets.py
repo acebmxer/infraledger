@@ -29,6 +29,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session, aliased, defer, joinedload
 
+from app import happened
 from app.collectors.base import Part
 from app.fields import (
     COMPONENT_KINDS,
@@ -44,6 +45,7 @@ from app.fields import (
     MAX_TEXT,
     MOST_PORTS,
     MOST_UNITS,
+    ON_SOURCE,
     PANELS,
     PRIVATE_KINDS,
     PRIVATE_PARTS,
@@ -151,7 +153,7 @@ def names_people() -> ColumnElement[bool]:
 def without_people() -> ColumnElement[bool]:
     """For a query of the history: only what anyone who is signed in may see."""
     private = select(Asset.id).where(Asset.kind.in_(PRIVATE_KINDS))
-    return Change.asset_id.not_in(private) & ~names_people()
+    return or_(Change.source_id.is_not(None), Change.asset_id.not_in(private)) & ~names_people()
 
 
 def accounts_of(db: Session, asset_ids: Iterable[int] | Select) -> dict[int, dict[str, str]]:
@@ -236,6 +238,9 @@ CHANGE_KINDS = {
     "links": "Links",
     "software": "Software",
     "restarts": "Restarts and new versions of the system",
+    "power": "Switched on or off",
+    "snapshot": "Snapshots",
+    "source": "Templates and backup jobs",
     "service": "Services",
     "job": "Scheduled jobs",
     "mount": "Disks at startup",
@@ -249,9 +254,12 @@ _CHANGED_PARTS = {
     "hardware": tuple(COMPONENT_KINDS),
     "security": ("ssh", "firewall", "sudo"),
     "directory": ("setting", "record", "trust"),
-} | {kind: (kind,) for kind in ("service", "job", "mount", "network", "account")}
+} | {kind: (kind,) for kind in ("service", "job", "mount", "network", "account", "snapshot")}
 # What a reading tells of the system itself, in Observed.noted.
 _SYSTEM = ("Kernel", "Version")
+# And of whether it is on. Proxmox only tells whether a node answers the others.
+NODE = "Cluster status"
+_POWER = (happened.POWER, NODE)
 
 
 def change_kinds(*, people: bool) -> dict[str, str]:
@@ -287,12 +295,17 @@ def _of_change_kind(kind: str) -> ColumnElement[bool]:
         return Change.action == "software"
     if kind == "life":
         return Change.action.in_(("created", "retired", "restored", "joined", "separated"))
+    if kind == "source":
+        return Change.source_id.is_not(None)
+    if kind == "power":
+        return and_(Change.action == "changed", Change.subject.in_(_POWER))
     system = and_(Change.action == "changed", Change.subject.in_(_SYSTEM))
     if kind == "restarts":
         return or_(Change.action == "restarted", system)
     if kind == "details":
         parts = _about_parts(COMPONENT_KINDS | LISTED_PARTS)
-        return and_(Change.action == "changed", Change.subject.not_in(_SYSTEM), ~parts)
+        others = Change.subject.not_in((*_SYSTEM, *_POWER))
+        return and_(Change.action == "changed", Change.source_id.is_(None), others, ~parts)
     of_part = Change.action.in_(("changed", "part added", "part removed"))
     return and_(of_part, _about_parts(_CHANGED_PARTS[kind]))
 
@@ -305,19 +318,34 @@ def with_joined(chosen: Select) -> Select:
     return select(family.c.id)
 
 
-def _named(name: str, *, people: bool) -> Select:
-    """The numbers of the assets with this name, or of those with it in their name when none
-    is called just that."""
+def _of_name(name: str, *, people: bool) -> ColumnElement[bool]:
+    """For a query of the history: what is about the assets and sources with this name, or about
+    those with it in their name when none is called just that."""
     shown = listed(people=people).with_only_columns(Asset.id).order_by(None)
-    small = func.lower(Asset.name)
-    exact = shown.where(small == name.replace(chr(0), "").strip().lower()).correlate(None)
-    return shown.where(or_(Asset.id.in_(exact), and_(~exact.exists(), contains(name, small))))
+    called = name.replace(chr(0), "").strip().lower()
+    exact = [
+        shown.where(func.lower(Asset.name) == called).correlate(None),
+        select(Source.id).where(func.lower(Source.name) == called).correlate(None),
+    ]
+    alone = and_(*(~query.exists() for query in exact))
+    assets, of_sources = (
+        query.where(or_(table.id.in_(same), and_(alone, contains(name, func.lower(table.name)))))
+        for query, table, same in zip(
+            (shown, select(Source.id)), (Asset, Source), exact, strict=True
+        )
+    )
+    return or_(Change.asset_id.in_(with_joined(assets)), Change.source_id.in_(of_sources))
 
 
 def changed_names(db: Session, *, people: bool, most: int = 500) -> list[str]:
-    """What a person can choose from: the names of the assets that changed last."""
+    """What a person can choose from: the names of the assets that changed last, and of the
+    sources with a history of their own."""
     query = listed(people=people).order_by(None).order_by(Asset.changed_at.desc()).limit(most)
-    return sorted(set(db.scalars(query.with_only_columns(Asset.name))), key=str.casefold)
+    found = set(db.scalars(query.with_only_columns(Asset.name)))
+    found |= set(
+        db.scalars(select(Source.name).where(exists().where(Change.source_id == Source.id)))
+    )
+    return sorted(found, key=str.casefold)
 
 
 def history(
@@ -333,7 +361,8 @@ def history(
     zone: ZoneInfo,
 ) -> Select:
     """The history, newest first, or FieldError. Without a time, both days count in full, and
-    with one its whole minute. ``asset`` is a name, and ``kind`` one of CHANGE_KINDS."""
+    with one its whole minute. ``asset`` is a name, also of a source, and ``kind`` one of
+    CHANGE_KINDS."""
 
     def moment(day: str, time: str, label: str, without: dt.time) -> dt.datetime | None:
         """The start of that minute."""
@@ -357,7 +386,7 @@ def history(
     if who:
         query = query.where(Change.actor == who)
     if asset.strip():
-        query = query.where(Change.asset_id.in_(with_joined(_named(asset, people=people))))
+        query = query.where(_of_name(asset, people=people))
     if kind in CHANGE_KINDS:
         query = query.where(_of_change_kind(kind))
     return query
@@ -1211,7 +1240,39 @@ def sync_happened(
     db: Session, asset: Asset, actor: Actor, action: str, subject: str, old: str, new: str
 ) -> None:
     """Something that is only in the history, such as a restart (app/happened.py)."""
+    if subject == happened.POWER and new == db.scalar(
+        select(Change.new_value)
+        .where(Change.asset_id == asset.id, Change.subject == subject, Change.action == action)
+        .order_by(Change.id.desc())
+        .limit(1)
+    ):
+        return  # another source that reads it too was first
     _record(db, asset, actor, action, subject, old, new)
+
+
+def sync_on_source(
+    db: Session,
+    source: Source,
+    actor: Actor,
+    action: str,
+    kind: str,
+    subject: str,
+    old: str = "",
+    new: str = "",
+) -> None:
+    """The history of what is only on the page of its source: one of ON_SOURCE."""
+    db.add(
+        Change(
+            source_id=source.id,
+            action=action,
+            subject=f"{ON_SOURCE[kind]} {subject}",
+            old_value=old,
+            new_value=new,
+            actor_kind=actor.kind,
+            actor=actor.name,
+            sync_run_id=actor.sync_run_id,
+        )
+    )
 
 
 def _ranks(asset: Asset) -> dict[int, tuple[int, int]]:

@@ -1,4 +1,5 @@
-"""Xen Orchestra: pools, hosts, virtual machines, storage, networks and backup jobs.
+"""Xen Orchestra: pools, hosts, virtual machines with their snapshots, storage, networks,
+templates and backup jobs.
 
 Uses the REST API with a token. Everything is a GET, apart from choosing which
 events to be told about, which changes nothing in Xen Orchestra.
@@ -18,7 +19,7 @@ import httpx
 
 from app.collectors import web
 from app.collectors.base import CollectorError, Listing, Observed, Part
-from app.collectors.values import real, serial_key, size_text
+from app.collectors.values import digest, moment_text, real, serial_key, size_text
 from app.collectors.values import text as _text
 from app.collectors.web import Unavailable
 
@@ -46,7 +47,10 @@ _EXTRA = {
     "pcis": "id,$host,class_name,device_name",
     "users": "id,name",
     "servers": "label,host,status,enabled",
-    "backup-jobs": "id,name,mode,vms",
+    "vm-snapshots": "id,$snapshot_of,snapshot_time,name_label,name_description,other",
+    "vm-templates": "id,$pool,name_label,name_description,isDefaultTemplate,other,"
+    "blockedOperations",
+    "backup-jobs": "id,name,mode,vms,type,compression,proxy,remotes,sourceRemote,srs,settings",
     "schedules": "id,jobId,cron,timezone,enabled",
 }
 _WORDS = {
@@ -63,6 +67,8 @@ _WORDS = {
     "pcis": "Expansion cards of hosts",
     "users": "User names",
     "servers": "Connections to pools",
+    "vm-snapshots": "Snapshots",
+    "vm-templates": "Templates",
     "backup-jobs": "Backup jobs",
     "schedules": "Backup schedules",
 }
@@ -70,7 +76,7 @@ _WORDS = {
 # so nothing here may be a figure that moves by itself, such as memory in use.
 _WATCHED = {
     "pool": ["id", "name_label"],
-    "host": ["id", "name_label", "address", "version", "bios_strings", "tags"],
+    "host": ["id", "name_label", "address", "version", "bios_strings", "tags", "power_state"],
     "VM": [
         "id",
         "name_label",
@@ -93,8 +99,17 @@ _WATCHED = {
     "SR": ["id", "name_label", "$PBDs"],
     "PBD": ["id", "device_config"],
 }
+# An older version may not offer these.
+_WATCHED_TOO = {
+    "VM-snapshot": ["id", "name_label", "name_description", "other"],
+    "VM-template": ["id", "name_label", "name_description"],
+    "backup-job": ["id", *_EXTRA["backup-jobs"].split(",")[1:]],
+    "schedule": _EXTRA["schedules"].split(","),
+}
 # Backups make and remove disks all the time. A disk that matters comes with a VBD.
 _ONLY_UPDATES = {"VDI"}
+# What a backup calls its snapshot until it is marked as one.
+_NOT_MARKED_YET = "xo-backup-temp-snapshot-name"
 
 
 # ---- talking to Xen Orchestra ----
@@ -185,10 +200,13 @@ class Client:
                 self._subscribe(str(content["id"]))
                 yield "ready", ""
             elif kind in ("add", "update", "remove"):
-                if content.get("$subscription") in _ONLY_UPDATES and kind != "update":
+                about = content.get("$subscription")
+                if about in _ONLY_UPDATES and kind != "update":
+                    return
+                if about == "VM-snapshot" and _of_a_backup(content):
                     return
                 if kind == "remove":
-                    yield "removed", str(content["id"])
+                    yield "removed", (_TEMPLATE if about == "VM-template" else "") + content["id"]
                 else:
                     yield "changed", ""
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -198,12 +216,12 @@ class Client:
         """The only thing ever sent: which events this one connection wants."""
         if not re.fullmatch(r"[\w-]+", connection):
             raise CollectorError("Xen Orchestra sent an event that cannot be read.")
-        for collection, fields in _WATCHED.items():
+        for collection, fields in (_WATCHED | _WATCHED_TOO).items():
             answer = self._http.post(
                 f"{API}/events/{connection}/subscriptions",
                 json={"collection": collection, "fields": fields},
             )
-            if answer.status_code != 201:
+            if answer.status_code != 201 and collection in _WATCHED:
                 raise CollectorError(
                     f"Xen Orchestra refused to report live changes (error {answer.status_code})."
                 )
@@ -289,6 +307,8 @@ def _from_unix(value: object) -> dt.date | None:
         return None
 
 
+# Of a backup job, what only the fact that it changed is kept of: it can hold addresses.
+_SETTINGS = ("type", "compression", "proxy", "remotes", "sourceRemote", "srs", "settings")
 _STORAGE_TYPES = {
     "ext": "Local (EXT)",
     "xfs": "Local (XFS)",
@@ -319,13 +339,22 @@ _CARDS = {
 }
 
 
+# A virtual machine that is made a template keeps its ID.
+_TEMPLATE = "template:"
+
+
+def _of_a_backup(row: dict) -> bool:
+    """Whether a backup job made this, also when a person started that."""
+    marked = any(key.startswith("xo:backup:") for key in _dict(row.get("other")))
+    return marked or row.get("name_label") == _NOT_MARKED_YET
+
+
 def _copy(vm: dict) -> bool:
     """A replica a backup job keeps, or a virtual machine still being imported. Neither
     counts. A replica that was cloned to be used can be started, and then it does."""
     if _text(vm.get("name_label")).startswith("[Importing"):
         return True
-    marked = any(key.startswith("xo:backup:") for key in _dict(vm.get("other")))
-    return marked and "start" in _dict(vm.get("blockedOperations"))
+    return _of_a_backup(vm) and "start" in _dict(vm.get("blockedOperations"))
 
 
 def _address(config: dict) -> str:
@@ -369,6 +398,7 @@ class _Reader:
         self.host_pbds = self._group("pbds", "host")
         self.sr_pbds = self._group("pbds", "SR")
         self.pcis = self._group("pcis", "$host")
+        self.snapshots = self._group("vm-snapshots", "$snapshot_of")
 
     def _group(self, name: str, key: str) -> dict[str, list[dict]]:
         result: dict[str, list[dict]] = defaultdict(list)
@@ -382,10 +412,14 @@ class _Reader:
             ("vms", self.vm),
             ("networks", self.network),
             ("srs", self.storage),
+            ("vm-templates", self.template),
             ("backup-jobs", self.backup_job),
         ):
             for row in self.rows[name]:
                 self._one(name, row, make)
+        for name, kind in (("vm-templates", "template"), ("backup-jobs", "backup_job")):
+            if name not in self.failed:
+                self.listing.told.add(kind)
 
     def _one(self, name: str, row: dict, make: Callable[[dict], Observed | None]) -> None:
         if not isinstance(row.get("id"), str):
@@ -397,10 +431,10 @@ class _Reader:
         except (KeyError, TypeError, ValueError, AttributeError, IndexError):
             # One odd object must not stop the rest, nor pass for a deleted one.
             found = None
-            label = _text(row.get("name_label")) or row["id"]
+            label = _text(row.get("name_label")) or _text(row.get("name")) or row["id"]
             self.listing.problems.append(f"{_WORDS[name]}: {label} could not be read.")
         if found is None:
-            self.listing.also_present.add(row["id"])
+            self.listing.also_present.add((_TEMPLATE if name == "vm-templates" else "") + row["id"])
         else:
             self.listing.objects.append(found)
 
@@ -506,7 +540,13 @@ class _Reader:
             ("Power", _text(row.get("power_state"))),
             ("In maintenance", "Yes" if row.get("enabled") is False else ""),
         ]
+        self._power(found, row)
         return found
+
+    @staticmethod
+    def _power(found: Observed, row: dict) -> None:
+        if (state := _text(row.get("power_state"))) not in ("", "Unknown"):
+            found.noted["Power"] = state
 
     # -- virtual machines --
 
@@ -592,7 +632,8 @@ class _Reader:
         except ValueError:
             found.installed = _from_unix(row.get("installTime"))
         firmware = _text(_dict(row.get("boot")).get("firmware")).upper()
-        snapshots = row.get("snapshots")
+        by_backups = self._snapshots(found, row)
+        self._power(found, row)
         found.facts += [
             ("Power", _text(row.get("power_state"))),
             ("All addresses", ", ".join(v4 + v6)),
@@ -601,9 +642,26 @@ class _Reader:
             ("High availability", _text(row.get("high_availability"))),
             ("Boot", f"{firmware}, secure boot" if row.get("secureBoot") else firmware),
             ("Virtual TPM", "Yes" if row.get("VTPMs") else "No"),
-            ("Snapshots", str(len(snapshots)) if isinstance(snapshots, list) else ""),
+            by_backups,
         ]
         return found
+
+    def _snapshots(self, found: Observed, row: dict) -> tuple[str, str]:
+        """Adds those that someone made, and returns the fact that counts the others."""
+        if "vm-snapshots" in self.failed:
+            found.keep_parts.add("snapshot")
+            known = row.get("snapshots")
+            return "Snapshots", str(len(known)) if isinstance(known, list) else ""
+        found.listed_parts.add("snapshot")
+        others = 0
+        for one in self.snapshots[row["id"]]:
+            if _of_a_backup(one):
+                others += 1
+            elif isinstance(one.get("id"), str):
+                made, name = moment_text(one.get("snapshot_time")), _text(one.get("name_label"))
+                words = _text(one.get("name_description"))
+                found.parts.append(Part(one["id"], "snapshot", name, made, details=words))
+        return "Snapshots made by backup jobs", str(others or "")
 
     @staticmethod
     def _addresses(row: dict) -> tuple[list[str], list[str]]:
@@ -688,28 +746,56 @@ class _Reader:
         ]
         return found
 
-    # -- backup jobs, for the source's page --
+    # -- templates and backup jobs, for the source's page --
+
+    def template(self, row: dict) -> Observed | None:
+        if _copy(row):
+            return None
+        scope, words = _text(row.get("$pool")), _text(row.get("name_description"))
+        name = _text(row.get("name_label")) or row["id"]
+        found = Observed(_TEMPLATE + row["id"], "template", name, scope)
+        found.facts = [
+            ("Description", words),
+            ("Where", self.pools.get(scope, "")),
+            ("Built in", "Yes" if row.get("isDefaultTemplate") else ""),
+        ]
+        found.noted = {"Name": name, "Description": words}
+        return found
 
     def backup_job(self, row: dict) -> Observed:
         found = Observed(row["id"], "backup_job", _text(row.get("name")) or row["id"])
         chosen = row.get("vms")
         if isinstance(chosen, dict) and "id" in chosen and len(chosen) == 1:
             ids = chosen["id"]
-            ids = ids.get("__or", []) if isinstance(ids, dict) else [ids]
-            what = ", ".join(sorted(self.names.get(item) or "one that is gone" for item in ids))
+            chosen = sorted(ids.get("__or", []) if isinstance(ids, dict) else [ids])
+            what = ", ".join(sorted(self.names.get(item) or "one that is gone" for item in chosen))
         elif isinstance(chosen, str):
             what = f"All that match {chosen}"
+        elif chosen is None:
+            what = ""  # a job for something else, such as the settings of a pool
         else:
             what = "Chosen by a rule in Xen Orchestra"
-        times = [
+        times = sorted(
             f"{_text(item.get('cron'))} ({_text(item.get('timezone')) or 'server time'}"
             f"{'' if item.get('enabled') else ', off'})"
             for item in self.rows["schedules"]
             if item.get("jobId") == row["id"]
-        ]
+        )
         found.facts = [
             ("Mode", _text(row.get("mode"))),
             ("Virtual machines", what),
             ("Schedule", "; ".join(times)),
         ]
+        found.noted = {"Name": found.name} | dict(found.facts) | {"Other settings": ""}
+        found.noted_by = {
+            "Virtual machines": digest(chosen),
+            "Other settings": digest([row.get(key) for key in _SETTINGS]),
+        }
+        # Which they are is known by their IDs, but not what those are called.
+        for name, label in (("vms", "Virtual machines"), ("schedules", "Schedule")):
+            if name in self.failed:
+                found.keep_facts.add(label)
+                found.facts = [fact for fact in found.facts if fact[0] != label]
+                del found.noted[label]
+                found.noted_by.pop(label, None)
         return found

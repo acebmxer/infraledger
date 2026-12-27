@@ -28,11 +28,14 @@ these have not been tried on a real device yet: the [guide](docs) of each says w
 
 ## What works now
 
-- Read hosts, virtual machines, storage, networks and backup jobs from Xen
+- Read hosts, virtual machines, storage, networks, templates and backup jobs from Xen
   Orchestra, and follow changes as they happen. See
   [how to set it up](docs/xen-orchestra.md).
 - Read the hosts, virtual machines, storage and networks of [Proxmox VE](docs/proxmox.md) and
   [VMware](docs/vmware.md), and the virtual machines of [Hyper-V](docs/windows.md).
+- Record when a virtual machine or host was
+  [switched on or off](docs/xen-orchestra.md#in-the-history), when a snapshot was made or removed
+  by hand, and when a template or backup job was added, changed or deleted.
 - Read the nodes of a [Kubernetes](docs/kubernetes.md) cluster and what runs on it.
 - List all [containers](docs/containers.md) in one place, by computer and Compose project, and record
   when one is added, removed, updated to another image or opens other ports. They are read over
@@ -141,8 +144,10 @@ real.
 | A server read from its management board | Testing a server that is read over Redfish |
 | ![The page of a Windows server, with its model, serial number, version and tables of ports, disks and roles](docs/images/windows-light.png) | ![The page of a virtual machine of Hyper-V, with its system, address, disk, network card and the server it runs on](docs/images/hyper-v-dark.png) |
 | A Windows server read over WinRM | A virtual machine that runs on it in Hyper-V |
-| ![The source of a Proxmox VE cluster, with its version and backup jobs](docs/images/proxmox-light.png) | ![The page of a web server that runs on Kubernetes, with its namespace, image and address](docs/images/kubernetes-dark.png) |
-| A Proxmox VE cluster with its backup jobs | Something that runs on a Kubernetes cluster |
+| ![The source of a Proxmox VE cluster, with its version, backup jobs and templates](docs/images/proxmox-light.png) | ![The page of a web server that runs on Kubernetes, with its namespace, image and address](docs/images/kubernetes-dark.png) |
+| A Proxmox VE cluster with its backup jobs and templates | Something that runs on a Kubernetes cluster |
+| ![The page of a virtual machine, with a snapshot and a history that tells when it was switched off and on](docs/images/snapshots-light.png) | ![The source of a Xen Orchestra, with its backup job, three templates and a folded list of those that come with the system](docs/images/templates-dark.png) |
+| A virtual machine with its snapshot, and when it was switched off and on | The backup jobs and templates of a Xen Orchestra |
 | ![The page of a container, with its project, image and open port, and a history that shows two updates](docs/images/container-light.png) | ![The Containers page, with a section for each computer that lists the project, image and open ports of its containers](docs/images/containers-dark.png) |
 | A container whose image was updated twice, under the same name | All containers, by the computer they run on |
 | ![The page of a printer, with its state, pages printed and what is left in each cartridge](docs/images/printer-light.png) | ![The page of a UPS, with its battery, load and time left on battery](docs/images/ups-dark.png) |

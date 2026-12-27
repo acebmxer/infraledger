@@ -361,6 +361,7 @@ LISTED_PARTS |= {
     "ssh": "SSH setting",
     "firewall": "Firewall rule",
     "sudo": "Sudo rule",
+    "snapshot": "Snapshot",
 }
 # What a list of them is called, and its columns for a part's name, model and details.
 LISTED_HEADS = {
@@ -375,12 +376,16 @@ LISTED_HEADS = {
     "ssh": ("SSH settings", "Setting", "Value", "File"),
     "firewall": ("Firewall rules", "Rule", "Where", "File"),
     "sudo": ("Sudo rules", "Who", "May", "File"),
+    "snapshot": ("Snapshots", "Snapshot", "Made on", "Description"),
 }
 # These name people, as PRIVATE_KINDS do. Settings of SSH can say who may sign in.
 PRIVATE_PARTS = ("account", "ssh", "sudo")
-# How a computer is set up. The first list of these is what was there already, so it is not
-# written to the history.
+# How a computer is set up, and the snapshots of a virtual machine. The first list of these is
+# what was there already, so it is not written to the history.
 SETUP_PARTS = ("account", "service", "mount", "job", "network", "ssh", "firewall", "sudo")
+SETUP_PARTS += ("snapshot",)
+# What is only on the page of its source, and has a history there.
+ON_SOURCE = {"template": "Template", "backup_job": "Backup job"}
 
 RACK = "rack"
 # The kind of asset that has a place in a rack.

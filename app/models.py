@@ -646,11 +646,16 @@ class Change(Base):
     """The history. The database itself refuses to alter or delete a row."""
 
     __tablename__ = "changes"
-    __table_args__ = (CheckConstraint("actor_kind IN ('user', 'source')", name="actor_kind"),)
+    __table_args__ = (
+        CheckConstraint("actor_kind IN ('user', 'source')", name="actor_kind"),
+        CheckConstraint("num_nonnulls(asset_id, source_id) = 1", name="about"),
+    )
 
     id: Mapped[int] = _id()
     at: Mapped[dt.datetime] = mapped_column(server_default=func.now(), index=True)
-    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    asset_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id"), index=True)
+    # Instead of an asset, for what is only on the page of a source: a template or backup job.
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("sources.id"), index=True)
     action: Mapped[str]
     # What changed, in words: a field's label, a part or a link.
     subject: Mapped[str] = mapped_column(server_default="")
@@ -661,7 +666,8 @@ class Change(Base):
     actor: Mapped[str]
     sync_run_id: Mapped[int | None] = mapped_column(ForeignKey("sync_runs.id"), index=True)
 
-    asset: Mapped[Asset] = relationship()
+    asset: Mapped[Asset | None] = relationship()
+    source: Mapped[Source | None] = relationship()
 
 
 # ---- exports ----

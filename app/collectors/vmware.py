@@ -1,5 +1,5 @@
-"""VMware: the hosts, virtual machines, storage and networks of a vCenter Server or one ESXi
-host.
+"""VMware: the hosts, virtual machines with their snapshots, templates, storage and networks of
+a vCenter Server or one ESXi host.
 
 Uses its web service, which both have. It signs in, reads the values named here and signs out.
 What is asked for makes a list on the server for as long as the session lasts, and changes
@@ -28,7 +28,7 @@ from app.collectors.values import (
     tells_apart,
 )
 from app.collectors.web import Unavailable
-from app.collectors.xml import child, children, first, value, words
+from app.collectors.xml import child, children, every, first, value, words
 
 _PATH = "/sdk"
 _SPACE = "urn:vim25"
@@ -55,6 +55,7 @@ _WANTED = {
         "runtime.bootTime",
         "runtime.connectionState",
         "runtime.inMaintenanceMode",
+        "runtime.powerState",
     ),
     "VirtualMachine": (
         "name",
@@ -72,6 +73,7 @@ _WANTED = {
         "guest.toolsRunningStatus",
         "runtime.host",
         "runtime.powerState",
+        "snapshot",
     ),
     "Datastore": ("name", "info", "summary"),
     "Network": ("name",),
@@ -93,6 +95,11 @@ _STORAGE_TYPES = {
     "VVOL": "vVols",
 }
 _POWER = {"poweredOn": "Running", "poweredOff": "Off", "suspended": "Suspended"}
+_POWER |= {"standBy": "Standby"}
+# What Veeam calls the snapshot that each of its backups makes and removes.
+_BY_BACKUPS = "VEEAM BACKUP TEMPORARY SNAPSHOT"
+# A virtual machine that is made a template keeps its ID.
+_TEMPLATE = "template:"
 # The class of a PCI card, without its last byte.
 _CARDS = {
     0x0300: "Graphics",
@@ -321,6 +328,7 @@ class _Reader:
         ):
             for one in self.things[kind]:
                 self._one(one, make)
+        self.listing.told.add("template")
         away = [
             one.text("name")
             for one in self.things["HostSystem"]
@@ -336,7 +344,8 @@ class _Reader:
             found = None
             self.listing.problems.append(f"{one.text('name') or one.id} could not be read.")
         if found is None:
-            self.listing.also_present.add(one.id)
+            template = one.text("config.template") == "true"
+            self.listing.also_present.add((_TEMPLATE if template else "") + one.id)
         else:
             self.listing.objects.append(found)
 
@@ -344,11 +353,15 @@ class _Reader:
 
     def host(self, one: Thing) -> Observed | None:
         system = one.get("hardware.systemInfo")
+        state = _POWER.get(one.text("runtime.powerState"), "")
+        noted = {"Power": state} if state else {}
         if system is None:
-            return None  # it does not answer, and nothing is known of it now
+            self.listing.noted[one.id] = noted
+            return None  # it does not answer, and nothing else is known of it now
         name = one.text("name")
         maker, model = real(value(system, "vendor")), real(value(system, "model"))
         found = Observed(one.id, "vm" if HYPERVISORS.search(f"{maker} {model}") else "device", name)
+        found.noted = noted
         physical = found.kind == "device"
         serial = real(value(system, "serialNumber")) or self._tag(system, "ServiceTag")
         product = one.get("config.product")
@@ -483,8 +496,10 @@ class _Reader:
     # -- virtual machines --
 
     def vm(self, one: Thing) -> Observed | None:
-        if one.text("config.template") == "true" or one.get("config.hardware") is None:
-            return None  # a template, or one that cannot be opened now
+        if one.text("config.template") == "true":
+            return self._template(one)
+        if one.get("config.hardware") is None:
+            return None  # it cannot be opened now
         name = one.text("name")
         found = Observed(one.id, "vm", name)
         hardware = one.get("config.hardware")
@@ -540,6 +555,25 @@ class _Reader:
             ("Boot", {"efi": "UEFI", "bios": "BIOS"}.get(one.text("config.firmware"), "")),
             ("VMware Tools", "Running" if tools == "guestToolsRunning" else "Not running"),
         ]
+        if state := _POWER.get(one.text("runtime.powerState")):
+            found.noted["Power"] = state
+        # Without any, it tells nothing of them.
+        found.listed_parts.add("snapshot")
+        tree = one.get("snapshot")
+        for row in (*every(tree, "rootSnapshotList"), *every(tree, "childSnapshotList")):
+            name = value(row, "name")
+            if name != _BY_BACKUPS:
+                made, about = _moment(value(row, "createTime")), value(row, "description")
+                key = f"snapshot:{value(row, 'snapshot')}"
+                found.parts.append(Part(key, "snapshot", name, made, details=about))
+        return found
+
+    def _template(self, one: Thing) -> Observed:
+        name, about = one.text("name"), one.text("config.annotation")
+        found = Observed(_TEMPLATE + one.id, "template", name)
+        host = self.names.get(one.text("runtime.host"), "")
+        found.facts = [("Description", about), ("Where", host)]
+        found.noted = {"Name": name, "Description": about}
         return found
 
     @staticmethod

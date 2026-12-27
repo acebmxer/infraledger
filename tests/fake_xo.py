@@ -18,6 +18,7 @@ from tests.fake_web import FakeWeb
 TOKEN = "S3cret-xo-token"
 SAMPLE = Path(__file__).parent / "xo_sample.json"
 _TYPES = {"VM": "vms", "host": "hosts", "SR": "srs", "network": "networks", "pool": "pools"}
+_TYPES |= {"VM-template": "vm-templates", "VM-snapshot": "vm-snapshots"}
 
 
 class FakeXo(FakeWeb):
@@ -28,6 +29,8 @@ class FakeXo(FakeWeb):
         self.token = TOKEN
         self.expires = dt.datetime.now(dt.UTC) + dt.timedelta(days=180)
         self.subscriptions: list[dict] = []
+        # What it does not report as it happens.
+        self.unknown: set[str] = set()
         self._streams: list[queue.Queue] = []
 
         super().__init__(tls_dir)
@@ -123,5 +126,7 @@ class FakeXo(FakeWeb):
         if not self._known(handler):
             return
         body = json.loads(handler.rfile.read(int(handler.headers["Content-Length"])))
+        if body["collection"] in self.unknown:
+            return self._send(handler, 422, {"error": "validation failed"})
         self.subscriptions.append(body)
         self._send(handler, 201, {"id": body["collection"]})

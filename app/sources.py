@@ -1019,6 +1019,21 @@ def too_many(gone: int, in_service: int) -> bool:
     return gone > _HOLD_NUMBER and gone > in_service * _HOLD_SHARE
 
 
+def built_in(template: SourceRecord) -> bool:
+    """Whether it comes with the system, and nobody made it."""
+    return dict(template.raw["facts"]).get("Built in") == "Yes"
+
+
+def templates(records: Sequence[SourceRecord]) -> dict[str, list[SourceRecord]]:
+    """The templates among what a source lists, by name: those that someone made, and those that
+    come with the system."""
+    found: dict[str, list[SourceRecord]] = {"own": [], "built_in": []}
+    rows = [row for row in records if row.raw.get("kind") == "template"]
+    for row in sorted(rows, key=lambda row: (row.raw["name"].casefold(), row.id)):
+        found["built_in" if built_in(row) else "own"].append(row)
+    return found
+
+
 def overdue(source: Source, now: dt.datetime) -> bool:
     """Whether it was not read completely for longer than its schedule explains."""
     allowed = dt.timedelta(minutes=max(3 * source.settings["interval_minutes"], 60))

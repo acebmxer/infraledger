@@ -216,7 +216,7 @@ class _Sheets:
         """Those with anything in them, and the changes if those were asked for."""
         found = [*self.kinds, self.before, self.hardware, *self.parts.values(), self.links]
         found += [self._racks(), self._cables(), self.facts, *self.tables.values()]
-        found += [self._jobs(), self._answered()]
+        found += [self._templates(), self._jobs(), self._answered()]
         result = [sheet for sheet in found if sheet.number]
         return result if self.found.changes is None else [*result, self._changes()]
 
@@ -328,6 +328,15 @@ class _Sheets:
             sheet.add([*ends, *how, line.a.asset_id, line.b.asset_id])
         return sheet
 
+    def _templates(self) -> _Sheet:
+        columns = ("Name", "Where", "Description", "Comes with the system", "Reported by")
+        sheet = _Sheet("Templates", columns)
+        for one in self.found.templates:
+            facts = dict(one.raw["facts"])
+            told = [facts.get("Where"), facts.get("Description"), _yes(sources.built_in(one))]
+            sheet.add([one.raw["name"], *told, one.source.name])
+        return sheet
+
     def _jobs(self) -> _Sheet:
         columns = ("Name", "Mode", "Virtual machines", "Schedule", "Reported by")
         sheet = _Sheet("Backup jobs", columns)
@@ -369,7 +378,15 @@ class _Sheets:
         return sheet
 
     def _changes(self) -> _Sheet:
-        columns = ("When", "Who", "Person or sync", "Asset", "Kind", "What happened", "About")
+        columns = (
+            "When",
+            "Who",
+            "Person or sync",
+            "Asset or source",
+            "Kind",
+            "What happened",
+            "About",
+        )
         sheet = _Sheet("Changes", (*columns, "Old value", "New value", "ID"))
         for change in self.found.each_change():
             sheet.add(
@@ -378,7 +395,7 @@ class _Sheets:
                     change.actor,
                     "Sync" if change.actor_kind == "source" else "Person",
                     change.asset_name,
-                    KINDS[change.asset_kind].label,
+                    KINDS[change.asset_kind].label if change.asset_kind else "Source",
                     change.action[:1].upper() + change.action[1:],
                     change.subject,
                     change.old_value,

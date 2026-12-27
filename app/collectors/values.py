@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import hashlib
+import json
 import re
 import uuid
 
@@ -19,6 +22,21 @@ def size_text(size: object) -> str:
             break
         size /= 1024
     return f"{size:.1f}".removesuffix(".0") + f" {unit}"
+
+
+def moment_text(seconds: object) -> str:
+    """Seconds since 1970 as "2026-12-01 09:30 UTC"; empty for anything that is no moment."""
+    if not isinstance(seconds, int | float) or seconds <= 0:
+        return ""
+    try:
+        return dt.datetime.fromtimestamp(seconds, dt.UTC).strftime("%Y-%m-%d %H:%M UTC")
+    except (ValueError, OverflowError, OSError):
+        return ""
+
+
+def digest(value: object) -> str:
+    """Tells whether a setting is still the same, without keeping it."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:32]
 
 
 # What boards report when nobody filled the value in.

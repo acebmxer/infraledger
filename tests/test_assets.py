@@ -316,7 +316,7 @@ def test_changes_page_filters_by_asset(editor, viewer, db, owner):
     assert shown(kept) == {"web1", "web10"}
 
 
-def test_each_change_is_of_one_kind(editor, viewer, db):
+def test_each_change_is_of_one_kind(editor, viewer, db, source):
     asset = db.get_one(Asset, add(editor, name="web1"))
     kinds = {
         "life": [("retired", ""), ("joined", "")],
@@ -332,10 +332,15 @@ def test_each_change_is_of_one_kind(editor, viewer, db):
         "security": [("part added", f"{one} x") for one in ("SSH setting", "Firewall rule")],
         "account": [("part removed", "Local account eva")],
         "directory": [("part added", "DNS record www"), ("changed", "Setting Timeout: value")],
+        "power": [("changed", "Power"), ("changed", "Cluster status")],
+        "snapshot": [("part added", "Snapshot a"), ("part removed", "Snapshot b")],
+        "source": [("added", "Template a"), ("changed", "Backup job b: name")],
     }
     assert kinds.keys() == ledger.CHANGE_KINDS.keys()
     for action, subject in [one for some in kinds.values() for one in some]:
         change = Change(asset_id=asset.id, action=action, subject=subject)
+        if (action, subject) in kinds["source"]:
+            change.asset_id, change.source_id = None, source.id
         change.actor, change.actor_kind = "jan", "user"
         db.add(change)
     db.commit()

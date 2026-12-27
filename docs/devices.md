@@ -105,7 +105,7 @@ what will happen, and confirms it. To only pause a source, choose **Turn off** i
   retires it. Its parts and links can now be corrected or removed by hand.
 - What another source reads too is still updated by that one. Where the two disagree, the other one
   is shown.
-- Lists that are only on the page of a source, such as backup jobs, stay there. They are left out of
+- Lists that are only on the page of a source, such as templates and backup jobs, stay there. They are left out of
   exports, and connected clients are left out of the [network map](network-map.md).
 - A source that never recorded anything is deleted completely.
 

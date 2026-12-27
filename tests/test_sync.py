@@ -124,7 +124,8 @@ def test_switching_off_loses_nothing(go, db, xo):
     go()
     vm = xo.one("vms", "mail")
     vm |= {"power_state": "Halted", "$container": vm["$pool"], "addresses": {}, "os_version": {}}
-    assert go().counts["changed"] == 0
+    assert go().counts["changed"] == 1
+    assert history(db, "mail")[1:] == [("changed", "Power", "Running", "Halted")]
     assert asset(db, "mail").shown["ip_address"] and ("Runs on", "host-2") in links(db, "mail")
     assert ["Power", "Halted"] in record(db, "mail").raw["facts"]
 
@@ -445,15 +446,6 @@ def test_the_day_is_that_of_the_time_zone(go, db, xo, source):
     db.expire_all()
     assert sources.outlook(db, source, UTC)[0].when == "on 2030-01-16"
     assert sources.outlook(db, source, ZoneInfo("Asia/Tokyo"))[0].when == "on 2030-01-17"
-
-
-def test_a_backup_job_that_is_gone_just_leaves(go, db, xo):
-    go()
-    jobs = select(SourceRecord).where(SourceRecord.asset_id.is_(None))
-    assert db.scalar(jobs).raw["name"] == "nightly"
-    xo.data["backup-jobs"].clear()
-    go()
-    assert db.scalar(jobs) is None
 
 
 # ---- a person's values ----

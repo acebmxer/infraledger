@@ -286,6 +286,9 @@ class _Report:
             more.append(f"{number:,} {words}")
         if self.found.found and not self.answered:
             more.append(f"{len(self.found.found):,} found in networks")
+        if usual := sum(map(sources.built_in, self.found.templates)):
+            what = "template that comes" if usual == 1 else "templates that come"
+            more.append(f"{usual:,} {what} with the system")
         words = f", and: {', '.join(more)}" if more else ""
         return [*rows, ("Left out", _LEFT_OUT.format(words))]
 
@@ -503,6 +506,14 @@ class _Report:
             jobs.append([job.raw["name"], *told, job.source.name])
         columns = ("Name", "Mode", "Virtual machines", "Schedule", "Reported by")
         add("Backup jobs", columns, jobs)
+        rows = []
+        for one in found.templates:
+            facts = dict(one.raw["facts"])
+            # A report has those that someone made. The others are the same everywhere.
+            if self.rest or not sources.built_in(one):
+                told = [facts.get("Where"), facts.get("Description")]
+                rows.append([one.raw["name"], *told, one.source.name])
+        add("Templates", ("Name", "Where", "Description", "Reported by"), rows)
         # Someone who asks for a network discovery has nothing else to see.
         self.answered = self.rest or not self.sections
         if self.answered:
@@ -536,7 +547,7 @@ class _Report:
 
     def _changes(self) -> Iterator[Piece]:
         rows: list[list[str]] = []
-        columns = ("When", "Who", "Asset", "What")
+        columns = ("When", "Who", "Asset or source", "What")
         first = False
         for change in self.found.each_change():
             words = change_words(change)

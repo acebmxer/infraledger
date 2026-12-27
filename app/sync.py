@@ -15,6 +15,9 @@ The rules for something that is no longer listed:
   permissions than like a clean-up. A person then decides.
 - A container is made anew all the time, so the first complete reading that lacks it retires it,
   unless another source that is still read lists it.
+- A template or backup job is only on the page of its source, so nobody can retire it. It counts
+  as deleted when the source said so or after two readings in a row that lack it, and after the
+  number of days when unusually many are gone at once.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import Engine, delete, exists, func, select, update
+from sqlalchemy import Engine, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -37,7 +40,7 @@ from app.collectors import device
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused
 from app.collectors.values import contradict
 from app.config import Settings
-from app.fields import CONTAINER, KINDS, MACHINE_KINDS
+from app.fields import CONTAINER, KINDS, MACHINE_KINDS, ON_SOURCE
 from app.models import (
     Asset,
     AssetValue,
@@ -60,6 +63,8 @@ _RETRY_SINGLE = dt.timedelta(hours=1)
 _KEEP_RUNS = dt.timedelta(days=14)
 # What a network discovery found once and that no longer answers.
 _KEEP_FOUND = dt.timedelta(days=30)
+# In Source.status: which kinds of ON_SOURCE it listed whole before, and of which part of it.
+_LISTED = "listed"
 # What was seen once, under a name that nobody gave it.
 _PASSING = "passing"
 # A size has to move by more than this to be a change.
@@ -100,7 +105,16 @@ def _why_due(db: Session, source: Source, now: dt.datetime) -> str | None:
     if since >= interval:
         return "schedule"
     if since >= SECOND_LOOK and db.scalar(
-        select(sources.missing_records(source.id).where(SourceRecord.missing_runs == 1).exists())
+        select(
+            or_(
+                sources.missing_records(source.id).where(SourceRecord.missing_runs == 1).exists(),
+                exists().where(
+                    SourceRecord.source_id == source.id,
+                    SourceRecord.missing_runs == 1,
+                    SourceRecord.raw["kind"].astext.in_(ON_SOURCE),
+                ),
+            )
+        )
     ):
         return "check"
     return None
@@ -203,7 +217,7 @@ def run(engine: Engine, settings: Settings, run_id: int) -> None:
             ledger.hold_syncs(db)
             db.refresh(source)
             _not_removed(source)
-            counts = _apply(db, source, current, listing, settings)
+            counts, listed = _apply(db, source, current, listing, settings)
             whole = listing.complete and not listing.problems
             current.state = "ok" if whole else "partial"
             current.complete = listing.complete
@@ -211,7 +225,7 @@ def run(engine: Engine, settings: Settings, run_id: int) -> None:
             current.error = " ".join(_tidy(listing.problems))[:2000]
             if listing.complete:
                 source.last_success_at = utcnow()
-            source.status = _tidy(listing.status)
+            source.status = _tidy(listing.status) | ({_LISTED: listed} if listed else {})
             sources.remember(source, listing.ways, _tidy)
         except Exception as exc:
             db.rollback()
@@ -281,7 +295,8 @@ def _load_assets(db: Session, ids: Iterable[int]) -> dict[int, Asset]:
 
 def _apply(
     db: Session, source: Source, current: SyncRun, listing: Listing, settings: Settings
-) -> dict[str, int]:
+) -> tuple[dict[str, int], list[str]]:
+    """Returns how much of what happened, and what goes under _LISTED."""
     actor = Actor(source.name, "source", current.id)
     now, day = utcnow(), today(settings)
     _take_over(db, source, listing)
@@ -313,6 +328,8 @@ def _apply(
     restored = 0
 
     for item in listing.objects:
+        if item.kind in ON_SOURCE:
+            continue
         record = records.get(item.external_id)
         if record is None:
             record = SourceRecord(
@@ -374,7 +391,7 @@ def _apply(
             "kind": _PASSING if passing else item.kind,
             "name": _tidy(item.name),
             "scope": item.scope,
-            "facts": [[label, _tidy(value)] for label, value in item.facts if value],
+            "facts": _facts(item),
             "tables": [
                 {"title": table.title, "columns": list(table.columns), "rows": _tidy(table.rows)}
                 for table in item.tables
@@ -389,6 +406,15 @@ def _apply(
             record.raw = raw
         record.last_seen_at = now
         _present(record, current)
+    for external_id, noted in listing.noted.items():
+        record = records.get(external_id)
+        if record is not None and record.asset_id is not None:
+            raw = record.raw | {"noted": record.raw.get("noted", {}) | _tidy(noted)}
+            for one in happened.noted(record.raw, raw):
+                ledger.sync_happened(db, assets[record.asset_id], actor, *one)
+                changed.add(record.asset_id)
+            record.raw = raw
+    on_source, listed = _on_source(db, source, current, listing, records, actor)
     db.flush()
     _identifiers(db, source, listing, records)
     changed |= _links(db, source, listing, records, cables, assets, new, actor)
@@ -402,16 +428,117 @@ def _apply(
     retired = held = 0
     if listing.complete:
         seen = {item.external_id for item in listing.objects} | listing.also_present
-        absent = [row for key, row in records.items() if key not in seen]
+        absent = [
+            row
+            for key, row in records.items()
+            if key not in seen and row.raw.get("kind") not in ON_SOURCE
+        ]
         retired, held = _missing_now(db, source, listing, absent, assets, actor, settings)
-    return {
+    counts = {
         "listed": sum(records[item.external_id].asset_id is not None for item in listing.objects),
         "added": len(new),
-        "changed": len(changed - new),
+        "changed": len(changed - new) + on_source,
         "retired": retired,
         "restored": restored,
         "held": held,
     }
+    return counts, listed
+
+
+def _facts(item: Observed) -> list[list[str]]:
+    return [[label, _tidy(value)] for label, value in item.facts if value]
+
+
+def _on_source(
+    db: Session,
+    source: Source,
+    current: SyncRun,
+    listing: Listing,
+    records: dict[str, SourceRecord],
+    actor: Actor,
+) -> tuple[int, list[str]]:
+    """What is only on the page of its source: templates and backup jobs. Returns how many of
+    them changed, and what goes under _LISTED."""
+    now = utcnow()
+    # Of a kind that was not listed before, everything was there already. So it was in a part of
+    # the source that is new, such as a pool.
+    before = set(source.status.get(_LISTED, ()))
+    changed: set[str] = set()
+
+    def write(action: str, kind: str, key: str, *what: str) -> None:
+        ledger.sync_on_source(db, source, actor, action, kind, *what)
+        changed.add(key)
+
+    for item in listing.objects:
+        if item.kind not in ON_SOURCE:
+            continue
+        record = records.get(item.external_id)
+        raw = {"kind": item.kind, "name": _tidy(item.name), "scope": item.scope, "tables": []}
+        old = record.raw if record else {}
+        raw["facts"] = _facts(item) + happened.kept_facts(old, item)
+        raw |= _tidy(happened.remembered(old, item))
+        if record is None:
+            record = SourceRecord(source_id=source.id, external_id=item.external_id, raw=raw)
+            record.first_seen_at = now
+            records[item.external_id] = record
+            db.add(record)
+            if _part_of(raw) in before:
+                about = ", ".join(value for label, value in raw["facts"] if label != "Built in")
+                write("added", item.kind, item.external_id, raw["name"], "", about)
+        else:
+            for label, was, value in happened.altered(old, raw):
+                subject = f"{old['name']}: {label.lower()}"
+                write("changed", item.kind, item.external_id, subject, was, value)
+        if record.raw != raw:
+            record.raw = raw
+        record.last_seen_at = now
+        _present(record, current)
+
+    present = {item.external_id for item in listing.objects} | listing.also_present
+    days = dt.timedelta(days=sources.retire_days(source))
+    parts = set(before)
+    for kind in ON_SOURCE:
+        ours = [row for row in records.values() if row.raw.get("kind") == kind]
+        if kind not in listing.told:
+            continue  # it could not be listed, which says nothing
+        # What has no part of its own belongs to the source itself.
+        parts |= {f"{kind}:{scope}" for scope in listing.scopes | {""}}
+        ripe = []
+        for record in ours:
+            if record.external_id in present or record.raw.get("scope") in listing.silent:
+                continue
+            record.missing_since = record.missing_since or now
+            waited = now - record.missing_since >= days
+            scope = record.raw.get("scope")
+            if scope and scope not in listing.scopes:
+                # Its whole pool did not answer. After the days it is forgotten: it is no news
+                # when that pool is there again.
+                if waited:
+                    parts.discard(_part_of(record.raw))
+                    _forget(db, records, record)
+                continue
+            record.missing_runs += 1
+            if record.delete_seen_at or record.missing_runs >= 2:
+                ripe.append((record, waited))
+        held = sources.too_many(len(ripe), len(ours))
+        for record, waited in ripe:
+            if held and not waited:
+                # So a second look is not asked for again and again.
+                record.missing_runs = max(record.missing_runs, 2)
+                continue
+            if _part_of(record.raw) in before:
+                write("deleted", kind, record.external_id, record.raw["name"])
+            _forget(db, records, record)
+    return len(changed), sorted(parts)
+
+
+def _part_of(raw: dict[str, Any]) -> str:
+    return f"{raw['kind']}:{raw.get('scope') or ''}"
+
+
+def _forget(db: Session, records: dict[str, SourceRecord], record: SourceRecord) -> None:
+    del records[record.external_id]
+    db.delete(record)
 
 
 def _take_over(db: Session, source: Source, listing: Listing) -> None:

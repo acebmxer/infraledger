@@ -153,6 +153,15 @@ ANSWERS: dict[str, object] = {
         "meta": "creation-qemu=9.0.2,ctime=1770000000",
         "cipassword": "Pudding",
     },
+    "/nodes/pve1/qemu/100/snapshot": [
+        {"name": "before-upgrade", "snaptime": 1764928800, "description": "Works well\n"},
+        {"name": "current", "parent": "before-upgrade", "description": "You are here!"},
+    ],
+    "/nodes/pve1/qemu/900/config": {"name": "base", "template": 1, "description": "Our own"},
+    "/nodes/pve1/lxc/200/snapshot": [
+        {"name": "vzdump", "snaptime": 1766350800, "description": "vzdump backup snapshot"},
+        {"name": "current", "parent": "vzdump", "description": "You are here!"},
+    ],
     "/nodes/pve1/qemu/100/agent/network-get-interfaces": {
         "result": [
             {"name": "lo", "ip-addresses": [{"ip-address": "127.0.0.1"}]},
@@ -318,12 +327,11 @@ def test_storage_networks_and_jobs(fake):
 
 
 def test_what_is_there_but_not_read(fake):
-    """Templates, and everything on a node that is off, are not missing."""
+    """Everything on a node that is off is not missing."""
     listing = read(fake)
     assert listing.also_present == {
         "node:pve2",
         "qemu:101",
-        "qemu:900",
         "storage:pve2:local-zfs",
     }
     # Which networks only that node has is not known, so none counts as missing.
@@ -350,6 +358,7 @@ def test_a_token_that_may_not_ask_the_agent(fake):
     rows = fake.answers["/cluster/resources"]
     rows.append(rows[2] | {"vmid": 102, "name": "web02"})
     fake.answers["/nodes/pve1/qemu/102/config"] = {"agent": "1"}
+    fake.answers["/nodes/pve1/qemu/102/snapshot"] = []
     fake.answers["/nodes/pve1/qemu/100/agent/network-get-interfaces"] = 403
     listing = read(fake)
     assert listing.problems == []
@@ -361,6 +370,57 @@ def test_a_node_that_is_itself_a_guest(fake):
     one = by_id(read(fake))["node:pve1"]
     assert (one.kind, one.fields["cpus"]) == ("vm", "48")
     assert "device_type" not in one.fields and "cpu" not in {part.kind for part in one.parts}
+
+
+def test_snapshots_and_power(fake):
+    listing = read(fake)
+    found = by_id(listing)
+    web, dns = found["qemu:100"], found["lxc:200"]
+    made = [(p.name, p.model, p.details) for p in web.parts if p.kind == "snapshot"]
+    assert made == [("before-upgrade", "2025-12-05 10:00 UTC", "Works well")]
+    # Of the container there is only the one of a backup that runs.
+    assert not [part for part in dns.parts if part.kind == "snapshot"]
+    assert web.listed_parts == dns.listed_parts == {"snapshot"}
+    assert web.noted == {"Power": "Running"}
+    # A node only tells whether the others can reach it.
+    assert found["node:pve1"].noted == {"Cluster status": "Online"}
+    assert listing.noted == {"node:pve2": {"Cluster status": "Offline"}}
+
+    fake.answers["/nodes/pve1/qemu/100/snapshot"] = 500
+    listing = read(fake)
+    web = by_id(listing)["qemu:100"]
+    assert web.keep_parts == {"snapshot"} and not web.listed_parts
+    assert listing.problems == ["Snapshots of web01: Proxmox answered with error 500."]
+
+
+def test_templates(fake):
+    listing = read(fake)
+    base = by_id(listing)["template:qemu:900"]
+    assert (base.kind, base.name) == ("template", "base")
+    assert dict(base.facts) == {"Description": "Our own", "Where": "pve1, number 900"}
+    assert listing.told == {"template", "backup_job"}
+    # Its node is off, or it was made a template only now.
+    row = fake.answers["/cluster/resources"][4]
+    assert row.pop("template")
+    assert "template:qemu:900" in by_id(read(fake))
+    fake.answers["/cluster/backup"] = 403
+    row |= {"template": 1, "node": "pve2"}
+    listing = read(fake)
+    assert "template:qemu:900" in listing.also_present and listing.told == {"template"}
+
+
+def test_what_counts_as_another_backup_job(fake):
+    def told():
+        one = by_id(read(fake))["job:backup-1"]
+        return one.noted | one.noted_by
+
+    before, job = told(), fake.answers["/cluster/backup"][0]
+    job["next-run"] = 1767225600
+    assert told() == before
+    job["mailto"] = "ops@example.com"
+    after = told()
+    assert {key for key in after if after[key] != before.get(key)} == {"Other settings"}
+    assert "example" not in str(by_id(read(fake))["job:backup-1"])
 
 
 def test_logins(fake):

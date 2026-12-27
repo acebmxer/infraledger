@@ -105,6 +105,11 @@ class Observed:
     boot_id: str = ""
     # Facts of which a change is written to the history: label and value.
     noted: dict[str, str] = field(default_factory=dict)
+    # Of those whose words can change without a change, such as the names of what a backup job
+    # is for: what a change is recognised by instead.
+    noted_by: dict[str, str] = field(default_factory=dict)
+    # Labels of facts that could not be told this time.
+    keep_facts: set[str] = field(default_factory=set)
     # Kinds of part that were listed, also when there were none. A new one is news then.
     listed_parts: set[str] = field(default_factory=set)
     # Kinds of part of which it can see some that no other way sees.
@@ -133,6 +138,10 @@ class Listing:
     complete: bool = True
     # IDs that were there but are not in ``objects``. They are not missing.
     also_present: set[str] = field(default_factory=set)
+    # Of some of those: what is known of them all the same, as in Observed.noted.
+    noted: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Which kinds of app.fields.ON_SOURCE were listed whole, also when there were none.
+    told: set[str] = field(default_factory=set)
     # Of a way to read a device: kinds of object that it may not list, so what it told of them
     # before stays. With a colon in it: how the IDs of such objects start.
     unread: set[str] = field(default_factory=set)

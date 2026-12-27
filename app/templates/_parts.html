@@ -48,14 +48,14 @@
 {% endmacro %}
 
 {% macro changes_table(changes, change_words, when, with_asset=true) %}
-{% set head %}<th>When</th><th>Who</th>{% if with_asset %}<th>Asset</th>{% endif %}<th>What</th>{% endset %}
+{% set head %}<th>When</th><th>Who</th>{% if with_asset %}<th>Asset or source</th>{% endif %}<th>What</th>{% endset %}
 {{ table_open(head, "changes" if with_asset else "history") }}
     {% for change in changes %}
     {{ table_half(loop, head) }}
     <tr>
       <td class="nowrap">{{ when(change.at) }}</td>
       <td class="nowrap">{{ change.actor }}{% if change.actor_kind == "source" %} <span class="dim">(sync)</span>{% endif %}</td>
-      {% if with_asset %}<td class="long"><a href="/assets/{{ change.asset_id }}">{{ change.asset.name }}</a></td>{% endif %}
+      {% if with_asset %}<td class="long">{% if change.asset %}<a href="/assets/{{ change.asset_id }}">{{ change.asset.name }}</a>{% else %}{{ source_link(change.source) }}{% endif %}</td>{% endif %}
       <td class="long">{{ change_words(change) }}
         {%- if change.action == "software" and change.new_value.count("\n") > 3 %}
         <details><summary>Show which</summary><div class="keep-lines">{{ change.new_value.partition("\n")[2] }}</div></details>
@@ -74,7 +74,7 @@
 {% endmacro %}
 
 {% macro change_choice(chosen, people, kinds, names) %}
-<label>Asset <input name="asset" value="{{ chosen.asset }}" list="changed" maxlength="500" placeholder="All" autocomplete="off" spellcheck="false"></label>
+<label>Asset or source <input name="asset" value="{{ chosen.asset }}" list="changed" maxlength="500" placeholder="All" autocomplete="off" spellcheck="false"></label>
 <datalist id="changed">{% for name in names %}<option value="{{ name }}"></option>{% endfor %}</datalist>
 <label>What
   <select name="kind">

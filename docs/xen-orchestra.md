@@ -1,7 +1,7 @@
 # Xen Orchestra
 
-InfraLedger reads pools, hosts, virtual machines, storage, networks and backup
-jobs from Xen Orchestra (XO). It only reads: the one thing it sends is which
+InfraLedger reads pools, hosts, virtual machines with their snapshots, storage,
+networks, templates and backup jobs from Xen Orchestra (XO). It only reads: the one thing it sends is which
 changes it wants to be told about, and that alters nothing in XO.
 
 Tested with an XO built from source, REST API version 0.45.1. The page
@@ -68,9 +68,35 @@ As an admin:
 - It also reads everything at the interval you choose, and after a restart, so
   nothing is missed while it was off or the connection was down.
 
+## In the history
+
+Next to changes of names, memory, disks and the like, the history tells:
+
+- when a **virtual machine or host was switched on or off**, or a virtual machine
+  was paused or suspended;
+- when a **snapshot** was made or removed by hand. They are listed on the page of
+  their virtual machine;
+- when a **template** or **backup job** was added, changed or deleted. Both are
+  listed on the source's page, and their changes are under **Changes** with the
+  name of the source.
+
+What was there at the first reading is not written to the history. Neither is
+what a backup job makes, also when someone started that job by hand: a virtual
+machine only shows how many of those snapshots it has.
+
+- A time in the history is that of the reading, usually within a minute of the
+  change. A quick restart between two readings is not seen.
+- Of the settings of a backup job that can hold an address or a login, such as
+  where its reports are sent, only the fact that they changed is written.
+
 ## When something disappears
 
-Nothing is deleted. It is marked as retired, with a date:
+A **template or backup job** leaves the list, and the history says that it was
+deleted: at once when XO reports it, or else when two readings in a row do not
+list it. Many at once wait for as many days as the assets below. A **snapshot**
+leaves its virtual machine at the next reading.
+
+An asset is never deleted. It is marked as retired, with a date:
 
 - **At once** when XO reports the deletion. It does that only while InfraLedger
   is listening.
@@ -96,11 +122,9 @@ XO reports cannot be removed by hand.
 
 ## What is left out
 
-- Snapshots, templates, disc drives, the tools image and the network inside a
-  host.
+- Disc drives, the tools image and the network inside a host.
 - Copies that backup jobs keep on another storage, and virtual machines that are
   still being imported.
-- Turning a virtual machine on or off is shown, but not written to the history.
 - While a virtual machine is off, its last known address, system and host stay.
 - An IPv6 address counts only while there is no IPv4 one, because the temporary
   ones change daily. The asset's page lists all of them.

@@ -843,7 +843,7 @@ def pack(objects: list[Observed]) -> dict[str, Any]:
 
 
 _SETS = ("quiet_ports", "keep_fields", "keep_parts", "keep_links", "fill_fields", "exact_sizes")
-_SETS += ("adds_parts", "listed_parts", "keep_tables")
+_SETS += ("adds_parts", "listed_parts", "keep_tables", "keep_facts")
 
 
 def unpack(kept: dict[str, Any] | None) -> list[Observed]:

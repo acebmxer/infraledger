@@ -47,7 +47,9 @@ def changes(
     except FieldError as exc:
         error = str(exc)
         query = ledger.history(**rest, **seen)
-    found = take_page(db, query.options(joinedload(Change.asset)), number)
+    found = take_page(
+        db, query.options(joinedload(Change.asset), joinedload(Change.source)), number
+    )
     people = db.scalars(select(Change.actor).distinct().order_by(Change.actor)).all()
     return page(
         request,

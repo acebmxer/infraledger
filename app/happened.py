@@ -1,5 +1,6 @@
 """What happened to a computer between two readings, apart from what is recorded of it one by
-one: software that was installed, updated or removed, a restart, and another kernel.
+one: software that was installed, updated or removed, a restart, another kernel, and being
+switched on or off. And what changed of a template or a backup job.
 
 Only what a source told before is compared with what it tells now. No log is read, so of
 several restarts between two readings only the last one is seen.
@@ -18,6 +19,10 @@ SOFTWARE = ("Packages", "Updates")
 # Up to this many are named in the line itself.
 FEW = 3
 _MOST = 500
+# Of a virtual machine or host, in the words of its source.
+POWER = "Power"
+_ON = ("Running",)
+_OFF = ("Halted", "Stopped", "Off")
 # A clock that is put right moves the moment of the start a little.
 _SAME_START = dt.timedelta(minutes=2)
 
@@ -32,8 +37,19 @@ def remembered(before: dict[str, Any], item: Observed) -> dict[str, Any]:
     if item.started:
         kept["boot"] = {"id": item.boot_id, "at": item.started.isoformat()}
     if item.noted:
-        kept["noted"] = kept.get("noted", {}) | item.noted
+        # In the order of now: the database keeps none.
+        old = kept.get("noted", {})
+        left = {label: value for label, value in old.items() if label not in item.noted}
+        kept["noted"] = item.noted | left
+    if by := before.get("noted_by", {}) | item.noted_by:
+        kept["noted_by"] = by
     return kept
+
+
+def kept_facts(before: dict[str, Any], item: Observed) -> list[list[str]]:
+    """The facts that it could not tell this time."""
+    told = {label for label, value in item.facts if value}
+    return [one for one in before.get("facts", ()) if one[0] in item.keep_facts - told]
 
 
 def kept_tables(before: dict[str, Any], item: Observed) -> list[dict[str, Any]]:
@@ -45,11 +61,7 @@ def kept_tables(before: dict[str, Any], item: Observed) -> list[dict[str, Any]]:
 
 def between(before: dict[str, Any], now: dict[str, Any], zone: ZoneInfo) -> list[Happened]:
     """``before`` and ``now`` are what SourceRecord.raw holds after each reading."""
-    found = [*_restart(before.get("boot"), now.get("boot"), zone)]
-    noted = now.get("noted", {})
-    for label, old in before.get("noted", {}).items():
-        if old and noted.get(label, old) != old:
-            found.append(("changed", label, old, noted[label]))
+    found = [*_restart(before.get("boot"), now.get("boot"), zone), *noted(before, now)]
     tables = [{table["title"]: table for table in raw.get("tables", ())} for raw in (before, now)]
     for title in SOFTWARE:
         old, new = (listed.get(title) for listed in tables)
@@ -59,6 +71,43 @@ def between(before: dict[str, Any], now: dict[str, Any], zone: ZoneInfo) -> list
                 rest = [f"and {len(lines) - _MOST:,} more"] if len(lines) > _MOST else []
                 found.append(("software", title, "", "\n".join([words, *lines[:_MOST], *rest])))
     return found
+
+
+def noted(before: dict[str, Any], now: dict[str, Any]) -> list[Happened]:
+    """What is another of Observed.noted. What was not told before is not news."""
+    then, after = before.get("noted", {}), now.get("noted", {})
+    return [
+        ("changed", label, old, after[label])
+        for label, old in then.items()
+        if old and after.get(label, old) != old
+    ]
+
+
+def altered(before: dict[str, Any], now: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """The same of a template or backup job, of which it is also news that there was nothing:
+    (label, old, new). Both are empty when no words tell the difference."""
+    then, after = before.get("noted", {}), now.get("noted", {})
+    old_by, new_by = before.get("noted_by", {}), now.get("noted_by", {})
+    found = []
+    for label in then.keys() & after.keys():
+        old, new = then[label], after[label]
+        if label in old_by and label in new_by:
+            same = old_by[label] == new_by[label]
+        else:
+            same = old == new
+        if not same:
+            found.append((label, old, new) if old != new else (label, "", ""))
+    order = list(after)
+    return sorted(found, key=lambda one: order.index(one[0]))
+
+
+def switched(old: str, new: str) -> str:
+    """A change of POWER as a sentence."""
+    if old in _OFF and new in _ON:
+        return "Switched on"
+    if old in _ON and new in _OFF:
+        return "Switched off"
+    return f"{POWER}: {old} → {new}"
 
 
 def _restart(before: dict | None, now: dict | None, zone: ZoneInfo) -> list[Happened]:

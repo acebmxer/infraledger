@@ -202,11 +202,15 @@ def test_virtual_machines(start):
     assert [(part.kind, part.name, part.model, part.details) for part in web.parts] == [
         ("port", "Network Adapter", "", "00:15:5d:01:02:03 on Office, VLAN 30"),
         ("disk", "Disk 1", "D:\\VMs\\web01.vhdx", ""),
+        ("snapshot", "before-upgrade", "2025-12-05 10:00 UTC", "Works well"),
     ]
+    assert web.listed_parts == {"snapshot"}
+    assert (web.noted, old.noted) == ({"Power": "Running"}, {"Power": "Off"})
     facts = dict(web.facts)
     assert facts["All addresses"] == "192.0.2.80, 2001:db8::80"
     assert (facts["Power"], facts["Boot"]) == ("Running", "UEFI, secure boot")
-    assert (facts["Starts with the host"], facts["Checkpoints"]) == ("Yes", "1")
+    assert facts["Starts with the host"] == "Yes"
+    assert facts["Checkpoints that nobody made by hand"] == "2"
     assert str(web.installed) == "2026-02-03"
 
     # What only a running system tells stays as it was.

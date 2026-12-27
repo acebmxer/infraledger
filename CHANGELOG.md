@@ -29,6 +29,16 @@ what changes in it.
   tried on a real one (#51).
 - **[Docker on Windows](docs/windows.md#docker-on-windows).** It needs an administrator, so it is a way
   of its own with its own login. Not yet tried on a real Windows (#51).
+- **The history tells when a virtual machine or host was switched on or off**, when a snapshot was
+  made or removed by hand, and when a template or backup job was added, changed or deleted. Snapshots
+  are on the page of their virtual machine. Templates are a new list on the page of the source, next
+  to the backup jobs, and the changes of both are under **Changes** with the name of the source.
+  What is there at the first reading after the update is not written to the history, and what a
+  backup job makes is left out, also when someone started it by hand. This is for
+  [Xen Orchestra](docs/xen-orchestra.md#in-the-history), [Proxmox VE](docs/proxmox.md#in-the-history),
+  [VMware](docs/vmware.md#in-the-history) and [Hyper-V](docs/windows.md#what-it-shows), as far as each
+  can tell. Only Xen Orchestra was tried with a real one (#53).
+- **Templates are in exports**, on a sheet of their own in Excel and as a list in the PDF (#53).
 
 ### Changed
 
@@ -40,7 +50,8 @@ what changes in it.
   from before keeps working, but it answers everyone who can reach it, and gives out the settings and
   logs of every container, which can have passwords in them. Replace it (#51).
 - **The database cannot be used by an older version after this update.** Make a
-  [backup](docs/backup.md) first (#51).
+  [backup](docs/backup.md) first (#51, #53).
+- The column and filter **Asset** under **Changes**, also in Excel, is now **Asset or source** (#53).
 
 ## [0.2.2] - 2026-12-26
 

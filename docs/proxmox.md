@@ -1,7 +1,8 @@
 # Proxmox VE
 
 InfraLedger reads a whole Proxmox VE cluster, or a single server, with one API token: the
-nodes, virtual machines, containers, storage, networks and backup jobs. It only reads.
+nodes, virtual machines, containers, storage, networks, templates and backup jobs. It only
+reads.
 
 Tested with Proxmox VE 9.3, on one node that was itself a virtual machine. Not yet tried on
 real hardware, on a cluster of several nodes, or with a virtual machine that runs the guest
@@ -54,9 +55,21 @@ One node answers for the whole cluster. When that node is off, nothing is read u
   still read.
 - **Storage** with its capacity, and **networks**: one for each bridge and VLAN in use, with the
   subnet when a node has an address in it.
-- **Backup jobs**, on the source's page.
+- **Snapshots** of virtual machines and containers, on the page of each.
+- **Templates** and **backup jobs**, on the source's page.
 
-Templates are left out.
+## In the history
+
+- When a virtual machine or container was switched on or off, and when the rest of the cluster
+  could no longer reach a node, as **Cluster status: Online → Offline**. Proxmox does not tell
+  whether such a node is off or only its network is down.
+- When a snapshot was made or removed. The one that a backup of a container makes is left out.
+- When a template or backup job was added, changed or deleted. These are under **Changes** with
+  the name of the source.
+
+What was there at the first reading is not written to the history. The time is that of the
+reading, so a quick restart between two readings is not seen. Snapshots, templates and the
+cluster status have only been tried with made-up answers, not on a real Proxmox VE.
 
 ## Together with SSH
 
@@ -69,5 +82,8 @@ node as a [device](devices.md) too, with [SSH](ssh.md) or its
 - **Nodes, virtual machines, containers, storage and networks** that are no longer listed are
   shown as missing, and [retired after 15 days](devices.md#when-something-disappears). The
   source has a setting for another number of days.
+- A **template or backup job** leaves the list after two readings in a row without it, and the
+  history says that it was deleted. Many at once wait for those same days. A **snapshot** leaves
+  the page of its virtual machine at the next reading.
 - What is on a node that is **offline** stays as it was. No network is retired in that time,
   because only the nodes and what runs on them tell which networks there are.

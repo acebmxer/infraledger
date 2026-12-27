@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Select, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, exists, func, or_, select
 from sqlalchemy.orm import Session, defer, joinedload, selectinload
 
 from app import assets as ledger
@@ -106,6 +106,8 @@ class Contents:
     # The cables that one of these devices is at an end of.
     cables: list[netmap.Line] = field(default_factory=list)
     jobs: list[SourceRecord] = field(default_factory=list)
+    # Those that someone made go first.
+    templates: list[SourceRecord] = field(default_factory=list)
     # As on the page of a network discovery.
     found: list[sources.Found] = field(default_factory=list)
     # How many there are, or None when they were not asked for.
@@ -265,18 +267,21 @@ def read(db: Session, choice: Choice, *, made_by: str, zone: ZoneInfo) -> Conten
 
     chosen = query.with_only_columns(Asset.id).order_by(None)
     _assets(found, query, chosen, source)
-    if word in ("all", "source") and choice.status != "retired" and not choice.q.strip():
+    others = word in ("all", "source") and choice.status != "retired" and not choice.q.strip()
+    if others:
         _other_records(found, source)
     if choice.history:
         whole = word == "all" and choice.status == "all" and not choice.q.strip()
-        _changes(found, None if whole else chosen)
+        # With that of the templates and backup jobs, wherever those are in it.
+        told = select(Source.id).where(Source.id == source.id if source else _still_there())
+        _changes(found, None if whole else chosen, told if others else None)
     if word == "all":
         found.sources = _sources(db, None, zone)
     else:
         told = select(SourceRecord.source_id).where(SourceRecord.asset_id.in_(chosen))
         ids = set(db.scalars(told.distinct()))
         found.sources = _sources(db, ids | ({source.id} if source else set()), zone)
-    if not (found.groups or found.jobs or found.found):
+    if not (found.groups or found.jobs or found.templates or found.found):
         raise ExportError("Nothing matches, so there is nothing to export.")
     # What was read for this is not needed any more, and stays readable where it is kept.
     db.expunge_all()
@@ -328,8 +333,13 @@ def _cables(db: Session, ids: set[int]) -> list[netmap.Line]:
     return [line for line in netmap.build(db).lines if ids & {line.a.asset_id, line.b.asset_id}]
 
 
+def _still_there() -> ColumnElement[bool]:
+    return Source.removed_at.is_(None)
+
+
 def _other_records(found: Contents, source: Source | None) -> None:
-    """What sources report that is no asset: backup jobs, and devices that answered."""
+    """What sources report that is no asset: templates, backup jobs, and devices that
+    answered."""
     query = select(SourceRecord).where(
         SourceRecord.asset_id.is_(None), SourceRecord.gone_at.is_(None)
     )
@@ -338,9 +348,11 @@ def _other_records(found: Contents, source: Source | None) -> None:
         query = query.where(SourceRecord.source_id == source.id)
     else:
         # Nobody can retire these, so of a removed source they are only on its own page.
-        query = query.where(SourceRecord.source.has(Source.removed_at.is_(None)))
+        query = query.where(SourceRecord.source.has(_still_there()))
     rows = found.db.scalars(query).all()
     found.jobs = [row for row in rows if row.raw.get("kind") == "backup_job"]
+    templates = sources.templates(rows)
+    found.templates = [*templates["own"], *templates["built_in"]]
     answered = [row for row in rows if row.raw.get("kind") == "found"]
     if answered:
         devices = sources.found_devices(found.db, answered)
@@ -367,7 +379,8 @@ def _sources(db: Session, ids: set[int] | None, zone: ZoneInfo) -> list[tuple[So
     return result
 
 
-def _changes(found: Contents, chosen: Select | None) -> None:
+def _changes(found: Contents, chosen: Select | None, told: Select | None = None) -> None:
+    """The history: all of it, or of the ``chosen`` assets and the ``told`` sources."""
     choice = found.choice
     try:
         query = ledger.history(
@@ -385,11 +398,15 @@ def _changes(found: Contents, chosen: Select | None) -> None:
         raise ExportError(str(exc)) from exc
     if chosen is not None:
         # The history of what was joined to an asset is its history too.
-        query = query.where(Change.asset_id.in_(ledger.with_joined(chosen)))
+        about = [Change.asset_id.in_(ledger.with_joined(chosen))]
+        about += [Change.source_id.in_(told)] if told is not None else []
+        query = query.where(or_(*about))
     found.changes = found.db.scalar(
         select(func.count()).select_from(query.order_by(None).subquery())
     )
-    found._history = query.join(Asset, Asset.id == Change.asset_id).with_only_columns(
+    query = query.outerjoin(Asset, Asset.id == Change.asset_id)
+    query = query.outerjoin(Source, Source.id == Change.source_id)
+    found._history = query.with_only_columns(
         Change.at,
         Change.actor,
         Change.actor_kind,
@@ -398,7 +415,7 @@ def _changes(found: Contents, chosen: Select | None) -> None:
         Change.old_value,
         Change.new_value,
         Change.asset_id,
-        Asset.name.label("asset_name"),
+        func.coalesce(Asset.name, Source.name).label("asset_name"),
         Asset.kind.label("asset_kind"),
     )
 

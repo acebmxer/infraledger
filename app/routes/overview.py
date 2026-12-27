@@ -36,7 +36,8 @@ def overview(request: Request, db: Db, settings: AppSettings, caller: Viewer) ->
             .group_by(Asset.status)
         )
         counts[MACHINE_ACCOUNT] |= {k: n for k, n in accounts if k in ("active", "retired")}
-    query = select(Change).options(joinedload(Change.asset)).order_by(Change.id.desc())
+    query = select(Change).options(joinedload(Change.asset), joinedload(Change.source))
+    query = query.order_by(Change.id.desc())
     if not caller.may("editor"):
         query = query.where(ledger.without_people())
     recent = db.scalars(query.limit(_RECENT)).all()

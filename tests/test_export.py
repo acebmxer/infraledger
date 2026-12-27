@@ -153,7 +153,7 @@ def test_one_asset_with_all_of_its_own(editor, lab):
     sheets = excel(editor, what=f"asset:{lab['server']}", history="yes")
     assert names(sheets["Physical devices"]) == {"server-1"} and "Virtual machines" not in sheets
     assert len(sheets["Parts"]) == 2 and sheets["Links"][0]["Link"] == "Runs"
-    assert {row["Asset"] for row in sheets["Changes"]} == {"server-1"}
+    assert {row["Asset or source"] for row in sheets["Changes"]} == {"server-1"}
     retired = excel(editor, what=f"asset:{lab['switch']}")
     assert names(retired["Physical devices"]) == {"old-switch"}
 
@@ -170,7 +170,7 @@ def test_the_history_of_a_time(editor, lab):
         editor, what="changes", since=before, since_time="03:00", asset="server-1", kind="hardware"
     )
     assert {row["What happened"] for row in sheets["Changes"]} == {"Part added", "Part removed"}
-    assert {row["Asset"] for row in sheets["Changes"]} == {"server-1"}
+    assert {row["Asset or source"] for row in sheets["Changes"]} == {"server-1"}
     about = str(sheets["About"])
     for words in (f"From {before} 03:00", "server-1", "Hardware"):
         assert words in about

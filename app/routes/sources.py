@@ -125,6 +125,7 @@ def _show(
             if caller.may("editor") or row.record.asset.kind not in PRIVATE_KINDS
         ],
         jobs=[row for row in others if row.raw.get("kind") == "backup_job"],
+        templates=sources.templates(others),
         described=_described(db, source) if KINDS[source.kind].single else [],
         found=sources.found_devices(db, [row for row in others if row.raw.get("kind") == "found"])
         if source.kind in ("discovery", "unifi")

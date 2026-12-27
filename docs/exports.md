@@ -26,8 +26,8 @@ every page.
 
 An Excel file has all that is recorded about what you chose. There is one sheet per kind with every
 field, and one each for parts, links, what is in the racks, cabling, settings of group policies, DNS
-records, how computers are set up, every detail and list that sources report, backup jobs, devices
-that network discovery found, and changes.
+records, how computers are set up, every detail and list that sources report, templates,
+backup jobs, devices that network discovery found, and changes.
 
 - A list that is too long for one sheet, over a million rows, goes on in the next: **Packages**, then
   **Packages 2**.
@@ -45,6 +45,7 @@ or an auditor. It has a contents page, and:
 - containers, with the computer, project, image and open ports of each
 - networks, storage, racks with what is in them, and cabling
 - the firewall and SSH rules of computers
+- templates of virtual machines, without those that come with the system
 - backup jobs, with their schedules
 - the Active Directory domain with its accounts, and who is in its groups of administrators, also by
   way of another group

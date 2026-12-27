@@ -35,6 +35,7 @@ def test_everything_that_counts_is_listed_and_nothing_else(xo):
         # Not the internal management network, the disc drives or the tools image.
         "network": ["Pool-wide network 0", "desks", "servers", "storage"],
         "storage": ["Local storage", "Local storage", "fast", "iso", "slow"],
+        "template": ["Debian Bookworm 12", "debian-13-base"],
         "backup_job": ["nightly"],
     }
     assert listing.status["pools"] == ["pool-1"]
@@ -60,6 +61,8 @@ def test_a_running_virtual_machine(xo):
         ("disk", "xvda", "35 GiB on fast"),
         ("port", "0", "02:00:00:00:00:01 on servers"),
         ("port", "1", "02:00:00:00:00:04 on storage"),
+        ("snapshot", "before-upgrade", "Works well"),
+        ("snapshot", "mail_2025-12-06", ""),
     ]
     assert sorted(kind for kind, _ in vm.links) == [
         "connected_to",
@@ -255,6 +258,100 @@ def test_the_connection_test_lists_what_cannot_be_read(xo):
     assert result["Virtual machines"] == (4, "")
     assert result["Storage"] == (None, "this account may not read it")
     assert abs((expires - xo.expires).total_seconds()) < 1
+
+
+def test_snapshots_templates_and_a_backup_job(xo):
+    listing = read(xo)
+    assert listing.told == {"template", "backup_job"}
+    found = named(listing)
+    mail, base, usual = (found[name] for name in ("mail", "debian-13-base", "Debian Bookworm 12"))
+    made = [part.model for part in mail.parts if part.kind == "snapshot"]
+    assert made == ["2025-12-05 10:00 UTC", "2025-12-06 10:00 UTC"]
+    assert mail.listed_parts == {"snapshot"}
+    assert dict(mail.facts)["Snapshots made by backup jobs"] == "1"
+    assert (
+        found["files"].listed_parts
+        and not dict(found["files"].facts)["Snapshots made by backup jobs"]
+    )
+    # A virtual machine that is made a template keeps its ID.
+    assert base.external_id == f"template:{xo.one('vm-templates', 'debian-13-base')['id']}"
+    assert dict(base.facts) == {
+        "Description": "With our own keys",
+        "Where": "pool-1",
+        "Built in": "",
+    }
+    assert dict(usual.facts)["Built in"] == "Yes"
+    job = found["nightly"]
+    assert job.noted == {
+        "Name": "nightly",
+        "Mode": "delta",
+        "Virtual machines": "All that match vm:(tags:backup)",
+        "Schedule": "0 13,22 * * * (Etc/UTC)",
+        "Other settings": "",
+    }
+    # What else it is set to can hold addresses, so nothing of that is kept.
+    assert "example" not in str(job)
+    assert {found[name].noted["Power"] for name in ("mail", "host-1")} == {"Running"}
+
+
+def test_lists_that_may_not_be_read_say_nothing(xo):
+    for name in ("vm-snapshots", "vm-templates", "schedules"):
+        xo.faults[name] = 403
+    xo.one("hosts", "host-1")["power_state"] = "Unknown"
+    listing = read(xo)
+    assert listing.complete and listing.told == {"backup_job"}
+    found = named(listing)
+    assert found["mail"].keep_parts == {"snapshot"} and not found["mail"].listed_parts
+    assert dict(found["mail"].facts)["Snapshots"] == "3"
+    assert found["nightly"].keep_facts == {"Schedule"} and "Schedule" not in found["nightly"].noted
+    assert not found["host-1"].noted
+
+
+def test_what_backups_are_making_is_left_out(xo):
+    """Between making a snapshot and marking it, it only has a name."""
+    first = xo.data["vm-snapshots"][0]
+    first["name_label"] = "xo-backup-temp-snapshot-name"
+    parts = named(read(xo))["mail"].parts
+    assert [part.name for part in parts if part.kind == "snapshot"] == ["mail_2025-12-06"]
+    template = xo.one("vm-templates", "debian-13-base")
+    template["name_label"] = "[Importing...] debian-13-base"
+    listing = read(xo)
+    assert f"template:{template['id']}" in listing.also_present
+
+
+def test_an_older_version_reports_less_as_it_happens(xo):
+    xo.unknown = {"VM-snapshot", "backup-job"}
+    with collector.Client(xo.url, TOKEN) as client:
+        events = client.events()
+        assert next(events) == ("ready", "")
+        assert "schedule" in {sub["collection"] for sub in xo.subscriptions}
+        xo.drop_streams()
+        assert list(events) == []
+    xo.unknown = {"VM"}
+    with collector.Client(xo.url, TOKEN) as client:
+        with pytest.raises(CollectorError, match="refused to report"):
+            next(client.events())
+
+
+def test_events_of_templates_and_snapshots(xo):
+    marked = {"xo:backup:job": "x"}
+    with collector.Client(xo.url, TOKEN) as client:
+        events = client.events()
+        assert next(events) == ("ready", "")
+        for event, about in (
+            ("add", {"$subscription": "VM-snapshot", "name_label": "xo-backup-temp-snapshot-name"}),
+            ("update", {"$subscription": "VM-snapshot", "name_label": "a", "other": marked}),
+            ("remove", {"$subscription": "VM-snapshot", "name_label": "a", "other": marked}),
+            ("add", {"$subscription": "VM-snapshot", "name_label": "by hand", "other": {}}),
+            ("remove", {"$subscription": "VM-template", "name_label": "old"}),
+            ("remove", {"$subscription": "backup-job", "name": "nightly"}),
+        ):
+            xo.tell(event, about | {"id": "x"})
+        assert [next(events) for _ in range(3)] == [
+            ("changed", ""),
+            ("removed", "template:x"),
+            ("removed", "x"),
+        ]
 
 
 def test_events(xo):

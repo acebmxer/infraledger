@@ -124,8 +124,11 @@ Set-NetFirewallRule -Name 'WINRM-HTTP-In-TCP*' -RemoteAddress 192.0.2.8
   with administrator rights which programs and updates were installed or removed. See
   [software and restarts](ssh.md#software-and-restarts).
 - **Virtual machines** of Hyper-V, each an asset of its own that runs on this computer:
-  processors, memory, disks, network cards with their switch and VLAN, and notes. While one
-  runs, also its system and addresses.
+  processors, memory, disks, network cards with their switch and VLAN, checkpoints and notes.
+  While one runs, also its system and addresses. The history tells when one was switched on or
+  off, and when a checkpoint was made or removed by hand. Those that Windows or a backup makes are
+  only counted. A quick restart between two readings is not seen. Checkpoints have only been
+  tried with made-up answers, not on a real Hyper-V.
 
 ## Accounts, services and scheduled tasks
 

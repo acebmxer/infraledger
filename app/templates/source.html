@@ -159,6 +159,7 @@
 </section>
 {% endif %}
 
+{% macro not_listed(one) %}{% if one.missing_since %}<br><span class="dim">Not listed since {{ when(one.missing_since) }}</span>{% endif %}{% endmacro %}
 {% if jobs %}
 <section class="card card-flush">
   <h2 class="card-title">Backup jobs</h2>
@@ -167,10 +168,34 @@
     <tbody>
       {% for job in jobs %}
       {% set facts = dict(job.raw.facts) %}
-      <tr><td class="long">{{ job.raw.name }}</td><td>{{ facts["Mode"] }}</td><td class="long">{{ facts["Virtual machines"] }}</td><td class="long">{{ facts["Schedule"] }}</td></tr>
+      <tr{% if job.missing_since %} class="gone"{% endif %}><td class="long">{{ job.raw.name }}{{ not_listed(job) }}</td><td>{{ facts["Mode"] }}</td><td class="long">{{ facts["Virtual machines"] }}</td><td class="long">{{ facts["Schedule"] }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
+</section>
+{% endif %}
+
+{% macro template_table(rows) %}
+  <table class="table">
+    <thead><tr><th>Name</th><th>Where</th><th>Description</th></tr></thead>
+    <tbody>
+      {% for one in rows %}
+      {% set facts = dict(one.raw.facts) %}
+      <tr{% if one.missing_since %} class="gone"{% endif %}><td class="long">{{ one.raw.name }}{{ not_listed(one) }}</td><td class="long">{{ facts["Where"] }}</td><td class="long">{{ facts["Description"] }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endmacro %}
+{% if templates.own or templates.built_in %}
+<section class="card card-flush">
+  <h2 class="card-title">Templates ({{ templates.own|length }})</h2>
+  {% if templates.own %}{{ template_table(templates.own) }}{% else %}<p class="empty">Only those that come with the system.</p>{% endif %}
+  {% if templates.built_in %}
+  <details class="empty">
+    <summary>{{ templates.built_in|length }} that come with the system</summary>
+    {{ template_table(templates.built_in) }}
+  </details>
+  {% endif %}
 </section>
 {% endif %}
 </div>

@@ -62,6 +62,7 @@ HOST = {
     "runtime__bootTime": "2026-12-01T10:00:00Z",
     "runtime__connectionState": "connected",
     "runtime__inMaintenanceMode": "false",
+    "runtime__powerState": "poweredOn",
 }
 VM = {
     "name": "web01",
@@ -86,6 +87,14 @@ VM = {
     "guest__toolsRunningStatus": "guestToolsRunning",
     "runtime__host": "host-1",
     "runtime__powerState": "poweredOn",
+    "snapshot": "<currentSnapshot>snapshot-3</currentSnapshot><rootSnapshotList>"
+    "<snapshot>snapshot-1</snapshot><name>before-upgrade</name><description>Works well"
+    "</description><createTime>2025-12-05T10:00:00Z</createTime><childSnapshotList>"
+    "<snapshot>snapshot-2</snapshot><name>later</name><description/>"
+    "<createTime>2025-12-06T12:00:00+02:00</createTime></childSnapshotList></rootSnapshotList>"
+    "<rootSnapshotList><snapshot>snapshot-3</snapshot><name>VEEAM BACKUP TEMPORARY SNAPSHOT"
+    "</name><description>Please do not delete</description>"
+    "<createTime>2025-12-07T10:00:00Z</createTime></rootSnapshotList>",
 }
 THINGS = [
     _thing("HostSystem", "host-1", **HOST),
@@ -244,6 +253,8 @@ def test_a_virtual_machine(fake):
     assert [(part.name, part.details) for part in one.parts] == [
         ("Network adapter 1", "00:50:56:00:00:01 on VM Network"),
         ("Hard disk 1", "32 GiB on fast"),
+        ("before-upgrade", "Works well"),
+        ("later", ""),
     ]
     assert one.links == {
         ("runs_on", "host-1"),
@@ -277,8 +288,29 @@ def test_storage_and_networks(fake):
         "subnet": "192.0.2.0/24",
     }
     assert filled(found["dvportgroup-1"]) == {"name": "Guests", "vlan": "40"}
-    # Uplinks, templates and a host that does not answer are there, but not recorded.
-    assert listing.also_present == {"dvportgroup-2", "vm-2", "host-2"}
+    # Uplinks and a host that does not answer are there, but not recorded.
+    assert listing.also_present == {"dvportgroup-2", "host-2"}
+
+
+def test_snapshots_templates_and_power(fake):
+    listing = read(fake)
+    found = by_id(listing)
+    web, base = found["vm-1"], found["template:vm-2"]
+    assert [(p.key, p.name, p.model, p.details) for p in web.parts if p.kind == "snapshot"] == [
+        ("snapshot:snapshot-1", "before-upgrade", "2025-12-05 10:00 UTC", "Works well"),
+        ("snapshot:snapshot-2", "later", "2025-12-06 10:00 UTC", ""),
+    ]
+    assert web.listed_parts == {"snapshot"} and web.noted == {"Power": "Running"}
+    assert found["host-1"].noted == {"Power": "Running"}
+    assert (base.kind, base.name) == ("template", "base") and listing.told == {"template"}
+    assert dict(base.facts) == {"Description": "The web shop", "Where": "esx01.example.com"}
+    # One that was switched off from vCenter does not answer. Of one that is only out of reach,
+    # nothing is known.
+    assert listing.noted == {"host-2": {}}
+    for state, words in (("poweredOff", "Off"), ("standBy", "Standby"), ("unknown", None)):
+        about = {"runtime__connectionState": "notResponding", "runtime__powerState": state}
+        fake.things[1] = _thing("HostSystem", "host-2", name="esx02", **about)
+        assert read(fake).noted["host-2"].get("Power") == words
 
 
 def test_an_odd_object_does_not_stop_the_rest(fake, monkeypatch):
