@@ -211,6 +211,8 @@ _VAGUE = {("device_type", "Computer"), ("os", "Linux"), ("os", "FreeBSD")}
 # A mixed bag, of which each way can know other pieces. Of every other kind of part one way
 # lists them all.
 _MIXED = "other"
+# The fact that names what no way told.
+_GAPS = "Not told by the device"
 # Two names for one thing.
 _STARTED = ("Last started", "Running since")
 _PORTS = "Port status"
@@ -278,6 +280,16 @@ def combine(told: list[Observed], pools: Iterable[str] = ()) -> Observed:
     found.facts = [(label, value) for label, (value, _) in _facts(told, pools).items()]
     found.tables = list(tables.values())
     return _with_gaps(found)
+
+
+def with_earlier(one: Observed, earlier: Iterable[Observed], pools: Iterable[str]) -> Observed:
+    """A device as it was just read, with what ways that are not read any more told of it. What
+    they told of another device is left out."""
+    same = [before for before in earlier if not _different(one, before)]
+    if not same:
+        return one
+    facts = [fact for fact in one.facts if fact[0] != _GAPS]
+    return combine([replace(one, facts=facts), *same], pools)
 
 
 def _facts(told: list[Observed], pools: Iterable[str]) -> dict[str, tuple[str, int]]:
@@ -609,7 +621,7 @@ def _with_gaps(found: Observed) -> Observed:
     missing = ", ".join(each.label for each in _missing(found))
     if missing:
         words = f"{missing}. The page of the source says what would tell it"
-        found.facts = [*found.facts, ("Not told by the device", words)]
+        found.facts = [*found.facts, (_GAPS, words)]
     return found
 
 

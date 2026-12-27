@@ -241,6 +241,14 @@ def test_a_source_with_the_time_it_was_last_read(editor, db, synced):
     assert facts and all(row["Reported by"] == "Lab XO" for row in facts)
 
 
+def test_exports_say_that_it_was_removed(editor, synced, remove):
+    remove(synced)
+    sheets = excel(editor, what="all")
+    (row,) = [row for row in sheets["About"] if row[0] == "Lab XO"]
+    assert any("Removed on" in str(cell) for cell in row)
+    assert "Backup jobs" not in sheets and sheets["Virtual machines"]
+
+
 def test_lists_of_two_sources_are_one_sheet(editor, db, synced):
     one, two = db.scalars(select(SourceRecord).where(SourceRecord.asset_id.is_not(None))).all()[:2]
     ports = {"title": "Port status", "columns": ["Port", "State"], "rows": [["1", "Up"]]}

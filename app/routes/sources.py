@@ -43,9 +43,17 @@ _RUNS = 15
 Short = Annotated[str, Query(max_length=300)]
 
 
-def _load(db: Session, source_id: int) -> Source:
+def _look(db: Session, source_id: int) -> Source:
+    """Also one that was removed: its page is still there for what it recorded."""
     source = db.get(Source, source_id)
     if source is None:
+        raise HTTPException(404)
+    return source
+
+
+def _load(db: Session, source_id: int) -> Source:
+    source = _look(db, source_id)
+    if source.removed_at:
         raise HTTPException(404)
     return source
 
@@ -61,7 +69,7 @@ def _note(db: Session, request: Request, caller: Caller, event: str, source: Sou
 def source_list(request: Request, db: Db, settings: AppSettings, caller: Viewer) -> Response:
     rows = [
         (source, sources.last_run(db, source), sources.problems(db, source, settings.timezone))
-        for source in db.scalars(select(Source).order_by(func.lower(Source.name)))
+        for source in db.scalars(sources.listed())
     ]
     return page(
         request,
@@ -124,7 +132,6 @@ def _show(
         wifi=[row for row in others if row.raw.get("kind") == "wifi"],
         workloads=[row for row in others if row.raw.get("kind") == "workload"],
         asset_kinds=ASSET_KINDS,
-        may_delete=not sources.has_records(db, source),
         status=status,
         **extra,
     )
@@ -275,7 +282,7 @@ def add(
 
 @router.get("/{source_id}")
 def source_page(request: Request, db: Db, caller: Viewer, source_id: RowId) -> Response:
-    return _show(request, db, caller, _load(db, source_id))
+    return _show(request, db, caller, _look(db, source_id))
 
 
 def _connection(source: Source) -> tuple:
@@ -356,24 +363,37 @@ def enabled(request: Request, db: Db, caller: Admin, form: CheckedForm, source_i
     return redirect(f"/sources/{source.id}")
 
 
-@router.get("/{source_id}/delete")
-def confirm_delete(request: Request, db: Db, caller: Admin, source_id: RowId) -> Response:
-    return page(request, "source_delete.html", caller, source=_load(db, source_id))
+def _ask_removing(
+    request: Request, db: Session, caller: Caller, source: Source, **more
+) -> Response:
+    return page(
+        request,
+        "source_remove.html",
+        caller,
+        source=source,
+        recorded=sources.in_history(db, source),
+        alone=sources.only_there(db, source),
+        has_login=bool(source.credential_id or any(way.credential_id for way in source.ways)),
+        **more,
+    )
 
 
-@router.post("/{source_id}/delete")
-def delete(
+@router.get("/{source_id}/remove")
+def confirm_remove(request: Request, db: Db, caller: Admin, source_id: RowId) -> Response:
+    return _ask_removing(request, db, caller, _load(db, source_id))
+
+
+@router.post("/{source_id}/remove")
+def remove(
     request: Request, db: Db, caller: Admin, form: CheckedForm, source_id: RowId
 ) -> Response:
     source = _load(db, source_id)
     try:
-        sources.delete(db, source)
+        stays = sources.remove(db, source, Actor(caller.name))
     except SourceError as exc:
         db.rollback()
-        return page(
-            request, "source_delete.html", caller, source=source, error=str(exc), status=400
-        )
-    _note(db, request, caller, "source deleted", source)
+        return _ask_removing(request, db, caller, source, error=str(exc), status=400)
+    _note(db, request, caller, "source removed" if stays else "source deleted", source)
     db.commit()
     return redirect("/sources")
 
@@ -558,7 +578,7 @@ def confirm(
     source_id: RowId,
 ) -> Response:
     """Retire the missing things that were ticked."""
-    source = _load(db, source_id)
+    source = _look(db, source_id)
     ticked = [
         int(key[4:])
         for key in form

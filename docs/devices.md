@@ -88,6 +88,28 @@ What a source no longer lists is not retired at once, because it may come back.
 - Only a reading that was complete counts. What another source still sees stays in service.
 - If it comes back, it is put back in service with a second period.
 
+## Remove a source
+
+This is the same for every kind of source. An admin chooses **Remove** on the source's page, reads
+what will happen, and confirms it. To only pause a source, choose **Turn off** instead.
+
+- It leaves the list of sources and is never read again. The other system is not touched, and the
+  stored login stays under **Stored logins**, where it can be deleted.
+- What it recorded stays, with its history and the name of the source. Its page can still be opened
+  from there, and is marked **Removed**.
+- What only this source reads is not updated any more. It stays as it was last seen until someone
+  retires it. Its parts and links can now be corrected or removed by hand.
+- What another source reads too is still updated by that one. Where the two disagree, the other one
+  is shown.
+- Lists that are only on the page of a source, such as backup jobs, stay there. They are left out of
+  exports, and connected clients are left out of the [network map](network-map.md).
+- A source that never recorded anything is deleted completely.
+
+This cannot be undone, but the same system can be added again, also under the same name. After its
+first sync, what it lists goes on where the removed source stopped: nothing is recorded twice, and
+the dates and the history stay. What it does not list any more stays in service until someone
+retires it.
+
 ## Storage
 
 The ZFS pools of a device are read over [SSH](ssh.md) or the [TrueNAS API](truenas.md), and the

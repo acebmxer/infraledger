@@ -159,12 +159,7 @@ def _show(
 ) -> Response:
     family = ledger.family(db, asset.id)
     history = db.scalars(_history(caller, family).limit(_HISTORY_ON_PAGE + 1)).all()
-    records = db.scalars(
-        select(SourceRecord)
-        .where(SourceRecord.asset_id == asset.id)
-        .options(joinedload(SourceRecord.source))
-        .order_by(SourceRecord.id)
-    ).all()
+    records = _records(db, asset)
     every_link = ledger.links_of(db, asset)
     links = [
         link for link in every_link if caller.may("editor") or link[2].kind not in PRIVATE_KINDS
@@ -192,7 +187,10 @@ def _show(
         still_there={
             record.id
             for record in records
-            if asset.status == "retired" and retired_at and record.last_seen_at > retired_at
+            if asset.status == "retired"
+            and retired_at
+            and record.last_seen_at > retired_at
+            and not record.source.removed_at
         },
         origins=ledger.origins(asset) if records else {},
         several=len({record.source_id for record in records}) > 1,
@@ -236,6 +234,19 @@ def _show(
         status=status,
         **extra,
     )
+
+
+def _records(db: Session, asset: Asset) -> list[SourceRecord]:
+    """What each source says of it. That of a removed one is left out when a source of the same
+    kind says the same, and is kept up to date."""
+    rows = db.scalars(
+        select(SourceRecord)
+        .where(SourceRecord.asset_id == asset.id)
+        .options(joinedload(SourceRecord.source))
+        .order_by(SourceRecord.id)
+    ).all()
+    there = {row.source.kind for row in rows if ledger.seen(row) and not row.source.removed_at}
+    return [row for row in rows if not row.source.removed_at or row.source.kind not in there]
 
 
 def _rack_context(db: Session, asset: Asset) -> dict:

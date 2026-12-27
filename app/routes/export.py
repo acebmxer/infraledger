@@ -7,7 +7,7 @@ from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import assets as ledger
@@ -26,8 +26,9 @@ from app.exports import make
 from app.exports.collect import Choice, ExportError, given
 from app.exports.pdf import PAPERS
 from app.fields import MAX_TEXT
-from app.models import Asset, Change, Export, Source
+from app.models import Asset, Change, Export
 from app.security import client_ip
+from app.sources import listed
 
 router = APIRouter(prefix="/export")
 
@@ -79,7 +80,7 @@ def _page(
         choice=choice,
         of=_asset(db, choice),
         kinds=caller.kinds,
-        sources=db.scalars(select(Source).order_by(func.lower(Source.name))).all(),
+        sources=db.scalars(listed()).all(),
         statuses=ledger.STATUSES,
         people=db.scalars(people).all() if choice.what == "changes" else [],
         change_kinds=ledger.change_kinds(people=True),

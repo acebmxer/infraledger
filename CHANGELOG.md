@@ -12,6 +12,13 @@ what changes in it.
 
 ### Added
 
+- **A source can be [removed](docs/devices.md#remove-a-source), and what it recorded stays.** Admins
+  have **Remove** on the page of every source, which first says what will happen. The source leaves
+  the list and is never read again. Its assets keep their history and its name, and where another
+  source says something else, that is shown. The same system can be added again later and goes on
+  where the removed one stopped, without duplicates. Before, a source that had recorded something
+  could only be turned off. This changes the database, so make a [backup](docs/backup.md) before the
+  update (#60).
 - **A guide for running InfraLedger [behind a reverse proxy](docs/reverse-proxy.md)**, for any
   proxy, with examples for nginx, Caddy and Traefik: how the proxy reaches InfraLedger, what to fill
   in at `INFRALEDGER_TRUSTED_PROXIES`, how to keep others from going past the proxy, and what the

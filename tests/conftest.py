@@ -26,6 +26,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
 from app import credentials, reading, sources, sync, zone
+from app.assets import Actor
 from app.collectors.base import Listing, Observed
 from app.config import Settings, database_url
 from app.db import allow_app, make_engine, upgrade_schema
@@ -288,5 +289,18 @@ def say(engine, settings, db, reads):
         run = db.get(SyncRun, run_id)
         assert run.state != "failed", run.error
         return run
+
+    return run
+
+
+@pytest.fixture
+def remove(db):
+    """Takes a source off the list, as an admin does. Returns whether something stays."""
+
+    def run(source: Source) -> bool:
+        stays = sources.remove(db, source, Actor("someone"))
+        db.commit()
+        db.expire_all()
+        return stays
 
     return run

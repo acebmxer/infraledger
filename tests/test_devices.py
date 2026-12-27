@@ -440,7 +440,7 @@ def test_looking_for_devices(admin, editor, viewer, db, work, monkeypatch):
     assert 'value="box"' in page and 'value="192.0.2.9"' in page
     # Nothing here counts as history, so it can be deleted.
     assert "192.0.2.0/24" in viewer.get("/sources").text
-    assert admin.submit("/sources/1/delete").status_code == 303
+    assert admin.submit("/sources/1/remove").status_code == 303
     assert db.scalars(select(SourceRecord)).all() == []
 
 

@@ -6,6 +6,9 @@
 {%- if asset.status == "active" %}<span class="badge badge-ok">In service</span>{% else %}<span class="badge">Retired</span>{% endif -%}
 {% endmacro %}
 
+{#- A source by name, also one that was removed and is not in the list any more. -#}
+{% macro source_link(source) %}<a href="/sources/{{ source.id }}">{{ source.name }}</a>{% if source.removed_at %} <span class="badge">Removed</span>{% endif %}{% endmacro %}
+
 {#- A list that stands in two halves side by side in a wide window, each under its own
     headings. Both halves have the same rows and columns, so all lines meet: `cols` names
     the widths of the columns (style.css, .cols-…), and a half that is a row short gets

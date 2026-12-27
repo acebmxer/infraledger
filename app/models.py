@@ -207,9 +207,13 @@ class Source(Base):
     """One configured connection: one Xen Orchestra, one switch, one domain."""
 
     __tablename__ = "sources"
+    __table_args__ = (
+        # One that was removed keeps its name, and a new one may have the same.
+        Index("uq_sources_name", "name", unique=True, postgresql_where=text("removed_at IS NULL")),
+    )
 
     id: Mapped[int] = _id()
-    name: Mapped[str] = mapped_column(unique=True)
+    name: Mapped[str]
     kind: Mapped[str]
     # When two sources disagree on a field, the lowest rank is shown.
     rank: Mapped[int] = mapped_column(server_default="100")
@@ -225,6 +229,8 @@ class Source(Base):
     live_since: Mapped[dt.datetime | None]
     # What the last sync learned about the source itself, for its page.
     status: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # When someone took it off the list. It is never read again, and what it recorded stays.
+    removed_at: Mapped[dt.datetime | None]
 
     # Only a device has these.
     ways: Mapped[list[SourceWay]] = relationship(
@@ -306,6 +312,15 @@ class SyncRun(Base):
 # ---- what is recorded ----
 
 
+class _Told:
+    """What a source told or a person typed."""
+
+    @property
+    def synced(self) -> bool:
+        """Whether a sync keeps it up to date, so that nobody has to."""
+        return self.source is not None and self.source.removed_at is None
+
+
 class Asset(Base):
     __tablename__ = "assets"
     __table_args__ = (
@@ -383,7 +398,7 @@ class LifecyclePeriod(Base):
     asset: Mapped[Asset] = relationship(back_populates="periods")
 
 
-class Component(Base):
+class Component(_Told, Base):
     """A part of a device, with its own dates, so a swapped disk shows in history."""
 
     __tablename__ = "components"
@@ -414,9 +429,10 @@ class Component(Base):
     removed_on: Mapped[dt.date | None]
 
     asset: Mapped[Asset] = relationship(back_populates="components")
+    source: Mapped[Source | None] = relationship()
 
 
-class Relationship(Base):
+class Relationship(_Told, Base):
     __tablename__ = "relationships"
     __table_args__ = (
         CheckConstraint("from_id <> to_id", name="not_itself"),
@@ -438,6 +454,7 @@ class Relationship(Base):
 
     from_asset: Mapped[Asset] = relationship(foreign_keys=[from_id])
     to_asset: Mapped[Asset] = relationship(foreign_keys=[to_id])
+    source: Mapped[Source | None] = relationship()
 
 
 class _Racked:

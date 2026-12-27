@@ -149,6 +149,7 @@ def _plan(db: Session) -> tuple[list[tuple[int, int, str]], dict[tuple[int, int]
     """(what to join, with why; what to suggest, with why)."""
     known = _load(db)
     rejected = _rejected(db)
+    removed = set(db.scalars(select(Source.id).where(Source.removed_at.is_not(None))))
     certain: dict[tuple[int, int], str] = {}
     maybe: dict[tuple[int, int], list[str]] = defaultdict(list)
 
@@ -193,8 +194,9 @@ def _plan(db: Session) -> tuple[list[tuple[int, int, str]], dict[tuple[int, int]
             for a, b in combinations(group[:10], 2):
                 if not possible(a, b):
                     continue
-                # A retired one only when no source still sees it: then it is back.
-                back = all(one.status == "active" or not one.seen_by for one in (a, b))
+                # A retired one only when no source still sees it: then it is back. One that
+                # was removed sees nothing any more.
+                back = all(one.status == "active" or not one.seen_by - removed for one in (a, b))
                 alone = len(group) == 2 and not a.sources & b.sources and back
                 if alone and not _contradict(a, b):
                     certain.setdefault((a.id, b.id), _WORDS[kind])

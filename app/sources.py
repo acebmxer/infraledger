@@ -19,6 +19,7 @@ from sqlalchemy import ColumnElement, Select, exists, func, or_, select
 from sqlalchemy import delete as sql_delete
 from sqlalchemy.orm import Session, aliased, joinedload
 
+from app import assets as ledger
 from app import credentials, reading, sample
 from app.collectors import (
     ad,
@@ -41,12 +42,21 @@ from app.config import Settings
 from app.crypto import DecryptionError
 from app.fields import MACHINE_KINDS
 from app.known import seen_by_others
-from app.models import Asset, Credential, Identifier, Source, SourceRecord, SourceWay, SyncRun
+from app.models import (
+    Asset,
+    Change,
+    Credential,
+    Identifier,
+    Source,
+    SourceRecord,
+    SourceWay,
+    SyncRun,
+)
 from app.security import utcnow
 
 
 class SourceError(ValueError):
-    """The source cannot be saved or deleted; the message is shown to the person."""
+    """The source cannot be saved or removed; the message is shown to the person."""
 
 
 @dataclass(frozen=True)
@@ -238,6 +248,13 @@ _HOLD_SHARE = 0.2
 _MAX_NAME = 100
 _MAX_DAYS = 3650
 _TOKEN_WARNING = dt.timedelta(days=14)
+# Of a source that was removed: after every other one.
+_LAST_RANK = 10_000
+
+
+def listed() -> Select:
+    """The sources that there are, by name: all but those that were removed."""
+    return select(Source).where(Source.removed_at.is_(None)).order_by(func.lower(Source.name))
 
 
 def collector(source: Source) -> ModuleType:
@@ -662,9 +679,7 @@ def _set_ways(
         if moved or way.said is None:
             source.ways.remove(way)
         else:
-            # What it told stays recorded: that it is not read says nothing about the device.
-            way.credential, way.error, way.refusals = None, "", 0
-            way.settings = {name: value for name, value in way.settings.items() if name != "open"}
+            _stop_reading(way)
     for key, (login, settings) in chosen.items():
         way = here.get(key)
         if way is None:
@@ -685,6 +700,12 @@ def _set_ways(
     source.rank = min(WAYS[key].rank for key in chosen)
 
 
+def _stop_reading(way: SourceWay) -> None:
+    """What it told stays recorded: that it is not read says nothing about the device."""
+    way.credential, way.error, way.refusals = None, "", 0
+    way.settings = {name: value for name, value in way.settings.items() if name != "open"}
+
+
 def _days(given: Mapping[str, str], key: str) -> int | None:
     raw = given.get(key, "").strip()
     if not raw:
@@ -699,8 +720,8 @@ def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
     name = given.get("name", "").strip()
     if not 1 <= len(name) <= _MAX_NAME:
         raise SourceError(f"A name needs 1 to {_MAX_NAME} characters.")
-    taken = db.scalar(select(Source.id).where(func.lower(Source.name) == name.lower()))
-    if taken is not None and taken != source.id:
+    taken = db.scalar(listed().where(func.lower(Source.name) == name.lower()))
+    if taken is not None and taken is not source:
         raise SourceError(f"There is already a source named {name}.")
     kind = KINDS[source.kind]
     where = _where(source, given)
@@ -804,12 +825,52 @@ def has_records(db: Session, source: Source) -> bool:
     )
 
 
-def delete(db: Session, source: Source) -> None:
-    """Only a source that never recorded anything: the history refers to the others."""
-    if has_records(db, source):
-        raise SourceError(
-            "This source is part of the history, so it cannot be deleted. Turn it off instead."
-        )
+def in_history(db: Session, source: Source) -> bool:
+    """Whether something recorded, or a line of the history, refers to it."""
+    told = select(Change.id).join(SyncRun, SyncRun.id == Change.sync_run_id)
+    return has_records(db, source) or db.scalar(
+        select(told.where(SyncRun.source_id == source.id).exists())
+    )
+
+
+def only_there(db: Session, source: Source) -> int:
+    """How many things in service no other source reads."""
+    other, by = aliased(SourceRecord), aliased(Source)
+    also = exists().where(
+        other.asset_id == SourceRecord.asset_id,
+        other.gone_at.is_(None),
+        other.source_id == by.id,
+        by.id != source.id,
+        by.enabled,
+    )
+    return db.scalar(
+        select(func.count(Asset.id.distinct()))
+        .join(SourceRecord, SourceRecord.asset_id == Asset.id)
+        .where(SourceRecord.source_id == source.id, SourceRecord.gone_at.is_(None))
+        .where(Asset.status == "active", ~also)
+    )
+
+
+def remove(db: Session, source: Source, actor: ledger.Actor) -> bool:
+    """Take it off the list for good. What it recorded stays, and the history refers to it.
+    When there is nothing of that, it is deleted completely, and this returns False."""
+    # A sync that is writing now is waited for, and one that still reads finds it removed.
+    ledger.hold_syncs(db)
+    if not in_history(db, source):
+        _delete(db, source)
+        return False
+    forget_refusal(source)
+    source.removed_at, source.enabled, source.live_since = utcnow(), False, None
+    source.credential_id, source.rank = None, _LAST_RANK
+    for way in source.ways:
+        _stop_reading(way)
+    db.execute(sql_delete(SyncRun).where(SyncRun.source_id == source.id, SyncRun.state == "queued"))
+    db.flush()
+    ledger.give_way(db, source, actor)
+    return True
+
+
+def _delete(db: Session, source: Source) -> None:
     if db.scalar(
         select(exists().where(SyncRun.source_id == source.id, SyncRun.state == "running"))
     ):
@@ -903,7 +964,9 @@ def outlook(db: Session, source: Source, zone: dt.tzinfo) -> list[Outlook]:
     """Everything that is waiting, each with what happens next."""
     rows = waiting(db, source.id)
     if not source.enabled:
-        return [Outlook(row, "Nothing, while this source is turned off") for row in rows]
+        why = "because this source was removed" if source.removed_at else ""
+        why = why or "while this source is turned off"
+        return [Outlook(row, f"Nothing, {why}") for row in rows]
     now, days = utcnow(), dt.timedelta(days=retire_days(source))
     due = {row.id: max(now, row.delete_seen_at or row.missing_since + days) for row in rows}
     # What was missed by the same reading comes due at the same one.
@@ -1099,7 +1162,9 @@ class _Used:
     def __init__(self, db: Session) -> None:
         self._used: dict[object, set[str]] = {}
         self._readers: dict[object, int] = {}
-        sources = {source.id: source for source in db.scalars(select(Source).order_by(Source.id))}
+        sources = {
+            source.id: source for source in db.scalars(listed().order_by(None).order_by(Source.id))
+        }
         for source in sources.values():
             given = source.settings
             host = urlsplit(given.get("url", "")).hostname or given.get("host", "")
@@ -1113,7 +1178,9 @@ class _Used:
             .where(Asset.kind == "device", SourceRecord.gone_at.is_(None))
         )
         for asset_id, source_id, external_id in rows:
-            source = sources[source_id]
+            source = sources.get(source_id)
+            if source is None:
+                continue
             if source.kind != "device" or external_id == device.SELF:
                 self._add(asset_id, source)
 
@@ -1158,7 +1225,7 @@ def found_devices(db: Session, records: Sequence[SourceRecord]) -> dict[str, lis
     """What a network discovery or a controller found: ``new``, and ``known`` with the asset
     or the source that already has the address or the network card."""
     owners: dict[str, tuple[str, str]] = {}
-    for source in db.scalars(select(Source).order_by(Source.id)):
+    for source in db.scalars(listed().order_by(None).order_by(Source.id)):
         if host := source.settings.get("host"):
             for one in (host, *(way_host(source, way) for way in source.ways)):
                 owners[one] = (f"/sources/{source.id}", source.name)

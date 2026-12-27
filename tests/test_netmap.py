@@ -16,7 +16,7 @@ from app import netmap
 from app.assets import Actor
 from app.collectors import snmp
 from app.collectors.base import Neighbour, Observed, Table
-from app.models import Asset, MapView, Relationship, SourceRecord
+from app.models import Asset, MapView, Relationship, Source, SourceRecord
 from tests.fake_snmp import COMMUNITY, FakeSnmp
 from tests.test_assets import add
 from tests.test_matching import CARD, thing
@@ -859,3 +859,39 @@ def test_what_is_folded_stays_folded_for_that_person(db, unifi, viewer, editor):
     # Nothing that there is.
     assert fold("yes", layout="cables") == fold("yes", key="a999") == fold("maybe") == 400
     assert viewer.submit("/map/clients", clients="").status_code == 400
+
+
+# ---- a source that was removed ----
+
+
+def test_the_map_shows_what_is_read(db, make, say, remove):
+    own, controller = make("own"), make("controller", "unifi", url="https://192.0.2.1")
+    for name, card in (("access", 2), ("other", 3)):
+        say(make(name), box(name, card))
+    say(own, box("core", 1, near("0/11", "access", "9", 2), near("0/12", "access", "10", 2)))
+    say(controller, box("core", 1, near("Port 11", "other", "4", 3), key="c"))
+    remove(own)
+    # The port that another one tells of leads there, and the other port is still known.
+    assert lines(db) == [
+        ("core", "0/12", "access", "10", "reported"),
+        ("core", "Port 11", "other", "4", "reported"),
+    ]
+
+
+def test_the_other_end_of_a_cable_counts_too(db, make, say, remove):
+    core, access = make("core"), make("access")
+    say(make("third"), box("third", 3))
+    say(core, box("core", 1))
+    say(access, box("access", 2, near("9", "core", "0/11", 1)))
+    remove(access)
+    assert lines(db) == [("access", "9", "core", "0/11", "reported")]
+    say(core, box("core", 1, near("0/11", "third", "1", 3)))
+    assert lines(db) == [("core", "0/11", "third", "1", "reported")]
+
+
+def test_clients_leave_the_map(db, unifi, viewer, remove):
+    unifi((8, "phone", "ap", ""))
+    assert with_clients(db)
+    remove(db.scalar(select(Source)))
+    assert with_clients(db) == []
+    assert 'name="clients"' not in viewer.get("/map").text

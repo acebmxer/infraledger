@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, exists, func, or_, select
 from sqlalchemy.orm import Session, defer, joinedload, selectinload
 
 from app import assets as ledger
@@ -146,7 +146,7 @@ class Contents:
             query = select(Asset).where(Asset.id.in_(some)).options(selectinload(Asset.periods))
             if whole:
                 query = query.options(
-                    selectinload(Asset.components),
+                    selectinload(Asset.components).joinedload(Component.source),
                     selectinload(Asset.values).joinedload(AssetValue.source),
                 )
             assets = {asset.id: asset for asset in self.db.scalars(query)}
@@ -166,6 +166,7 @@ class Contents:
             select(Relationship)
             .where(or_(Relationship.from_id.in_(assets), Relationship.to_id.in_(assets)))
             .options(joinedload(Relationship.from_asset), joinedload(Relationship.to_asset))
+            .options(joinedload(Relationship.source))
         ):
             rows.setdefault(link.from_id, []).append(link)
             rows.setdefault(link.to_id, []).append(link)
@@ -335,6 +336,9 @@ def _other_records(found: Contents, source: Source | None) -> None:
     query = query.options(joinedload(SourceRecord.source)).order_by(SourceRecord.id)
     if source:
         query = query.where(SourceRecord.source_id == source.id)
+    else:
+        # Nobody can retire these, so of a removed source they are only on its own page.
+        query = query.where(SourceRecord.source.has(Source.removed_at.is_(None)))
     rows = found.db.scalars(query).all()
     found.jobs = [row for row in rows if row.raw.get("kind") == "backup_job"]
     answered = [row for row in rows if row.raw.get("kind") == "found"]
@@ -347,10 +351,19 @@ def _sources(db: Session, ids: set[int] | None, zone: ZoneInfo) -> list[tuple[So
     query = select(Source).order_by(func.lower(Source.name)).options(selectinload(Source.ways))
     if ids is not None:
         query = query.where(Source.id.in_(ids))
+    else:
+        # One that was removed counts as long as something is only known from it.
+        told = SourceRecord.source_id == Source.id, SourceRecord.asset_id.is_not(None)
+        query = query.where(or_(Source.removed_at.is_(None), exists().where(*told)))
     result = []
     for source in db.scalars(query):
         words = [words for _, words in sources.problems(db, source, zone)]
-        result.append((source, " ".join(words if source.enabled else ["Turned off."])))
+        if source.removed_at:
+            day = source.removed_at.astimezone(zone).date().isoformat()
+            words = [f"Removed on {day}. What it told is as it was last seen."]
+        elif not source.enabled:
+            words = ["Turned off."]
+        result.append((source, " ".join(words)))
     return result
 
 

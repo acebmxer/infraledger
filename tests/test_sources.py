@@ -232,12 +232,12 @@ def test_a_synced_parts_page_offers_only_the_date(editor, synced, db):
 def test_a_viewer_sees_sources_without_buttons(viewer, synced, source):
     page = viewer.get(f"/sources/{source.id}").text
     assert "Lab XO" in page
-    for words in ("Sync now", "Test connection", "/edit", "Turn off", "/logins"):
+    for words in ("Sync now", "Test connection", "/edit", "Turn off", "/remove", "/logins"):
         assert words not in page
     assert "/sources/new" not in viewer.get("/sources").text
 
 
-def test_turning_off_and_deleting(admin, db, login, engine, settings, xo):
+def test_turning_off_and_removing(admin, db, login, engine, settings, xo):
     admin.submit("/sources/new", **form(xo.url, login))
     admin.submit("/sources/1/enabled", enabled="no")
     assert "Turned off" in admin.get("/sources").text
@@ -246,17 +246,21 @@ def test_turning_off_and_deleting(admin, db, login, engine, settings, xo):
     admin.submit("/sources/1/sync")
     # Nothing recorded yet, so it can go, and the login after it.
     assert admin.submit(f"/logins/{login}/delete").status_code == 400
-    assert admin.submit("/sources/1/delete").status_code == 303
-    assert db.scalar(select(SyncRun)) is None
+    assert "it is deleted completely" in admin.get("/sources/1/remove").text
+    assert admin.submit("/sources/1/remove").status_code == 303
+    assert db.scalar(select(SyncRun)) is None and db.scalar(select(Source)) is None
     admin.submit("/sources/new", **form(xo.url, login))
     source_id = db.scalar(select(Source.id))
     sync.request(db, source_id, "schedule")
     db.commit()
     (run_id,) = sync.claim(db)
-    assert admin.submit(f"/sources/{source_id}/delete").status_code == 400  # it is running
+    answer = admin.submit(f"/sources/{source_id}/remove")  # it is running
+    assert answer.status_code == 400 and "running" in answer.text
     sync.run(engine, settings, run_id)
-    answer = admin.submit(f"/sources/{source_id}/delete")
-    assert answer.status_code == 400 and "part of the history" in answer.text
+    assert admin.submit(f"/sources/{source_id}/remove").status_code == 303
+    db.expire_all()
+    # Now it recorded something, so it is only taken off the list.
+    assert db.get(Source, source_id).removed_at
 
 
 def test_text_from_a_source_is_escaped(admin, engine, settings, xo, db, source):

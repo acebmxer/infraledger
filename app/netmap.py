@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 from sqlalchemy import Text, cast, delete, exists, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app import assets as ledger
 from app.fields import MACHINE_KINDS, RACK
@@ -144,6 +144,11 @@ def _pair(
         yield from ((None, other) for other in theirs)
 
 
+def _on_port(ports: set[tuple[int, str]], asset_id: int, name: str) -> bool:
+    """Whether this port of the device is one of these."""
+    return any(who == asset_id and same_port(name, port) for who, port in ports)
+
+
 def _add_claim(claims: list[_Claim], new: _Claim) -> None:
     """Of one cable each source may tell. The first one that names its port is kept."""
     for place, one in enumerate(claims):
@@ -182,10 +187,12 @@ class _Builder:
                 select(Asset.id, Asset.joined_to_id).where(Asset.joined_to_id.is_not(None))
             ).all()
         )
+        # What removed sources said comes last, and gives way to what the others say.
         self.records = [
             (record, name)
             for record, name in db.execute(
                 select(SourceRecord, Source.name)
+                .options(joinedload(SourceRecord.source))
                 .join(Source, Source.id == SourceRecord.source_id)
                 .where(SourceRecord.asset_id.is_not(None), SourceRecord.gone_at.is_(None))
                 .where(
@@ -195,7 +202,7 @@ class _Builder:
                         SourceRecord.raw["tables"].contains([{"title": _SEEN}]),
                     )
                 )
-                .order_by(SourceRecord.id)
+                .order_by(Source.removed_at.is_not(None), SourceRecord.id)
             )
             if record.asset_id in self.assets
         ]
@@ -275,16 +282,21 @@ class _Builder:
         for record, source in self.records:
             me = record.asset_id
             told = set()
+            newer = set(busy) if record.source.removed_at else set()
             for one in record.raw.get("neighbours", ()):
                 port, name, to = one["port"], one["name"], one["to"]
                 told.add(port)
+                if _on_port(newer, me, port):
+                    continue
                 busy.add((me, port))
                 first, other = same.get(next(iter(_keys(one)), ""), ("", None))
                 other = self._final(one["asset"]) if one["asset"] else other
                 if other == me:
                     continue
                 if other in self.assets:
-                    _add_claim(claims[me, other], _Claim(port, to, source))
+                    # The port at the other end may lead to something else by now.
+                    if (other, me) in claims or not _on_port(newer, other, to):
+                        _add_claim(claims[me, other], _Claim(port, to, source))
                     continue
                 key = f"n{first or f'{me}:{port}:{name}'}"
                 self.nodes.setdefault(key, Node(key, name, ""))
@@ -292,6 +304,8 @@ class _Builder:
             for port, asset_id in record.raw.get("cables", {}).items():
                 # The other end is switched off, and was here when it was last on.
                 other = self._final(asset_id)
+                if _on_port(newer, me, port):
+                    continue
                 if port not in told and other in self.assets and other != me:
                     busy.add((me, port))
                     _add_claim(claims[me, other], _Claim(port, "", source, quiet=True))
@@ -555,6 +569,7 @@ class _Builder:
             select(SourceRecord, Source.name)
             .join(Source, Source.id == SourceRecord.source_id)
             .where(SourceRecord.asset_id.is_(None), SourceRecord.raw.has_key("behind"))
+            .where(Source.removed_at.is_(None))
             .where(SourceRecord.missing_since.is_(None), SourceRecord.gone_at.is_(None))
             .order_by(SourceRecord.last_seen_at, SourceRecord.id)
         )
@@ -692,7 +707,8 @@ def build(db: Session, *, clients: bool = False) -> Map:
 
 def tells_clients(db: Session) -> bool:
     """Whether there is a source that can say which clients are connected."""
-    return bool(db.scalar(select(exists().where(Source.kind == _TELLS_CLIENTS))))
+    there = exists().where(Source.kind == _TELLS_CLIENTS, Source.removed_at.is_(None))
+    return bool(db.scalar(select(there)))
 
 
 def drawing(found: Map) -> dict[str, list[dict[str, str]]]:

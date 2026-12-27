@@ -112,5 +112,4 @@ XO reports cannot be removed by hand.
   the same serial number, ID or network card. Otherwise you are asked. See
   [duplicates](duplicates.md).
 - Two XOs may be connected to the same pool: everything in it still appears once.
-- A source that has recorded something can be turned off but not deleted, because
-  the history refers to it.
+- A source can be [removed](devices.md#remove-a-source). What it recorded stays, with its history.

@@ -78,6 +78,8 @@ tried on a real device yet: the [guide](docs) of each says what it was tested wi
   and serial numbers replaced, to report what is missing or wrong.
 - Keep one record for a device that several sources report, and ask when that is
   not certain. See [duplicates](docs/duplicates.md).
+- [Remove a source](docs/devices.md#remove-a-source) that is not needed any more, and keep what it
+  recorded. The same system can be added again later without duplicates.
 - Record physical devices, virtual machines, networks, storage and racks by
   hand, with a device's parts and the links between things.
 - Draw a [map of the network](docs/network-map.md) from the cables that switches
@@ -146,6 +148,8 @@ real.
 | A Synology NAS read over its own API | Saving a sample of what a device answers, to report what is missing |
 | ![The form of a Xen Orchestra source, with the number of days after which what is missing is retired](docs/images/retire-days-light.png) | ![The source of a Xen Orchestra, with a list of two virtual machines that are no longer listed there and the day each is retired](docs/images/missing-dark.png) |
 | How long something may be missing before it is retired | What is missing, since when, and the day it is retired |
+| ![The page that asks before a source is removed, with what stays and what is not updated any more](docs/images/remove-source-light.png) | ![The page of a virtual machine whose source was removed, with the date and what that source last said](docs/images/removed-source-dark.png) |
+| What happens when a source is removed, before it is | What a removed source recorded stays, and says so |
 
 </details>
 

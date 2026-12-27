@@ -470,6 +470,27 @@ def test_a_way_can_be_added_and_taken_away(two, db, go, pretend, admin):
     assert [(way.way, way.said) for way in source.ways] == [("snmp", None)]
 
 
+def test_a_device_that_is_read_in_fewer_ways(two, db, go, pretend, remove):
+    source, given = two
+    disk = Part("d", "disk", "SSD")
+    pretend(ssh=Pretend(box(disk, os="Debian 13")), snmp=Pretend(box(serial_number="A1")))
+
+    assert go(source).state == "ok"
+    remove(source)
+    assert all(way.credential_id is None for way in source.ways)
+    only = {key: value for key, value in given.items() if not key.startswith("ssh")}
+    again = sources.create(db, "device", only)
+    db.commit()
+    for _ in range(2):
+        assert go(again).state == "ok"
+        one = shown(db)
+        assert (one.shown["os"], one.shown["serial_number"]) == ("Debian 13", "A1")
+        assert [(p.name, p.removed_on, p.source_id) for p in one.components] == [
+            ("SSD", None, again.id)
+        ]
+    assert {(way.way, way.used) for way in again.ways} == {("ssh", False), ("snmp", True)}
+
+
 def test_two_devices_behind_one_address_are_not_mixed(two, db, go, pretend, admin):
     source, _ = two
     snmp_way = Pretend(box(ids=(OTHER,), serial_number="WRONG"))

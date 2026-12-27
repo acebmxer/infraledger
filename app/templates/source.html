@@ -3,8 +3,9 @@
 {% block title %}{{ source.name }}{% endblock %}
 {% block head %}{% if busy and request.method == "GET" %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
 {% block above %}<p class="breadcrumb"><a href="/sources">Sources</a></p>{% endblock %}
-{% block heading %}{{ source.name }}{% if not source.enabled %} <span class="badge">Turned off</span>{% endif %}{% endblock %}
+{% block heading %}{{ source.name }}{% if source.removed_at %} <span class="badge">Removed</span>{% elif not source.enabled %} <span class="badge">Turned off</span>{% endif %}{% endblock %}
 {% block buttons %}
+{% if not source.removed_at %}
 <div class="button-row">
   {% if caller.may("editor") %}<a class="btn" href="/export?what=source:{{ source.id }}">Export</a>{% endif %}
   {% if caller.may("admin") %}<a class="btn" href="/sources/{{ source.id }}/test">Test connection</a><a class="btn" href="/sources/{{ source.id }}/edit">Edit</a>{% endif %}
@@ -15,9 +16,11 @@
   </form>
   {% endif %}
 </div>
+{% endif %}
 {% endblock %}
 {% block content %}
 {% set lists_only = source.kind == "discovery" %}
+{% if source.removed_at %}<p class="alert">This source was removed on {{ when(source.removed_at) }} and is not read any more. What it recorded stays as it was last seen.</p>{% endif %}
 {{ alert_list(problems) }}
 <div class="flow">
 <div class="columns">
@@ -28,20 +31,20 @@
       <dt>Address</dt><dd>{{ address }}</dd>
       {% if caller.may("admin") and login %}<dt>Stored login</dt><dd><a href="/logins/{{ login.id }}">{{ login.name }}</a></dd>{% endif %}
       {% if expires %}<dt>Token works until</dt><dd>{{ when(expires) }}</dd>{% endif %}
-      {% if trusted %}<dt>Trusted certificate</dt><dd>{{ trusted }}</dd>{% endif %}
+      {% if trusted and not source.removed_at %}<dt>Trusted certificate</dt><dd>{{ trusted }}</dd>{% endif %}
       {% if lists_only %}<dt>How it looks</dt><dd>{{ looks[look] }}</dd>{% endif %}
-      <dt>{{ "Looks again" if lists_only else "Reads everything" }}</dt><dd>{{ interval }}</dd>
-      {% if kind.live %}<dt>Changes as they happen</dt><dd>{% if source.live_since %}Yes, since {{ when(source.live_since) }}{% else %}Not now{% endif %}</dd>{% endif %}
+      {% if not source.removed_at %}<dt>{{ "Looks again" if lists_only else "Reads everything" }}</dt><dd>{{ interval }}</dd>{% endif %}
+      {% if kind.live and not source.removed_at %}<dt>Changes as they happen</dt><dd>{% if source.live_since %}Yes, since {{ when(source.live_since) }}{% else %}Not now{% endif %}</dd>{% endif %}
       <dt>Last read completely</dt><dd>{{ when(source.last_success_at) if source.last_success_at else "Never" }}</dd>
     </dl>
-    {% if caller.may("admin") %}
+    {% if caller.may("admin") and not source.removed_at %}
     <div class="button-row below">
       <form method="post" action="/sources/{{ source.id }}/enabled" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="enabled" value="{{ 'no' if source.enabled else 'yes' }}">
         <button type="submit" class="btn">{{ "Turn off" if source.enabled else "Turn on" }}</button>
       </form>
-      {% if may_delete %}<a class="btn btn-danger" href="/sources/{{ source.id }}/delete">Delete</a>{% endif %}
+      <a class="btn btn-danger" href="/sources/{{ source.id }}/remove">Remove</a>
     </div>
     {% endif %}
   </section>
@@ -106,7 +109,7 @@
 </section>
 {% endif %}
 
-{% if ways %}
+{% if ways and not source.removed_at %}
 <section class="card card-flush">
   <h2 class="card-title">Ways it is read</h2>
   <table class="table">

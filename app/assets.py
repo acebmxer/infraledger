@@ -14,8 +14,20 @@ from dataclasses import dataclass
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, text, tuple_, update
-from sqlalchemy.orm import Session, defer, joinedload
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    delete,
+    exists,
+    func,
+    or_,
+    select,
+    text,
+    tuple_,
+    update,
+)
+from sqlalchemy.orm import Session, aliased, defer, joinedload
 
 from app.collectors.base import Part
 from app.fields import (
@@ -187,7 +199,8 @@ def listed(kind: str = "", status: str = "all", q: str = "", *, people: bool) ->
 
 def by_source(db: Session, assets: Iterable[Asset]) -> list[tuple[Source | None, list[Asset]]]:
     """The assets apart for each source that reports them, by the name of the source. Last,
-    under None, those that no source reports. What two sources report is under both."""
+    under None, those that no source reports. What two sources report is under both, unless
+    one of them was removed."""
     assets = list(assets)
     told: dict[int, dict[int, SourceRecord]] = defaultdict(dict)
     for record in db.scalars(
@@ -203,8 +216,10 @@ def by_source(db: Session, assets: Iterable[Asset]) -> list[tuple[Source | None,
     alone = []
     for one in assets:
         records = told[one.id].values()
-        # A source that no longer lists it counts only when no other source does.
+        # A source that no longer lists it counts only when no other source does, and one that
+        # was removed only when no other source is left.
         records = [record for record in records if seen(record)] or records
+        records = [record for record in records if not record.source.removed_at] or records
         for record in records:
             found.setdefault(record.source_id, (record.source, []))[1].append(one)
         if not records:
@@ -624,8 +639,8 @@ def edit_component(
     db: Session, part: Component, given: Mapping[str, str], actor: Actor, *, today: dt.date
 ) -> None:
     """Correct what is recorded about a part. A swapped part is a removal and an addition.
-    Of a part a sync found, only the dates: the next sync would undo the rest."""
-    if part.source_id is None:
+    Of a part that a sync keeps up to date, only the dates: the next one would undo the rest."""
+    if not part.synced:
         values = _part_values(given)
     else:
         values = {key: getattr(part, key) for key in _PART_FIELDS}
@@ -655,7 +670,7 @@ def edit_component(
 def remove_component(
     db: Session, part: Component, actor: Actor, *, removed_on: str, today: dt.date
 ) -> None:
-    if part.source_id is not None:
+    if part.synced:
         raise AssetError("A sync found this part, so only a sync removes it.")
     if part.removed_on:
         raise AssetError("This part is already marked as removed.")
@@ -962,8 +977,8 @@ def sorted_links(
     found = []
     seen = set()
     # Once each, though two switches both report the cable between them. One that a
-    # person made comes first: that one can be removed.
-    for row in sorted(rows, key=lambda row: (row.source_id is not None, row.id)):
+    # person made comes first: that one can be removed. Then those that are kept up to date.
+    for row in sorted(rows, key=lambda row: (row.source_id is not None, not row.synced, row.id)):
         forward = row.from_id == asset.id
         words = LINK_KINDS[row.kind][0 if forward else 1]
         other = row.to_asset if forward else row.from_asset
@@ -989,7 +1004,7 @@ def add_link(db: Session, asset: Asset, other: Asset, kind: str, actor: Actor) -
 
 
 def remove_link(db: Session, link: Relationship, actor: Actor) -> None:
-    if link.source_id is not None:
+    if link.synced:
         raise AssetError("A sync found this link, so only a sync removes it.")
     forward, backward = LINK_KINDS[link.kind]
     _record(db, link.from_asset, actor, "link removed", forward, old=link.to_asset.name)
@@ -1073,6 +1088,10 @@ def sync_values(
         # The name goes last: an asset is never left without one.
         if key not in values and key not in keep and key != "name":
             asset.values.remove(row)
+            # What a removed source said of it is older still, and must not show again.
+            for old in [v for v in asset.values if v.field == key and v.source]:
+                if old.source.removed_at:
+                    asset.values.remove(old)
     return _settle(db, asset, before, actor)
 
 
@@ -1203,22 +1222,24 @@ def parts_to_show(asset: Asset, *, people: bool) -> tuple[list[Component], dict[
     ``people``: with what only editors and admins see.
 
     Two sources that both see the network ports see the same ones, so of each kind only
-    the best-ranked source's are shown, with those that a person added.
+    the best-ranked source's are shown, with those that a person added. What a removed source
+    told is only shown when no other tells of that kind.
     """
     ranks = _ranks(asset)
     worst = (2**31, 0)
-    leaders: dict[str, tuple[bool, tuple[int, int], int]] = {}
+    leaders: dict[str, tuple[bool, bool, tuple[int, int], int]] = {}
     parts = [part for part in asset.components if people or part.kind not in PRIVATE_PARTS]
     for part in parts:
         if part.source_id is not None:
-            rank = (part.removed_on is not None, ranks.get(part.source_id, worst), part.source_id)
+            rank = ranks.get(part.source_id, worst)
+            rank = (not part.synced, part.removed_on is not None, rank, part.source_id)
             leaders[part.kind] = min(leaders.get(part.kind, rank), rank)
     shown: list[Component] = []
     left_out: dict[str, set[int]] = {}
     for part in parts:
-        if part.source_id is None or part.source_id == leaders[part.kind][2]:
+        if part.source_id is None or part.source_id == leaders[part.kind][-1]:
             shown.append(part)
-        elif part.removed_on is None:
+        elif part.removed_on is None and part.synced:
             left_out.setdefault(part.kind, set()).add(part.source_id)
     return sorted(shown, key=lambda part: part.removed_on is not None), left_out
 
@@ -1238,18 +1259,33 @@ def sync_link(
 def _reported_otherwise(db: Session, asset: Asset, other: Asset, kind: str, source_id: int) -> bool:
     """Whether the history has this link already: from another source, or read from the
     other end, as with a cable between two switches."""
-    ends = [(asset.id, other.id)]
-    if len(set(LINK_KINDS[kind])) == 1:
-        ends.append((other.id, asset.id))
     rows = db.execute(
         select(Relationship.from_id, Relationship.source_id).where(
-            tuple_(Relationship.from_id, Relationship.to_id).in_(ends), Relationship.kind == kind
+            tuple_(Relationship.from_id, Relationship.to_id).in_(_ends(asset, other, kind)),
+            Relationship.kind == kind,
         )
     )
     return any(row != (asset.id, source_id) for row in rows)
 
 
+def _ends(asset: Asset, other: Asset, kind: str) -> list[tuple[int, int]]:
+    """How a link between these is stored: a cable from either end."""
+    ends = [(asset.id, other.id)]
+    if len(set(LINK_KINDS[kind])) == 1:
+        ends.append((other.id, asset.id))
+    return ends
+
+
 def sync_unlink(db: Session, link: Relationship, asset: Asset, other: Asset, actor: Actor) -> None:
+    # What a removed source said of it is older, so it does not count against this.
+    for old in db.scalars(
+        select(Relationship)
+        .join(Source, Source.id == Relationship.source_id)
+        .where(Source.removed_at.is_not(None), Relationship.id != link.id)
+        .where(tuple_(Relationship.from_id, Relationship.to_id).in_(_ends(asset, other, link.kind)))
+        .where(Relationship.kind == link.kind)
+    ).all():
+        db.delete(old)
     if _reported_otherwise(db, asset, other, link.kind, link.source_id):
         db.delete(link)
         return
@@ -1280,6 +1316,80 @@ def sync_restore(db: Session, asset: Asset, actor: Actor, *, today: dt.date) -> 
     asset.status = "active"
     asset.revision += 1
     _record(db, asset, actor, "restored", new=back.isoformat())
+
+
+# ---- a source that is not read any more (called by app/sources.py and app/sync.py) ----
+
+
+def give_way(db: Session, source: Source, actor: Actor) -> None:
+    """This source was removed and has the last rank now, so what others say goes before what
+    it said. The caller holds syncs."""
+    other = aliased(AssetValue)
+    ids = db.scalars(
+        select(AssetValue.asset_id)
+        .join(other, (other.asset_id == AssetValue.asset_id) & (other.field == AssetValue.field))
+        .join(Asset, Asset.id == AssetValue.asset_id)
+        .where(AssetValue.source_id == source.id, other.source_id != source.id)
+        .where(Asset.status != "joined")
+        .distinct()
+    ).all()
+    for asset_id in sorted(ids):
+        asset = lock(db, asset_id)
+        _settle(db, asset, dict(asset.shown), actor)
+    drop_old_hosts(db, actor)
+
+
+def drop_old_hosts(db: Session, actor: Actor) -> None:
+    """A virtual machine runs on one host. Where a source says on which, what a removed one
+    said of that ends."""
+    now, by = aliased(Relationship), aliased(Source)
+    known = exists().where(
+        now.from_id == Relationship.from_id,
+        now.kind == Relationship.kind,
+        now.to_id != Relationship.to_id,
+        now.source_id == by.id,
+        by.removed_at.is_(None),
+    )
+    for link in db.scalars(
+        select(Relationship)
+        .join(Source, Source.id == Relationship.source_id)
+        .where(Source.removed_at.is_not(None), Relationship.kind == "runs_on", known)
+        .order_by(Relationship.id)
+    ).all():
+        sync_unlink(db, link, link.from_asset, link.to_asset, actor)
+
+
+def take_over(db: Session, records: Iterable[SourceRecord], old: Source, new: Source) -> None:
+    """The same system is a source again, so what it recorded before is kept up to date by the
+    new one. The history stays under the name of the old one. The caller holds syncs."""
+    records = list(records)
+    ids = {record.asset_id for record in records}
+    retired = dict(
+        db.execute(
+            select(Change.asset_id, func.max(Change.at))
+            .where(Change.asset_id.in_(ids), Change.action == "retired")
+            .group_by(Change.asset_id)
+        ).all()
+    )
+    for record in records:
+        record.source_id = new.id
+        when = retired.get(record.asset_id)
+        if record.gone_at is None and when and when > record.last_seen_at:
+            # Someone retired it after it was last seen. Now that it is there, it is back.
+            record.gone_at = when
+    db.flush()
+    for table, owner in (
+        (AssetValue, AssetValue.asset_id),
+        (Component, Component.asset_id),
+        (Relationship, Relationship.from_id),
+    ):
+        db.execute(
+            update(table)
+            .where(owner.in_(ids), table.source_id == old.id)
+            .values(source_id=new.id)
+            .execution_options(synchronize_session=False)
+        )
+    db.expire_all()
 
 
 # ---- two assets that are one thing (decided by app/matching.py or a person) ----
