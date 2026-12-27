@@ -458,7 +458,8 @@ def test_docker_on_windows(windows):
     assert only(listing) == WEB and listing.whole == {"container:docker:"}
     # What the computer is, another way knows better.
     assert one.unsure and one.fields["name"] == "FILES01"
-    assert windows_docker.check(client)[0] == [("Containers", 1, "")]
+    rows, _ = windows_docker.check(client)
+    assert rows[0] == ("Containers", 1, "") and rows[1][1].startswith("NTLM, because Kerberos")
     # Two programs and no more, each shell closed again.
     assert windows.lines == [windows_docker._LIST, windows_docker._IMAGES]
     assert windows.steps.count("Create") == windows.steps.count("Delete") == 2

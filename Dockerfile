@@ -22,24 +22,32 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
 
 WORKDIR /srv/infraledger
 
+# The two packages for Kerberos come as source code only, so they are compiled here.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gcc libc6-dev libkrb5-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 # Dependencies first: this layer is rebuilt only when one of these files changes.
 # uv checks every download against its hash in uv.lock, and stops when uv.lock does
-# not fit pyproject.toml. The first step brings setuptools, also from uv.lock, for
-# the second, which installs InfraLedger itself and takes setuptools out again.
+# not fit pyproject.toml. The first step brings everything that is ready to use, with
+# setuptools and Cython, also from uv.lock. With those, the second compiles the two
+# packages and installs InfraLedger itself, and takes both tools out again.
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY app/__init__.py ./app/
 RUN uv sync --locked --no-build --no-install-project --group build \
-    && uv sync --locked --no-editable --no-build-isolation
+        --no-install-package gssapi --no-install-package krb5 \
+    && CFLAGS=-g0 LDFLAGS=-s uv sync --locked --no-editable --no-build-isolation
 
 
 FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 # Debian's security point-release fixes for the base OS packages, on every
 # build rather than whenever the digest above moves.
-# Then what WeasyPrint lays out the text of a PDF with, and fonts for it: Open Sans
-# for most of it, the other two for the writing systems it lacks.
+# Then the Kerberos library, and what WeasyPrint lays out the text of a PDF with, and
+# fonts for it: Open Sans for most of it, the other two for the writing systems it lacks.
 RUN apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
+        libgssapi-krb5-2 \
         libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
         fonts-open-sans fonts-dejavu-core fonts-droid-fallback \
     && rm -rf /var/lib/apt/lists/*

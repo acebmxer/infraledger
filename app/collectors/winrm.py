@@ -203,7 +203,10 @@ class Client:
     def __init__(self, settings: Mapping[str, Any], login: Mapping[str, str]) -> None:
         host, port = settings["host"], settings["port"]
         self.where = host if port == PLAIN else f"{host} port {port}"
-        self._how = (host, port, login["username"], login["password"], settings.get("certificate"))
+        self._how = (
+            *(host, port, login["username"], login["password"], settings.get("certificate")),
+            settings.get("only_kerberos", False),
+        )
         self._found: _Answers | None = None
 
     def __enter__(self) -> Client:
@@ -227,10 +230,12 @@ class _Answers:
     # By key, why something has no answer.
     refused: dict[str, str]
     failed: dict[str, str]
+    # How it signed in.
+    signed_in: str = ""
 
 
 def _ask_all(session: Session) -> _Answers:
-    found = _Answers(session.where, {}, {}, {})
+    found = _Answers(session.where, {}, {}, {}, session.signed_in)
     first, *others = _QUESTIONS
     try:
         found.rows[first.key] = session.query(first.words)
@@ -294,10 +299,10 @@ def connect(settings: dict, login: dict[str, str]) -> Client:
     return Client(settings, login)
 
 
-def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
+def check(client: Client) -> tuple[list[tuple[str, int | str | None, str]], None]:
     answers = client.fetch()
     computer = _Computer(answers)
-    found: list[tuple[str, int | None, str]] = []
+    found: list[tuple[str, int | str | None, str]] = []
     for one in _QUESTIONS:
         rows = answers.rows.get(one.key)
         if not one.what:
@@ -319,6 +324,7 @@ def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
         found.append(("Virtual machines", None, "needs the group Hyper-V Administrators"))
     elif "vms" in answers.rows:
         found.append(("Virtual machines", len(_guests(answers)), ""))
+    found.append(("Sign-in", answers.signed_in, ""))
     return found, None
 
 

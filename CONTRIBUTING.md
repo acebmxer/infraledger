@@ -22,17 +22,19 @@ before you write any code. See also [What it will not do](README.md#what-it-will
 
 ## Development setup
 
+Two packages for signing in with Kerberos are compiled when they are installed, and the tests start
+a Kerberos server. PDF exports need the Pango libraries. On Debian or Ubuntu:
+
+```bash
+sudo apt-get install gcc libc6-dev libkrb5-dev krb5-kdc krb5-admin-server \
+  libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+```
+
 With [uv](https://docs.astral.sh/uv/getting-started/installation/), which makes `.venv` with the
 same versions of all packages as the image and CI have:
 
 ```bash
 uv sync --locked --extra dev
-```
-
-PDF exports need the Pango libraries. On Debian or Ubuntu:
-
-```bash
-sudo apt-get install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
 ```
 
 The tests need a PostgreSQL server. They make a database of their own on it and

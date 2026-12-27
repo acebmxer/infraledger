@@ -9,7 +9,7 @@ import os
 
 import pytest
 
-from app.collectors import ad, ldap, tls
+from app.collectors import ad, kerberos, ldap, tls
 from app.collectors.base import CollectorError
 
 HOST = os.environ.get("INFRALEDGER_TEST_SAMBA", "")
@@ -26,13 +26,21 @@ def certificate() -> str:
     return tls.fetch(f"ldaps://{HOST}:636").pem
 
 
-@pytest.fixture(scope="module", params=["signed", "ldaps"])
+def trusted(way: str, **more: object) -> dict:
+    return settings(way) | ({"certificate": certificate()} if way == "ldaps" else {}) | more
+
+
+WAYS = [(way, how) for way in ("signed", "ldaps") for how in ("kerberos", "without")]
+
+
+@pytest.fixture(scope="module", params=WAYS, ids="-".join)
 def found(request):
-    given = settings(request.param)
-    if request.param == "ldaps":
-        given["certificate"] = certificate()
-    with ad.connect(given, LOGIN) as client:
-        listing = ad.read(client)
+    way, how = request.param
+    with pytest.MonkeyPatch.context() as patch:
+        if how == "without":
+            patch.setattr(kerberos, "PORT", 1)
+        with ad.connect(trusted(way, only_kerberos=how == "kerberos"), LOGIN) as client:
+            listing = ad.read(client)
     assert listing.complete and listing.problems == []
     return {(one.kind, one.name): one for one in listing.objects}
 
@@ -91,11 +99,46 @@ def test_long_lists_come_in_pages(monkeypatch):
     assert len(whole) > 30 and sorted(one.dn for one in paged) == sorted(one.dn for one in whole)
 
 
+def sign_ins(given: dict, login: dict[str, str] = LOGIN) -> list[str]:
+    """How the connection test says it was: for the directory, and for the policies."""
+    with ad.connect(given, login) as client:
+        rows, _ = ad.check(client)
+    return [words for what, words, _ in rows if what.startswith("Sign-in")]
+
+
 @pytest.mark.parametrize("way", ["signed", "ldaps"])
-def test_a_wrong_password_is_named(way):
-    given = settings(way) | ({"certificate": certificate()} if way == "ldaps" else {})
-    with pytest.raises(CollectorError, match="does not accept the login"):
-        ad.connect(given, LOGIN | {"password": "wrong"})
+def test_how_it_signed_in(way, monkeypatch):
+    given = trusted(way)
+    for name in ("infraledger@ad.example.test", "EXAMPLE\\infraledger"):
+        assert sign_ins(given, LOGIN | {"username": name}) == ["Kerberos", "Kerberos"]
+    monkeypatch.setattr(kerberos, "PORT", 1)
+    line, files = sign_ins(given)
+    assert line.startswith("NTLM, because" if way == "signed" else "The password, inside TLS")
+    assert files.startswith("NTLM, because")
+    assert "does not answer on port 1" in line and "does not answer on port 1" in files
+    with pytest.raises(CollectorError, match="may use nothing else.*does not answer on port 1"):
+        ad.connect(given | {"only_kerberos": True}, LOGIN)
+
+
+def test_the_share_alone_does_not_take_the_ticket():
+    with ad.connect(trusted("signed"), LOGIN) as client:
+        client.files._name = "other.ad.example.test"
+        rows, _ = ad.check(client)
+    assert rows[-1][1].startswith("NTLM, because") and "knows no computer" in rows[-1][1]
+    with ad.connect(trusted("signed", only_kerberos=True), LOGIN) as client:
+        client.files._name = "other.ad.example.test"
+        listing = ad.read(client)
+    assert any("the file share, and this source may use nothing" in p for p in listing.problems)
+
+
+@pytest.mark.parametrize("way", ["signed", "ldaps"])
+@pytest.mark.parametrize("port", [kerberos.PORT, 1])
+def test_a_wrong_password_is_named(way, port, monkeypatch):
+    monkeypatch.setattr(kerberos, "PORT", port)
+    with pytest.raises(CollectorError, match="does not accept the login") as told:
+        ad.connect(trusted(way), LOGIN | {"password": "wrong"})
+    # Said once by Kerberos, it is not tried again.
+    assert ("Kerberos" in str(told.value)) == (port == 1)
 
 
 def test_an_unknown_certificate_gets_no_password():

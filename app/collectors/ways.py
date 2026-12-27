@@ -71,6 +71,8 @@ class Way:
     computers: bool = False
     # Can be read without a login.
     open: bool = False
+    # Signs in with Kerberos where that works. An admin can allow nothing else.
+    kerberos: bool = False
     # Asked of the management board of a server, which mostly has an address of its own.
     board: bool = False
     # What an admin has to know before storing such a login, when it can do more than read.
@@ -152,6 +154,7 @@ WAYS = {
         },
         proof="certificate",
         system="Windows",
+        kerberos=True,
     ),
     "truenas": Way(
         "TrueNAS API",
@@ -399,6 +402,7 @@ WAYS = {
         "there: docker, to list them. Use port 5986 for HTTPS.",
         proof="certificate",
         system="Windows",
+        kerberos=True,
         warning="Windows lets only an administrator do this. InfraLedger only reads, but whoever "
         "steals this login can do anything on that computer.",
     ),

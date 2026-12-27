@@ -1,4 +1,6 @@
-"""A pretend Windows for tests, over real HTTP(S) with the real sign-in (NTLM) and encryption.
+"""A pretend Windows for tests, over real HTTP(S) with the real sign-in and encryption.
+
+That is NTLM, or Kerberos when tests/fake_kdc.py gives the tickets.
 
 What it answers is made up, in the way that Windows Server 2022 writes it.
 """
@@ -7,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import re
+import ssl
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from xml.sax.saxutils import escape, unescape
@@ -14,7 +17,7 @@ from xml.sax.saxutils import escape, unescape
 import spnego
 from spnego.exceptions import SpnegoError
 
-from app.collectors import tls
+from app.collectors import kerberos, tls
 from tests.fake_web import FakeWeb
 
 LOGIN = {"username": "reader", "password": "Kiezel-Straat-48"}
@@ -402,6 +405,11 @@ class FakeWinrm(FakeWeb):
         self.queries: list[str] = []
         self.signed_in = self.refused = 0
         self.plain: list[bytes] = []
+        # What it calls its sign-in, whether NTLM is one, and what was used each time.
+        self.offers, self.ntlm = "Negotiate", True
+        self.ways: list[str] = []
+        # Insists that a sign-in is tied to its certificate.
+        self.strict = False
 
     @property
     def settings(self) -> dict[str, object]:
@@ -417,7 +425,11 @@ class FakeWinrm(FakeWeb):
             return self._sign_in(handler, base64.b64decode(given.partition(" ")[2]))
         context = getattr(handler, "context", None)
         if not context or not context.complete:
-            return self._send(handler, 401, "", **{"WWW-Authenticate": "Negotiate"})
+            # Windows ends the connection here.
+            told = {"WWW-Authenticate": self.offers, "Connection": "close"}
+            return self._send(handler, 401, "", **told)
+        sealed_as = _SEALED.replace("SPNEGO", "Kerberos") if self.offers == "Kerberos" else _SEALED
+        assert sealed_as.encode() in body
         start = body.index(b"octet-stream\r\n") + 14
         packed = body[start:].removesuffix(b"--Encrypted Boundary--\r\n")
         size = int.from_bytes(packed[:4], "little")
@@ -426,31 +438,44 @@ class FakeWinrm(FakeWeb):
         raw = answer.encode()
         sealed = context.wrap_winrm(raw)
         content = (
-            f"--Encrypted Boundary\r\n\tContent-Type: {_SEALED}\r\n\tOriginalContent: "
+            f"--Encrypted Boundary\r\n\tContent-Type: {sealed_as}\r\n\tOriginalContent: "
             f"type=application/soap+xml;charset=UTF-8;Length={len(raw)}\r\n"
             "--Encrypted Boundary\r\n\tContent-Type: application/octet-stream\r\n"
         ).encode()
         content += len(sealed.header).to_bytes(4, "little") + sealed.header + sealed.data
         content += b"--Encrypted Boundary--\r\n"
         handler.send_response(status)
-        handler.send_header("Content-Type", f'multipart/encrypted;protocol="{_SEALED}"')
+        handler.send_header("Content-Type", f'multipart/encrypted;protocol="{sealed_as}"')
         handler.send_header("Content-Length", str(len(content)))
         handler.end_headers()
         handler.wfile.write(content)
 
     def _sign_in(self, handler: BaseHTTPRequestHandler, token: bytes) -> None:
-        if token[8:9] == b"\x01":
-            handler.context = spnego.server(protocol="ntlm")
+        with_ntlm = token.startswith(b"NTLMSSP")
+        if not with_ntlm or token[8:9] == b"\x01":
+            self.ways.append("ntlm" if with_ntlm else "kerberos")
+            handler.context = self._context_for(with_ntlm)
         try:
+            if with_ntlm and not self.ntlm:
+                raise SpnegoError
             answer = handler.context.step(token)
         except SpnegoError:
             self.refused += 1
-            return self._send(handler, 401, "", **{"WWW-Authenticate": "Negotiate"})
+            return self._send(handler, 401, "", **{"WWW-Authenticate": self.offers})
+        told = {"WWW-Authenticate": f"{self.offers} {base64.b64encode(answer or b'').decode()}"}
         if handler.context.complete:
             self.signed_in += 1
-            return self._send(handler, 200, "")
-        told = f"Negotiate {base64.b64encode(answer).decode()}"
-        self._send(handler, 401, "", **{"WWW-Authenticate": told})
+            return self._send(handler, 200, "", **told if answer else {})
+        self._send(handler, 401, "", **told)
+
+    def _context_for(self, with_ntlm: bool) -> spnego.ContextProxy:
+        tie = None
+        if self.strict:
+            tie = kerberos.bindings(ssl.PEM_cert_to_DER_cert(tls.fetch(self.url).pem))
+        kind = "ntlm" if with_ntlm else self.offers.lower()
+        return spnego.server(
+            hostname="localhost", service="http", protocol=kind, channel_bindings=tie
+        )
 
     def _program(self, words: str, action: str) -> tuple[int, str]:
         """The steps of running a program. It prints in pieces, after having been busy once."""

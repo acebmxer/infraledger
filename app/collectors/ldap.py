@@ -1,11 +1,14 @@
 """A connection to a domain controller that can only search, always encrypted.
 
-Two ways to sign in:
+Two ways to connect:
 
-- signed: the usual port 389, encrypted by the sign-in itself (NTLM). Works on every
-  domain controller, also one that insists on signing, and needs no certificate.
-- ldaps: TLS first, then the name and password inside it. Needs a certificate on the
-  domain controller, which is checked or trusted by an admin (app/collectors/tls.py).
+- signed: the usual port 389, encrypted by the sign-in itself. Works on every domain
+  controller, also one that insists on signing, and needs no certificate.
+- ldaps: TLS first, then the sign-in inside it. Needs a certificate on the domain
+  controller, which is checked or trusted by an admin (app/collectors/tls.py).
+
+Either way the sign-in is Kerberos (app/collectors/kerberos.py) where that works. If not, it is
+NTLM on the first, and the name and password on the second, unless only Kerberos may be used.
 
 The library only packs and unpacks the messages; the only ones sent are the sign-in and
 searches.
@@ -27,7 +30,7 @@ import spnego
 from sansldap import LDAPResultCode, SearchScope
 from spnego.exceptions import SpnegoError
 
-from app.collectors import tls
+from app.collectors import kerberos, tls
 from app.collectors.base import CollectorError
 
 PORTS = {"signed": 389, "ldaps": 636}
@@ -53,6 +56,16 @@ _WHY = {
 }
 # The code in front of its message when the way of signing in is not offered.
 _NO_NTLM = "80090302"
+# What a server tells about itself before a sign-in.
+_WHO = ("dnsHostName", "defaultNamingContext")
+_SEALED = (
+    spnego.ContextReq.confidentiality
+    | spnego.ContextReq.integrity
+    | spnego.ContextReq.sequence_detect
+    | spnego.ContextReq.replay_detect
+    | spnego.ContextReq.mutual_auth
+)
+_INSIDE_TLS = spnego.ContextReq.mutual_auth | spnego.ContextReq.no_integrity
 
 
 class Refused(CollectorError):
@@ -166,32 +179,61 @@ class Connection:
         username: str,
         password: str,
         certificate: str | None = None,
+        only_kerberos: bool = False,
     ) -> None:
         self.host, self.port, self.way = host, port, way
         self.where = host if port == PORTS[way] else f"{host} port {port}"
-        self._ldap = sansldap.LDAPClient()
-        self._sealed: spnego.ContextProxy | None = None
-        self._waiting = bytearray()
+        # With Kerberos: what also opens the file share, and the name that the server proved to
+        # have. Without: why it did not work.
+        self.ticket: kerberos.Ticket | None = None
+        self.name = self.no_kerberos = ""
+        self._open(certificate)
         try:
-            self._socket: socket.socket = socket.create_connection((host, port), _CONNECT)
-        except TimeoutError as exc:
-            raise CollectorError(f"{self.where} did not answer in time over LDAP.") from exc
-        except OSError as exc:
-            words = exc.strerror or "the name is not known"
-            raise CollectorError(f"{self.where} cannot be reached over LDAP: {words}.") from exc
-        try:
-            if way == "ldaps":
-                self._secure(certificate)
-                self._sign_in_inside_tls(username, password)
-            else:
-                self._sign_in_sealed(username, password)
+            try:
+                self._sign_in_with_kerberos(username, password)
+            except kerberos.Denied as exc:
+                raise CollectorError(f"{self.where} does not accept the login: {exc}.") from exc
+            except kerberos.NotPossible as exc:
+                self.no_kerberos = str(exc)
+                if only_kerberos:
+                    raise CollectorError(kerberos.only(self.where, self.no_kerberos)) from exc
+                self._sign_in_without(username, password, certificate)
             self._socket.settimeout(_ANSWER)
         except BaseException:
             self.close()
             raise
 
+    def _open(self, certificate: str | None) -> None:
+        self._ldap = sansldap.LDAPClient()
+        self._sealed: spnego.ContextProxy | None = None
+        self._waiting = bytearray()
+        try:
+            self._socket: socket.socket = socket.create_connection((self.host, self.port), _CONNECT)
+        except TimeoutError as exc:
+            raise CollectorError(f"{self.where} did not answer in time over LDAP.") from exc
+        except OSError as exc:
+            words = exc.strerror or "the name is not known"
+            raise CollectorError(f"{self.where} cannot be reached over LDAP: {words}.") from exc
+        if self.way == "ldaps":
+            try:
+                self._secure(certificate)
+            except BaseException:
+                self._socket.close()
+                raise
+
     def close(self) -> None:
         self._socket.close()
+        if self.ticket:
+            self.ticket.close()
+            self.ticket = None
+
+    @property
+    def signed_in(self) -> str:
+        """How, for the connection test."""
+        if not self.no_kerberos:
+            return "Kerberos"
+        way = "The password, inside TLS" if self.way == "ldaps" else "NTLM"
+        return kerberos.instead(way, self.no_kerberos)
 
     def _secure(self, certificate: str | None) -> None:
         try:
@@ -211,36 +253,93 @@ class Connection:
 
     # -- signing in --
 
-    def _sign_in_inside_tls(self, username: str, password: str) -> None:
-        self._ldap.bind_simple(username, password)
-        self._bound(self._bind_answer())
+    def _sign_in_with_kerberos(self, username: str, password: str) -> None:
+        """Asks the server for its name and its domain first, which it tells to anyone. Whoever
+        poses as it cannot prove that name to the ticket."""
+        try:
+            told = self.search("", "(objectClass=*)", _WHO, scope=SearchScope.BASE, paged=False)
+        except Refused:
+            told = []
+        domain = ".".join(
+            name for kind, name in split_dn(told[0].text(_WHO[1]) if told else "") if kind == "DC"
+        ).lower()
+        name = told[0].text(_WHO[0]).lower() if told else ""
+        if not domain or not name:
+            raise kerberos.NotPossible(f"{self.where} does not tell its name and its domain")
+        # The name that an admin entered goes before what the server says about itself.
+        name = self.host if self.host.lower().endswith(f".{domain}") else name
+        ticket = kerberos.Ticket(username, password, [domain], self.host)
+        try:
+            self._bind_with(ticket, name)
+        except BaseException:
+            ticket.close()
+            raise
+        self.ticket, self.name = ticket, name
 
-    def _sign_in_sealed(self, username: str, password: str) -> None:
-        wanted = (
-            spnego.ContextReq.confidentiality
-            | spnego.ContextReq.integrity
-            | spnego.ContextReq.sequence_detect
-            | spnego.ContextReq.replay_detect
-            | spnego.ContextReq.mutual_auth
-        )
+    def _bind_with(self, ticket: kerberos.Ticket, name: str) -> None:
+        sealed = self.way != "ldaps"
+        inside = None
+        if not sealed:
+            inside = kerberos.bindings(self._socket.getpeercert(True))
         try:
             context = spnego.client(
-                username, password, hostname=self.host, service="ldap", context_req=wanted
+                ticket.credential,
+                hostname=name,
+                service="ldap",
+                # A domain controller refuses a second encryption inside TLS.
+                context_req=_SEALED if sealed else _INSIDE_TLS,
+                channel_bindings=inside,
             )
-            token = context.step()
-            for _ in range(5):
-                self._ldap.bind_sasl("GSS-SPNEGO", None, token)
-                answer = self._bind_answer()
-                if answer.server_sasl_creds:
-                    token = context.step(answer.server_sasl_creds)
-                if answer.result.result_code != LDAPResultCode.SASL_BIND_IN_PROGRESS:
-                    break
+            answer = self._bind_in_steps(context)
+        except SpnegoError as exc:
+            raise kerberos.NotPossible(kerberos.why(exc, name)) from exc
+        if answer.result.result_code != LDAPResultCode.SUCCESS or not context.complete:
+            raise kerberos.NotPossible(f"{name} did not accept it")
+        if sealed:
+            self._seal(context)
+
+    def _sign_in_without(self, username: str, password: str, certificate: str | None) -> None:
+        # On a connection of its own: the other one can be halfway a sign-in.
+        self._socket.close()
+        self._open(certificate)
+        try:
+            if self.way == "ldaps":
+                self._ldap.bind_simple(username, password)
+                self._bound(self._bind_answer())
+            else:
+                self._sign_in_with_ntlm(username, password)
+        except CollectorError as exc:
+            raise CollectorError(kerberos.tried_before(str(exc), self.no_kerberos)) from exc
+
+    def _sign_in_with_ntlm(self, username: str, password: str) -> None:
+        try:
+            context = spnego.client(
+                kerberos.NtlmOnly(username, password),
+                hostname=self.host,
+                service="ldap",
+                context_req=_SEALED,
+            )
+            answer = self._bind_in_steps(context)
         except SpnegoError as exc:
             raise CollectorError(
                 f"The sign-in at {self.where} failed: the answer to it was not from a domain "
                 "controller that knows this password."
             ) from exc
         self._bound(answer)
+        self._seal(context)
+
+    def _bind_in_steps(self, context: spnego.ContextProxy) -> sansldap.BindResponse:
+        token = context.step()
+        for _ in range(5):
+            self._ldap.bind_sasl("GSS-SPNEGO", None, token)
+            answer = self._bind_answer()
+            if answer.server_sasl_creds:
+                token = context.step(answer.server_sasl_creds)
+            if answer.result.result_code != LDAPResultCode.SASL_BIND_IN_PROGRESS:
+                break
+        return answer
+
+    def _seal(self, context: spnego.ContextProxy) -> None:
         if not context.complete or not context.context_attr & spnego.ContextReq.confidentiality:
             raise CollectorError(f"{self.where} does not encrypt this, so it is not used.")
         self._sealed = context
@@ -260,7 +359,7 @@ class Connection:
             told = re.search(r"data ([0-9a-f]+)", result.diagnostics_message or "")
             why = _WHY.get(told[1], "") if told else ""
             if not why and _NO_NTLM in (result.diagnostics_message or ""):
-                why = "NTLM is turned off there, so use LDAPS"
+                why = "NTLM is turned off there"
             raise CollectorError(
                 f"{self.where} does not accept the login{': ' + why if why else ''}."
             )
@@ -323,15 +422,19 @@ class Connection:
         *,
         scope: SearchScope = SearchScope.SUBTREE,
         permissions: bool = False,
+        paged: bool = True,
     ) -> list[Entry]:
-        """Everything below ``base`` that fits the filter, a page at a time."""
+        """Everything below ``base`` that fits the filter, a page at a time. Before a sign-in,
+        a domain controller answers only without pages."""
         found: list[Entry] = []
         cookie = b""
         look_for = sansldap.LDAPFilter.from_string(wanted)
         while True:
-            controls: list[sansldap.LDAPControl] = [
-                sansldap.PagedResultControl(critical=True, size=_PAGE, cookie=cookie)
-            ]
+            controls: list[sansldap.LDAPControl] = []
+            if paged:
+                controls.append(
+                    sansldap.PagedResultControl(critical=True, size=_PAGE, cookie=cookie)
+                )
             if permissions:
                 controls.append(_PERMISSIONS_ONLY)
             asked = self._ldap.search_request(

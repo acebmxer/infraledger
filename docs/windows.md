@@ -20,8 +20,9 @@ the user and asks for its password, which may not contain the name:
 New-LocalUser infraledger -Password (Read-Host 'Password' -AsSecureString) -PasswordNeverExpires
 ```
 
-An account of the domain works too: then leave this out, and write it as `EXAMPLE\infraledger` in
-the first line below.
+An account of the domain works too, and is better: it can sign in with
+[Kerberos](#kerberos-and-ntlm). Then leave this out, and write it as `EXAMPLE\infraledger` in the
+first line below.
 
 Then this, in the same window. It turns WinRM on and gives that user the right to ask
 questions, and nothing else. It cannot start programs or open PowerShell with it:
@@ -98,9 +99,10 @@ it.
 As an admin:
 
 1. **Stored logins > Add a login**, kind **Username and password**. An account of a domain is
-   written as `infraledger@example.com` or `EXAMPLE\infraledger`.
-2. **Sources > Add a source > Device**, with the address of the computer. If it is a source
-   already, choose **Edit** on its page.
+   written as `infraledger@example.com`.
+2. **Sources > Add a source > Device**, with the address of the computer. If it is in a domain, use
+   its whole name, such as `files01.example.com`. If it is a source already, choose **Edit** on its
+   page.
 3. Under **WinRM**, choose that login. The port is 5985, or 5986 for HTTPS.
 4. The next page tries it. Over HTTPS it first shows the certificate, to compare and trust.
 
@@ -110,6 +112,30 @@ allow only that one, with its address in place of `192.0.2.8`:
 ```powershell
 Set-NetFirewallRule -Name 'WINRM-HTTP-In-TCP*' -RemoteAddress 192.0.2.8
 ```
+
+### Kerberos and NTLM
+
+A computer in a domain can check a sign-in in two ways. InfraLedger tries Kerberos first, which is
+the safer one and also works where NTLM is turned off. It needs:
+
+- **an account of the domain**, written as `infraledger@example.com`;
+- **the name of the computer** as the address of the source, and not its IP address;
+- **the DNS server of the domain** on the server that InfraLedger runs on. There, this has to name a
+  domain controller, with your domain in place of `example.com`:
+
+  ```bash
+  nslookup -type=SRV _kerberos._tcp.example.com
+  ```
+
+- **port 88** of the domain controllers, open for that server;
+- **the right date and time** on that server. A few minutes off is no problem.
+
+Where that does not work, or the account is one of the computer itself, the sign-in is NTLM. **Test
+connection** says which it was, and what was missing for Kerberos. To never use NTLM, choose **Only
+Kerberos** under **Sign in with** on the form of the source. An account in the group Protected Users
+can only use Kerberos.
+
+A wrong password is tried once and not again with NTLM.
 
 ## What it shows
 
@@ -173,9 +199,10 @@ Docker Desktop itself only runs then.
 ## Is it safe on port 5985?
 
 Everything after the sign-in is encrypted, also without HTTPS, and the password itself is never
-sent. But the sign-in is NTLM: someone who can pose as the computer gets an answer to guess
-the password from. Use a long password that is used nowhere else, or HTTPS on port 5986, where the
-certificate is checked first. Windows needs a certificate and a listener for that, which it does
+sent. With [Kerberos](#kerberos-and-ntlm), the computer also has to prove which one it is. With NTLM
+it does not: someone who can pose as the computer gets an answer to guess the password from. Choose
+**Only Kerberos** where it works. Otherwise use a long password that is used nowhere else, or HTTPS
+on port 5986, where the certificate is checked first. Windows needs a certificate and a listener for that, which it does
 not make by itself.
 
 ## When something disappears

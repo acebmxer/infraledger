@@ -26,9 +26,10 @@ dependencies = [
     # bcrypt opens SSH keys that have a passphrase.
     "asyncssh[bcrypt]>=2.24",
     # Active Directory: LDAP messages, the sign-in that encrypts them, and the files of
-    # group policies.
+    # group policies. Kerberos comes as source code only, which is compiled at the install:
+    # that takes a C compiler and the package libkrb5-dev.
     "sansldap>=0.1",
-    "pyspnego>=0.11",
+    "pyspnego[kerberos]>=0.11",
     "smbprotocol>=1.15",
     # Exports.
     "openpyxl>=3.1",
@@ -48,8 +49,9 @@ requires = ["setuptools>=84.1"]
 build-backend = "setuptools.build_meta"
 
 [dependency-groups]
-# The same as in build-system, whose packages uv.lock does not hold.
-build = ["setuptools>=84.1"]
+# The same as in build-system, whose packages uv.lock does not hold, and what else compiles
+# the two packages for Kerberos (gssapi and krb5).
+build = ["setuptools>=84.1", "cython>=3.1"]
 
 [tool.setuptools.packages.find]
 include = ["app*"]

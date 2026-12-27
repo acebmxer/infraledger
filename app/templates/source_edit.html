@@ -57,7 +57,14 @@
     <select id="f_secure" name="secure">
       {% for way, words in ways.items() %}<option value="{{ way }}"{% if filled.get("secure") == way %} selected{% endif %}>{{ words }}</option>{% endfor %}
     </select>
-    <p class="hint">The first needs nothing set up on the server. Choose LDAPS where NTLM is turned off.</p>
+    <p class="hint">The first needs nothing set up on the server.</p>
+  </div>
+  <div class="field">
+    <label for="f_sign_in">Sign in with</label>
+    <select id="f_sign_in" name="sign_in">
+      {% for key, words in sign_in_ways.items() %}<option value="{{ key }}"{% if filled.get("sign_in") == key %} selected{% endif %}>{{ words }}</option>{% endfor %}
+    </select>
+    <p class="hint">Where Kerberos does not work, the first uses NTLM, or over LDAPS sends the password. Test connection says which it was.</p>
   </div>
   {% else %}
   <div class="field">
@@ -129,6 +136,13 @@
       {% if way.open %}<option value="none"{% if filled.get(key ~ "_credential_id") == "none" %} selected{% endif %}>Without a login</option>{% endif %}
       {% for login in logins if login.kind in way.logins %}<option value="{{ login.id }}"{% if filled.get(key ~ "_credential_id") == login.id|string %} selected{% endif %}>{{ login.name }} ({{ login_kinds[login.kind] }})</option>{% endfor %}
     </select>
+    {% if way.kerberos %}
+    <label for="f_{{ key }}_sign_in">Sign in with</label>
+    <select id="f_{{ key }}_sign_in" name="{{ key }}_sign_in">
+      {% for name, words in sign_in_ways.items() %}<option value="{{ name }}"{% if filled.get(key ~ "_sign_in") == name %} selected{% endif %}>{{ words }}</option>{% endfor %}
+    </select>
+    <p class="hint">Kerberos needs the name of the computer as the address above, and a login such as name@example.com. Where it does not work, the first uses NTLM.</p>
+    {% endif %}
     {% if way.board %}
     <label for="f_{{ key }}_address">Address of the management board</label>
     <input id="f_{{ key }}_address" name="{{ key }}_address" type="text" value="{{ filled.get(key ~ '_address', '') }}" maxlength="300" autocomplete="off" spellcheck="false" placeholder="The same as above">

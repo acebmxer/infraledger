@@ -760,8 +760,8 @@ def _more_origins(
 class WayCheck:
     way: str
     label: str
-    # (what, how many or None, what is wrong)
-    found: list[tuple[str, int | None, str]] = field(default_factory=list)
+    # (what, how many or in words, or None, what is wrong)
+    found: list[tuple[str, int | str | None, str]] = field(default_factory=list)
     error: str = ""
     not_trusted: bool = False
     read: WayRead = field(default_factory=WayRead)

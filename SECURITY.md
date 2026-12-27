@@ -79,9 +79,14 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   are refused, but by its design a board gives anyone who can reach it something to guess the
   password from, and so does a sign-in that someone else can listen to. Use Redfish where a
   board has it, and otherwise a random password that is used nowhere else.
-- Windows is read over WinRM, with a sign-in by NTLM and everything after it encrypted, also
-  without HTTPS. The password itself is not sent, but someone who can pose as the computer gets an
-  answer to guess it from. Use a long password, or HTTPS on port 5986. Hyper-V has no right to
+- Windows and Active Directory are signed in to with Kerberos where that works. The computer that is
+  read then has to prove which one it is, and the password is not sent. For Windows, the domain
+  controller that gives the ticket is the one that DNS names. Someone who poses as it, or listens
+  to it, still gets something to guess the password from, so use a long one.
+- Where Kerberos does not work, the sign-in is NTLM. The password itself is not sent, but someone
+  who can pose as the computer gets an answer to guess it from. Each source has a setting to never
+  do that. The certificate of HTTPS on port 5986, or of LDAPS, is checked before either.
+- Windows is read over WinRM, encrypted after the sign-in also without HTTPS. Hyper-V has no right to
   only read its virtual machines, so that login can do more than InfraLedger does.
 - A Synology tells most only to a user in its group administrators, which can also change
   things. [The guide](docs/synology.md) says what works without.
@@ -99,10 +104,8 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
   computers to whoever steals it. The page to add one says so.
 - Printers and UPS units are asked without a login, so nothing secret is sent to them. For a
   printer over HTTPS the certificate is not checked for that reason.
-- Active Directory is only read over an encrypted connection. On port 389 and for
-  the files of group policies, the sign-in is NTLM: the password itself is not
-  sent, but someone who can pose as the server gets an answer to guess it from. Use
-  a long password, and LDAPS where you can.
+- Active Directory is only read over an encrypted connection. Over LDAPS, where Kerberos does not
+  work, the password itself is sent, inside that connection.
 - Network discovery sends no logins. It tries only addresses in the ranges an admin
   entered, and can ask the server's own networks who wants to be found. Web pages are opened
   without checking the certificate, because nothing secret is sent. Trying addresses is a port

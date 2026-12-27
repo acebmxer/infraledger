@@ -60,11 +60,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install what lays out the text of a PDF
+      - name: Install what lays out the text of a PDF, what Kerberos is compiled with, and a server for it
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+            libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
+            libkrb5-dev krb5-kdc krb5-admin-server
       # The versions in uv.lock, which are those in the image. Stops when it does not fit
       # pyproject.toml.
       - run: pip install uv
@@ -83,6 +84,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
+      - name: Install what Kerberos is compiled with
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libkrb5-dev
       - run: pip install uv
       - run: uv sync --locked --extra dev
 

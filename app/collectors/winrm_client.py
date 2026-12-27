@@ -2,8 +2,9 @@
 
 A question is a query about one kind of thing, such as disks. For those, no command, script or
 method is run on the computer. Only ``run`` starts a program there, for windows_docker.py, which
-is a way of its own that needs an administrator. The sign-in is NTLM, and what is said after it is
-encrypted with it. On the port for HTTPS, TLS is around that as well.
+is a way of its own that needs an administrator. The sign-in is Kerberos where that works, and
+NTLM where it does not, unless only Kerberos may be used. What is said after it is encrypted with
+it. On the port for HTTPS, TLS is around that as well.
 """
 
 from __future__ import annotations
@@ -20,12 +21,10 @@ from xml.sax.saxutils import escape
 
 import httpx
 import spnego
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes
 from spnego.channel_bindings import GssChannelBindings
 from spnego.exceptions import SpnegoError
 
-from app.collectors import recorder, tls
+from app.collectors import kerberos, recorder, tls
 from app.collectors.base import CollectorError, Refused
 from app.collectors.web import Unavailable, not_trusted
 
@@ -46,10 +45,18 @@ _NIL = "{http://www.w3.org/2001/XMLSchema-instance}nil"
 _TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
 # The start and the end of a message that is encrypted.
 _PART = re.compile(
-    rb"--Encrypted Boundary\r\n\s*Content-Type: *" + _SEALED.encode() + rb"\r\n"
+    rb"--Encrypted Boundary\r\n\s*Content-Type: *application/HTTP-(?:SPNEGO|Kerberos)"
+    rb"-session-encrypted\r\n"
     rb"\s*OriginalContent: *type=[^\r\n]*?;Length=(\d+)\r\n"
     rb"--Encrypted Boundary\r\n\s*Content-Type: *application/octet-stream\r\n",
     re.IGNORECASE,
+)
+
+_WANTED = (
+    spnego.ContextReq.confidentiality
+    | spnego.ContextReq.integrity
+    | spnego.ContextReq.sequence_detect
+    | spnego.ContextReq.replay_detect
 )
 
 Row = dict[str, str | list[str]]
@@ -68,7 +75,15 @@ def _local(name: str) -> str:
 
 
 class Session:
-    def __init__(self, host: str, port: int, username: str, password: str, certificate: str | None):
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        username: str,
+        password: str,
+        certificate: str | None,
+        only_kerberos: bool = False,
+    ) -> None:
         self.where = host if port == PLAIN else f"{host} port {port}"
         self._tls = port != PLAIN
         self._host, self._port, self._certificate = host, port, certificate
@@ -84,7 +99,13 @@ class Session:
             follow_redirects=False,
             trust_env=False,
         )
+        # The certificate of the computer.
+        self._shown: bytes | None = None
         self._context: Any = None
+        self._sealed = _SEALED
+        self._only_kerberos = only_kerberos
+        # Why it signed in without it.
+        self.no_kerberos = ""
 
     def __enter__(self) -> Session:
         try:
@@ -104,12 +125,15 @@ class Session:
             raise CollectorError(f"{self.where} takes too long to answer over WinRM.")
         try:
             with self._http.stream("POST", self._url, headers=dict(headers), content=body) as got:
+                # Now, because Windows closes the first connection with its answer.
+                stream = got.extensions.get("network_stream")
+                inside = stream.get_extra_info("ssl_object") if self._tls and stream else None
+                self._shown = inside.getpeercert(True) if inside else None
                 found = bytearray()
                 for piece in got.iter_bytes():
                     found += piece
                     if len(found) > _LARGEST:
                         raise Unavailable("the answer is too large")
-                self._stream = got.extensions.get("network_stream")
                 return httpx.Response(
                     got.status_code, headers=self._kept(got), content=bytes(found)
                 )
@@ -132,49 +156,73 @@ class Session:
 
     def _bindings(self) -> GssChannelBindings | None:
         """Ties the sign-in to the certificate, which Windows can insist on."""
-        shown = self._stream.get_extra_info("ssl_object") if self._tls and self._stream else None
-        if shown is None:
-            return None
-        certificate = x509.load_der_x509_certificate(shown.getpeercert(True))
-        kind = certificate.signature_hash_algorithm
-        weak = kind is None or isinstance(kind, hashes.MD5 | hashes.SHA1)
-        mark = certificate.fingerprint(hashes.SHA256() if weak else kind)
-        return GssChannelBindings(application_data=b"tls-server-end-point:" + mark)
+        return kerberos.bindings(self._shown) if self._shown else None
 
     def _sign_in(self) -> None:
         # Asked without a sign-in first: it shows how to, and its certificate.
         first = self._post({"Content-Type": _SOAP}, b"")
-        offered = first.headers.get("www-authenticate", "")
-        if first.status_code != 401 or not re.search(r"negotiate|ntlm", offered, re.IGNORECASE):
+        offered = first.headers.get("www-authenticate", "").lower()
+        if first.status_code != 401 or not re.search(r"negotiate|kerberos|ntlm", offered):
             raise CollectorError(
                 f"{self.where} does not offer the sign-in that is needed over WinRM (Negotiate)."
             )
-        scheme = "Negotiate" if "negotiate" in offered.lower() else "NTLM"
-        wanted = (
-            spnego.ContextReq.confidentiality
-            | spnego.ContextReq.integrity
-            | spnego.ContextReq.sequence_detect
-            | spnego.ContextReq.replay_detect
-        )
+        bindings = self._bindings()
+        try:
+            self._sign_in_with_kerberos(offered, bindings)
+        except kerberos.Denied as exc:
+            raise Refused(f"{self.where} does not accept the login over WinRM: {exc}.") from exc
+        except kerberos.NotPossible as exc:
+            self.no_kerberos = str(exc)
+            if self._only_kerberos:
+                raise CollectorError(kerberos.only(self.where, self.no_kerberos)) from exc
+            try:
+                self._sign_in_with_ntlm(offered, bindings)
+            except CollectorError as failed:
+                words = kerberos.tried_before(str(failed), self.no_kerberos)
+                raise type(failed)(words) from failed
+
+    @property
+    def signed_in(self) -> str:
+        """How, for the connection test."""
+        return kerberos.instead("NTLM", self.no_kerberos) if self.no_kerberos else "Kerberos"
+
+    def _sign_in_with_kerberos(self, offered: str, bindings: GssChannelBindings | None) -> None:
+        scheme = next((one for one in ("Negotiate", "Kerberos") if one.lower() in offered), "")
+        if not scheme:
+            raise kerberos.NotPossible("the computer offers only NTLM")
+        username, password = self._login
+        domains = kerberos.domains_of(username, self._host)
+        with kerberos.Ticket(username, password, domains) as ticket:
+            try:
+                context = spnego.client(
+                    ticket.credential,
+                    hostname=self._host,
+                    service="http",
+                    protocol=scheme.lower(),
+                    context_req=_WANTED | spnego.ContextReq.mutual_auth,
+                    channel_bindings=bindings,
+                )
+                answer = self._in_steps(context, scheme)
+            except (SpnegoError, ValueError) as exc:
+                raise kerberos.NotPossible(kerberos.why(exc, self._host)) from exc
+        if answer.status_code == 401:
+            raise kerberos.NotPossible(
+                f"{self._host} did not accept it. The user may not be allowed to use WinRM"
+            )
+        self._encrypt(context, scheme)
+
+    def _sign_in_with_ntlm(self, offered: str, bindings: GssChannelBindings | None) -> None:
+        scheme = "Negotiate" if "negotiate" in offered else "NTLM"
         try:
             context = spnego.client(
                 *self._login,
                 hostname=self._host,
                 service="http",
                 protocol="ntlm",
-                context_req=wanted,
-                channel_bindings=self._bindings(),
+                context_req=_WANTED,
+                channel_bindings=bindings,
             )
-            token = context.step()
-            for _ in range(3):
-                header = {"Authorization": f"{scheme} {base64.b64encode(token or b'').decode()}"}
-                answer = self._post(header | {"Content-Type": _SOAP}, b"")
-                told = re.search(
-                    rf"{scheme} ([A-Za-z0-9+/=]+)", answer.headers.get("www-authenticate", "")
-                )
-                if answer.status_code != 401 or told is None or context.complete:
-                    break
-                token = context.step(base64.b64decode(told[1]))
+            answer = self._in_steps(context, scheme)
         except (SpnegoError, ValueError) as exc:
             raise CollectorError(
                 f"The sign-in at {self.where} failed: its answer was not one of Windows."
@@ -184,9 +232,30 @@ class Session:
                 f"{self.where} does not accept the login over WinRM. It may be wrong or locked, "
                 "the user may not be allowed to use WinRM, or NTLM may be turned off there."
             )
+        self._encrypt(context, scheme)
+
+    def _in_steps(self, context: spnego.ContextProxy, scheme: str) -> httpx.Response:
+        token = context.step()
+        for _ in range(4):
+            header = {"Authorization": f"{scheme} {base64.b64encode(token or b'').decode()}"}
+            answer = self._post(header | {"Content-Type": _SOAP}, b"")
+            told = re.search(
+                rf"{scheme} ([A-Za-z0-9+/=]+)", answer.headers.get("www-authenticate", "")
+            )
+            if told is None or context.complete:
+                break
+            # With Kerberos, this is where the computer proves who it is.
+            token = context.step(base64.b64decode(told[1]))
+            if answer.status_code != 401:
+                break
+        return answer
+
+    def _encrypt(self, context: spnego.ContextProxy, scheme: str) -> None:
         if not context.complete or not context.context_attr & spnego.ContextReq.confidentiality:
             raise CollectorError(f"{self.where} does not encrypt this, so it is not used.")
         self._context = context
+        if scheme == "Kerberos":
+            self._sealed = _SEALED.replace("SPNEGO", "Kerberos")
 
     # -- questions --
 
@@ -195,13 +264,13 @@ class Session:
         sealed = self._context.wrap_winrm(raw)
         length = len(raw) + sealed.padding_length
         body = (
-            f"--Encrypted Boundary\r\n\tContent-Type: {_SEALED}\r\n"
+            f"--Encrypted Boundary\r\n\tContent-Type: {self._sealed}\r\n"
             f"\tOriginalContent: type={_SOAP};Length={length}\r\n"
             "--Encrypted Boundary\r\n\tContent-Type: application/octet-stream\r\n"
         ).encode()
         body += len(sealed.header).to_bytes(4, "little") + sealed.header + sealed.data
         body += b"--Encrypted Boundary--\r\n"
-        kind = f'multipart/encrypted;protocol="{_SEALED}";boundary="Encrypted Boundary"'
+        kind = f'multipart/encrypted;protocol="{self._sealed}";boundary="Encrypted Boundary"'
         answer = self._post({"Content-Type": kind}, body)
         if answer.status_code == 401:
             # Also how it says that this user has no rights for WinRM at all.

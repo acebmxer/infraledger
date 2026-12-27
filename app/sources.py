@@ -311,6 +311,11 @@ DIRECTORY_WAYS = {
     "ldaps": "LDAPS, with the server's certificate (port 636)",
 }
 
+# How to sign in where Kerberos can be used.
+SIGN_INS = {"": "Kerberos where it works", "kerberos": "Only Kerberos"}
+# What of the settings of a way has nothing to do with which device it is.
+_CHOICES = ("open", "only_kerberos")
+
 INTERVALS = {
     15: "Every 15 minutes",
     30: "Every 30 minutes",
@@ -715,6 +720,8 @@ def _check_ways(
             settings["system"] = system
         if alone:
             settings["open"] = True
+        if way.kerberos and _only_kerberos(given, f"{key}_sign_in"):
+            settings["only_kerberos"] = True
         found[key] = (login, settings)
     if not found:
         raise SourceError("Choose at least one way to read it.")
@@ -742,6 +749,13 @@ def _check_system(way: Way, chosen: str, login: Credential | None) -> str:
         kinds = " or ".join(f'"{credentials.KINDS[kind][0]}"' for kind in system.logins)
         raise SourceError(f"{system.label} needs a stored login of the kind {kinds}.")
     return chosen
+
+
+def _only_kerberos(given: Mapping[str, str], field: str) -> bool:
+    chosen = given.get(field, "")
+    if chosen not in SIGN_INS:
+        raise SourceError("Choose how to sign in from the list.")
+    return bool(chosen)
 
 
 def _check_port(given: Mapping[str, str], key: str, usual: int) -> int:
@@ -775,12 +789,12 @@ def _set_ways(
         if moved or elsewhere:
             way.said = way.read_at = None
         other = elsewhere or way.settings.get("system") != settings.get("system")
+        choice = any(way.settings.get(name) != settings.get(name) for name in _CHOICES)
         if moved or other or way.settings.get("port") != settings["port"]:
             way.settings = settings  # what was trusted belongs to one address
-        elif way.settings.get("open") != settings.get("open"):
-            kept = {name: value for name, value in way.settings.items() if name != "open"}
-            way.settings = kept | settings
-        if moved or other or way.credential is not login:
+        elif choice:
+            way.settings = _without_choices(way) | settings
+        if moved or other or choice or way.credential is not login:
             way.error, way.refusals = "", 0
         way.credential = login
     source.rank = min(WAYS[key].rank for key in chosen)
@@ -789,7 +803,11 @@ def _set_ways(
 def _stop_reading(way: SourceWay) -> None:
     """What it told stays recorded: that it is not read says nothing about the device."""
     way.credential, way.error, way.refusals = None, "", 0
-    way.settings = {name: value for name, value in way.settings.items() if name != "open"}
+    way.settings = _without_choices(way)
+
+
+def _without_choices(way: SourceWay) -> dict[str, object]:
+    return {name: value for name, value in way.settings.items() if name not in _CHOICES}
 
 
 def _days(given: Mapping[str, str], key: str) -> int | None:
@@ -825,6 +843,8 @@ def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
         changed[RETIRE_AFTER] = _days(given, RETIRE_AFTER) or RETIRE_DAYS
     if kind.people:
         changed[FORGET_AFTER] = _days(given, FORGET_AFTER)
+    if source.kind == "ad" and _only_kerberos(given, "sign_in"):
+        changed["only_kerberos"] = True
     same = all(before.get(key) == value for key, value in where.items())
     # A trusted certificate belongs to one address.
     if same and before.get("certificate"):
@@ -847,10 +867,13 @@ def create(db: Session, kind: str, given: Mapping[str, str]) -> Source:
 
 
 def update(db: Session, source: Source, given: Mapping[str, str]) -> None:
-    before = address(source), source.credential_id
+    def sign_in() -> tuple[object, ...]:
+        return address(source), source.credential_id, source.settings.get("only_kerberos")
+
+    before = sign_in()
     with db.no_autoflush:
         _checked(db, source, given)
-    if (address(source), source.credential_id) != before:
+    if sign_in() != before:
         forget_refusal(source)
     db.flush()
 

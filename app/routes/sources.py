@@ -35,7 +35,7 @@ from app.fields import KINDS as ASSET_KINDS
 from app.models import Asset, Credential, Source, SourceRecord, SyncRun
 from app.routes.account import CONFIRM_HINT, confirm_problem
 from app.security import client_ip, confirmed
-from app.sources import DIRECTORY_WAYS, INTERVALS, KINDS, SourceError
+from app.sources import DIRECTORY_WAYS, INTERVALS, KINDS, SIGN_INS, SourceError
 
 router = APIRouter(prefix="/sources")
 
@@ -193,6 +193,7 @@ def _form(
         unifi=device.is_unifi(sources.told_device(source)),
         intervals=INTERVALS,
         ways=DIRECTORY_WAYS,
+        sign_in_ways=SIGN_INS,
         looks=discovery.LOOKS,
         retire_days=sources.RETIRE_DAYS,
         filled=filled,
@@ -292,6 +293,10 @@ def _connection(source: Source) -> tuple:
     return source.settings, source.credential_id, ways
 
 
+def _signs_in(given: Mapping[str, object]) -> str:
+    return "kerberos" if given.get("only_kerberos") else ""
+
+
 @router.get("/{source_id}/edit")
 def edit_form(
     request: Request, db: Db, caller: Admin, source_id: RowId, ways: Short = ""
@@ -304,6 +309,7 @@ def edit_form(
         "credential_id": str(source.credential_id),
         "interval_minutes": str(source.settings["interval_minutes"]),
         "secure": source.settings.get("secure", ""),
+        "sign_in": _signs_in(source.settings),
         "look": sources.how_it_looks(source),
         sources.RETIRE_AFTER: str(sources.retire_days(source)),
         sources.FORGET_AFTER: str(source.settings.get(sources.FORGET_AFTER) or ""),
@@ -316,6 +322,7 @@ def edit_form(
             usual = way.settings["port"] == WAYS[way.way].usual_port(system)
             filled[f"{way.way}_system"] = system
             filled[f"{way.way}_credential_id"] = str(way.credential_id or sources.NO_LOGIN)
+            filled[f"{way.way}_sign_in"] = _signs_in(way.settings)
             filled[f"{way.way}_address"] = way.settings.get("host", "")
             filled[f"{way.way}_port"] = "" if usual else str(way.settings["port"])
     return _form(request, db, caller, source.kind, source, filled, suggested=suggested)

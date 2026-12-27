@@ -16,14 +16,18 @@ import io
 import os
 import re
 import struct
+import uuid
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 
 import smbclient
+import spnego
+from smbprotocol.connection import Connection
 from smbprotocol.exceptions import SMBException
+from smbprotocol.session import Session
 from spnego.exceptions import SpnegoError
 
-from app.collectors import ad_preferences
+from app.collectors import ad_preferences, kerberos
 from app.collectors.ad_preferences import COMMUNITIES, HIDDEN, NOT_SHOWN, SOUNDS_SECRET
 from app.collectors.base import CollectorError
 
@@ -31,6 +35,7 @@ NOT_DECODED = "Present, not decoded"
 _LARGEST_FILE = 8 * 1024 * 1024
 _MOST_FILES = 5_000
 _LONGEST = 400
+_CONNECT = 15
 # A server that falls silent is asked once more after this many seconds, and given up after
 # as many again. The library reads it here, and otherwise takes 20 minutes.
 os.environ.setdefault("SMB_EXPERIMENTAL_TRANSPORT_RECEIVE_TIMEOUT", "30")
@@ -48,25 +53,73 @@ class Setting:
 
 
 class Files:
-    """The share with the policies, read over an encrypted connection of its own."""
+    """The share with the policies, read over an encrypted connection of its own.
 
-    def __init__(self, host: str, username: str, password: str) -> None:
+    ``ticket`` is that of the directory, for the server with this ``name``. Where there is none,
+    or the share does not take it, the sign-in is NTLM, unless only Kerberos may be used."""
+
+    def __init__(
+        self,
+        host: str,
+        username: str,
+        password: str,
+        *,
+        ticket: kerberos.Ticket | None = None,
+        name: str = "",
+        no_kerberos: str = "",
+        only_kerberos: bool = False,
+    ) -> None:
         self.host = host
-        self._how = {
-            "username": username,
-            "password": password,
-            "encrypt": True,
-            "connection_timeout": 15,
-            "connection_cache": {},
-        }
+        self._login = kerberos.NtlmOnly(username, password)
+        self._ticket, self._name = ticket, name
+        self._no_kerberos, self._only_kerberos = no_kerberos, only_kerberos
+        self._open: dict[str, Connection] = {}
+        self._how: dict[str, object] = {}
 
     def close(self) -> None:
         try:
-            smbclient.reset_connection_cache(
-                fail_on_error=False, connection_cache=self._how["connection_cache"]
-            )
+            smbclient.reset_connection_cache(fail_on_error=False, connection_cache=self._open)
         except (OSError, SMBException):
             pass  # it is thrown away in any case
+
+    @property
+    def signed_in(self) -> str:
+        """How, for the connection test, or empty when nothing was read."""
+        if not self._how:
+            return ""
+        return kerberos.instead("NTLM", self._no_kerberos) if self._no_kerberos else "Kerberos"
+
+    def _connect(self) -> None:
+        """Once, at the first file."""
+        if self._how:
+            return
+        if self._ticket:
+            try:
+                return self._sign_in(self._ticket.credential, self._name)
+            except _NotTaken as exc:
+                self._no_kerberos = kerberos.why(exc, "the file share")
+                if self._only_kerberos:
+                    raise
+        self._sign_in(self._login, self.host)
+
+    def _sign_in(self, login: spnego.Password | spnego.KerberosCCache, name: str) -> None:
+        connection = Connection(uuid.uuid4(), self.host, 445)
+        connection.connect(timeout=_CONNECT)
+        self._open[f"{self.host.lower()}:445"] = connection
+        session = Session(
+            connection, username=login, require_encryption=True, hostname_override=name
+        )
+        try:
+            session.connect()
+        except (SMBException, SpnegoError) as exc:
+            self.close()
+            raise _NotTaken(str(exc)) from exc
+        self._how = {
+            "username": login,
+            "encrypt": True,
+            "connection_timeout": _CONNECT,
+            "connection_cache": self._open,
+        }
 
     def policy(self, domain: str, guid: str) -> dict[str, bytes | None]:
         """Every file of one policy by its path, in lower case with slashes. The contents
@@ -74,11 +127,18 @@ class Files:
         top = rf"\\{self.host}\SYSVOL\{domain}\Policies\{{{guid.upper()}}}"
         found: dict[str, bytes | None] = {}
         try:
+            self._connect()
             for path in self._walk(top):
                 name = path[len(top) + 1 :].replace("\\", "/").lower()
                 found[name] = self._read(path) if _reads(name) else None
-        except (OSError, SMBException, SpnegoError, ValueError, _TooMuch) as exc:
-            raise CollectorError(f"The files of a policy cannot be read: {_why(exc)}.") from exc
+        except (OSError, SMBException, SpnegoError, ValueError, _TooMuch, _NotTaken) as exc:
+            words = f"The files of a policy cannot be read: {_why(exc)}."
+            if isinstance(exc, _NotTaken) and self._no_kerberos:
+                if self._only_kerberos:
+                    words = kerberos.only("the file share", self._no_kerberos)
+                else:
+                    words = kerberos.tried_before(words, self._no_kerberos)
+            raise CollectorError(words) from exc
         return found
 
     def _walk(self, folder: str) -> Iterator[str]:
@@ -102,6 +162,10 @@ class Files:
         return data
 
 
+class _NotTaken(Exception):
+    """The file share did not take the sign-in."""
+
+
 class _TooMuch(Exception):
     """A policy larger than any real one."""
 
@@ -115,10 +179,10 @@ def _why(exc: Exception) -> str:
         return "this account may not read them"
     if "ACCOUNT_RESTRICTION" in text or "0xc000006e" in text:
         return "the account may not sign in there, as in the group Protected Users"
-    if "LOGON_FAILURE" in text or isinstance(exc, SpnegoError):
-        return "the file share does not accept the login"
     if "NOT_SUPPORTED" in text:
         return "the file share does not take the sign-in, as when NTLM is turned off"
+    if "LOGON_FAILURE" in text or isinstance(exc, SpnegoError | _NotTaken):
+        return "the file share does not accept the login"
     if "OBJECT" in text and "NOT_FOUND" in text or isinstance(exc, FileNotFoundError):
         return "they are not there"
     return "the file share (port 445) does not answer, or not with encryption"

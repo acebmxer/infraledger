@@ -12,6 +12,14 @@ what changes in it.
 
 ### Added
 
+- **InfraLedger signs in to [Active Directory](docs/active-directory.md#kerberos-and-ntlm) and
+  [Windows](docs/windows.md#kerberos-and-ntlm) with Kerberos.** Both now also work where NTLM is turned
+  off, and with an account in the group Protected Users, the settings of group policies included. Where
+  Kerberos does not work, the sign-in is as before. **Test connection** says which it was, and what was
+  missing for Kerberos, such as the name of the computer or of its domain in DNS. **Sign in with** on
+  the form of a source has **Only Kerberos**, to never use anything else. Sources that are there
+  already use it by themselves where it works. For a Windows computer, that takes its name as the
+  address, and not its IP address (#56).
 - **All containers are in one place, with a history.** **Containers** in the menu lists them by
   computer and Compose project, with their image, their open ports and whether they ran at the last
   reading. Each has a page of its own, and is in the search and in exports. The history tells when one
@@ -52,6 +60,11 @@ what changes in it.
 - **The database cannot be used by an older version after this update.** Make a
   [backup](docs/backup.md) first (#51, #53).
 - The column and filter **Asset** under **Changes**, also in Excel, is now **Asset or source** (#53).
+
+### Fixed
+
+- A Windows computer that insists on a sign-in tied to its certificate refused every login over HTTPS
+  (port 5986), also a right one (#63).
 
 ## [0.2.2] - 2026-12-26
 

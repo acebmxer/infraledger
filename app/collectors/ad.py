@@ -143,17 +143,33 @@ class Client:
             login["username"],
             login["password"],
             settings.get("certificate"),
+            settings.get("only_kerberos", False),
         )
         self.search = self._line.search
         self.whole = self._line.whole
-        self.files = ad_policy.Files(settings["host"], login["username"], login["password"])
+        self.files = ad_policy.Files(
+            settings["host"],
+            login["username"],
+            login["password"],
+            ticket=self._line.ticket,
+            name=self._line.name,
+            no_kerberos=self._line.no_kerberos,
+            only_kerberos=settings.get("only_kerberos", False),
+        )
 
     def __enter__(self) -> Client:
         return self
 
     def __exit__(self, *_: object) -> None:
-        self._line.close()
         self.files.close()
+        self._line.close()
+
+    def sign_ins(self) -> list[tuple[str, str, str]]:
+        """How it signed in where, as lines of the connection test."""
+        found = [("Sign-in to the directory", self._line.signed_in, "")]
+        if self.files.signed_in:
+            found.append(("Sign-in to the files of policies", self.files.signed_in, ""))
+        return found
 
 
 def connect(settings: dict, login: dict[str, str]) -> Client:
@@ -879,7 +895,7 @@ def read(client: Client) -> Listing:
 # ---- what the button "Test connection" shows ----
 
 
-def check(client: Client) -> tuple[list[tuple[str, int | None, str]], dt.datetime | None]:
+def check(client: Client) -> tuple[list[tuple[str, int | str | None, str]], dt.datetime | None]:
     domain = _Domain(client)
     listing = domain.observe()
     counts: dict[str, int] = defaultdict(int)
@@ -903,4 +919,5 @@ def check(client: Client) -> tuple[list[tuple[str, int | None, str]], dt.datetim
         ("Policies whose settings can be read", domain.settings_read, files),
         row("DNS zones", counts["dns_zone"], "dns"),
         row("DNS records", domain.records, "dns", problem=names),
+        *client.sign_ins(),
     ], None

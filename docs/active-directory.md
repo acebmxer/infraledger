@@ -23,23 +23,38 @@ New-ADUser -Name infraledger -UserPrincipalName infraledger@example.com `
   -PasswordNeverExpires $true -Enabled $true
 ```
 
-Do not add it to any group. In the group Protected Users it cannot sign in at all.
+It needs no group. It may be in the group Protected Users, which makes stealing its login
+harder. It can then sign in only with [Kerberos](#kerberos-and-ntlm).
 
 ## 2. Choose how to connect
 
 Both ways are encrypted. There is no unencrypted one.
 
 - **LDAP, encrypted by the sign-in (port 389).** Nothing has to be set up. It works on
-  domain controllers that insist on signing. The sign-in uses NTLM, so it does not work
-  where NTLM is turned off.
+  domain controllers that insist on signing.
 - **LDAPS (port 636).** Needs a certificate on the domain controller. A domain with
-  Active Directory Certificate Services has one already. This works without NTLM.
+  Active Directory Certificate Services has one already.
 
 The settings of group policies are files, and are read from the share SYSVOL over port
-445, encrypted. That needs NTLM in either case. Without it, everything else is still
-read, and the policies are listed without their settings.
+445, encrypted. When that does not work, everything else is still read, and the policies
+are listed without their settings.
 
-Kerberos is not supported.
+### Kerberos and NTLM
+
+InfraLedger signs in with Kerberos, so it also works where NTLM is turned off. Kerberos needs:
+
+- **port 88** of the domain controller, open for the server that InfraLedger runs on;
+- **the right date and time** on that server. A few minutes off is no problem.
+
+The address of the domain controller may be its name or its IP address.
+
+When Kerberos does not work, InfraLedger signs in with NTLM instead, or over LDAPS with the
+password itself, inside the encrypted connection. **Test connection** says which it was, for the
+directory and for the files of the policies, and what was missing for Kerberos. To never use
+anything else, choose **Only Kerberos** under **Sign in with** on the form of the source. It then
+stops with that reason.
+
+A wrong password is tried once and not again with NTLM.
 
 ## 3. Add it to InfraLedger
 

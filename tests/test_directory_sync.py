@@ -484,6 +484,19 @@ def test_a_source_is_added_and_changed_on_its_form(db, admin, directory):
         {"retire_devices_after_days": "x"},
     ):
         assert admin.submit(url, **form | wrong).status_code == 400
+    # Only Kerberos. What an admin trusted stays, and a login that was refused can be tried again.
+    directory.settings = directory.settings | {"certificate": "PEM"}
+    directory.status = {"refused": {"times": 2, "at": "2026-12-27T10:00:00+00:00", "error": "No."}}
+    db.commit()
+    assert admin.submit(url, **form, sign_in="kerberos").status_code == 303
+    db.refresh(directory)
+    assert directory.settings["only_kerberos"] and directory.settings["certificate"] == "PEM"
+    assert "refused" not in directory.status
+    assert '<option value="kerberos" selected>' in admin.get(url).text
+    assert admin.submit(url, **form, sign_in="ntlm").status_code == 400
+    admin.submit(url, **form)
+    db.refresh(directory)
+    assert "only_kerberos" not in directory.settings
     # An empty one means that all is kept.
     assert admin.submit(url, **form, forget_people_after_days="").status_code == 303
     db.refresh(directory)

@@ -49,7 +49,7 @@ these have not been tried on a real device yet: the [guide](docs) of each says w
   [web API](docs/api.md), or [NETCONF and RESTCONF](docs/netconf.md). One device can be read
   in several ways, and what they tell is combined.
 - Read [Windows](docs/windows.md) computers and servers over WinRM, without installing anything
-  on them.
+  on them. With Kerberos where that works, as for Active Directory.
 - Read [printers](docs/printers.md) with what is left of their ink or toner,
   [UPS units](docs/ups.md) with their battery, and [cameras](docs/cameras.md) of any maker that
   follows ONVIF.

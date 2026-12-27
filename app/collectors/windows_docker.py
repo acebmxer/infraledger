@@ -35,7 +35,11 @@ class Client:
     def __init__(self, settings: Mapping[str, Any], login: Mapping[str, str]) -> None:
         host, port = settings["host"], settings["port"]
         self.where = host if port == PLAIN else f"{host} port {port}"
-        self._how = (host, port, login["username"], login["password"], settings.get("certificate"))
+        self._how = (
+            *(host, port, login["username"], login["password"], settings.get("certificate")),
+            settings.get("only_kerberos", False),
+        )
+        self.signed_in = ""
         self._found: tuple[Observed, list[Observed]] | None = None
 
     def __enter__(self) -> Client:
@@ -48,6 +52,7 @@ class Client:
         """The computer and its containers. Asked only once, however often this is called."""
         if self._found is None:
             with Session(*self._how) as session:
+                self.signed_in = session.signed_in
                 try:
                     self._found = _ask(session)
                 except NotAllowed as exc:
@@ -83,9 +88,9 @@ def connect(settings: dict, login: dict[str, str]) -> Client:
     return Client(settings, login)
 
 
-def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
+def check(client: Client) -> tuple[list[tuple[str, int | str | None, str]], None]:
     _, boxes = client.fetch()
-    return [("Containers", len(boxes), "")], None
+    return [("Containers", len(boxes), ""), ("Sign-in", client.signed_in, "")], None
 
 
 def read(client: Client) -> Listing:

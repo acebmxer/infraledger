@@ -257,6 +257,9 @@ class FakeDirectory:
             raise CollectorError(files)
         return files
 
+    def sign_ins(self) -> list[tuple[str, str, str]]:
+        return [("Sign-in to the directory", "Kerberos", "")]
+
     def __enter__(self) -> FakeDirectory:
         return self
 
