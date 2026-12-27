@@ -300,8 +300,8 @@ def test_a_visitor_behind_a_proxy_cannot_make_up_who_it_is(admin, db):
     proxy = ProxyHeadersMiddleware(admin.app, trusted_hosts="testclient")
     browser = Browser(proxy, follow_redirects=False)
 
-    def tries(*said: str) -> list[int]:
-        form = {"username": "admin", "password": "no"}
+    def tries(*said: str, username: str = "admin") -> list[int]:
+        form = {"username": username, "password": "no"}
         return [
             browser.post("/login", data=form, headers={"X-Forwarded-For": one}).status_code
             for one in said
@@ -309,7 +309,8 @@ def test_a_visitor_behind_a_proxy_cannot_make_up_who_it_is(admin, db):
 
     assert tries(*(f"account {n}" for n in range(6))) == [401] * 5 + [429]
     assert tries(*(f"2001:db8::{n}%{n}" for n in range(1, 7))) == [401] * 5 + [429]
-    assert tries("192.0.2.1") == [401]
+    # The account has no tries left now, so this one is for another name.
+    assert tries("192.0.2.1", username="someone") == [401]
     seen = set(db.scalars(select(LoginAttempt.ip)))
     assert seen == {
         "unknown",
@@ -318,6 +319,7 @@ def test_a_visitor_behind_a_proxy_cannot_make_up_who_it_is(admin, db):
         "refused 2001:db8::/64",
         "192.0.2.1",
         f"username {token_hash('admin')}",
+        f"username {token_hash('someone')}",
     }
     # The activity log has the whole address, not the network.
     assert "2001:db8::3" in set(db.scalars(select(AuditEvent.ip)))
@@ -348,7 +350,7 @@ def _later(db):
 
 
 def test_many_addresses_do_not_get_more_guesses_at_one_account(guess, viewer, db):
-    assert [guess() for _ in range(22)] == [401] * 20 + [429] * 2
+    assert [guess() for _ in range(12)] == [401] * 10 + [429] * 2
     assert guess(username="ADMIN", password=PASSWORD) == 429  # even with the right password
     assert guess(username="viewer", password=PASSWORD) == 303
     blocked = select(AuditEvent.detail).where(AuditEvent.event == "sign-in blocked")
@@ -361,7 +363,7 @@ def test_many_addresses_do_not_get_more_guesses_at_one_account(guess, viewer, db
 def test_guesses_from_elsewhere_do_not_keep_out_a_browser_that_signed_in_before(guess):
     known = guess.new_browser()
     assert guess(known, password=PASSWORD) == 303
-    assert [guess() for _ in range(21)][-1] == 429
+    assert [guess() for _ in range(11)][-1] == 429
     known.cookies.delete("infraledger_session")
     assert guess(known, password=PASSWORD) == 303
 
@@ -379,7 +381,7 @@ def test_a_browser_is_only_known_for_the_account_it_signed_in_to(guess, viewer, 
     name = f"infraledger_known_{_id(db, 'viewer')}"
     own = f"infraledger_known_{_id(db, 'admin')}"
     given = known.cookies[name]
-    assert [guess() for _ in range(21)][-1] == 429
+    assert [guess() for _ in range(11)][-1] == 429
     assert guess(known, password=PASSWORD) == 429
     for made_up in (given, "x", ".", "", given.partition(".")[0] + "."):
         known.cookies.set(own, made_up, path="/login")
@@ -387,7 +389,7 @@ def test_a_browser_is_only_known_for_the_account_it_signed_in_to(guess, viewer, 
 
 
 def test_a_name_without_an_account_is_refused_alike(guess):
-    assert [guess(username="admix") for _ in range(21)] == [401] * 20 + [429]
+    assert [guess(username="admix") for _ in range(11)] == [401] * 10 + [429]
 
 
 def test_an_open_session_has_no_endless_guesses_from_many_addresses(admin, open_browser, db):

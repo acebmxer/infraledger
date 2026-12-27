@@ -23,7 +23,7 @@ SESSION_COOKIE = "infraledger_session"
 _KNOWN_COOKIE = "infraledger_known_"
 _KNOWN_FOR = dt.timedelta(days=180)
 # So many times the tries of one address are for all unknown browsers together, for one account.
-_FROM_ANYWHERE = 4
+_FROM_ANYWHERE = 2
 
 # A page opened moments ago already moved the expiry; no need to write it again.
 _TOUCH_EVERY = dt.timedelta(minutes=1)

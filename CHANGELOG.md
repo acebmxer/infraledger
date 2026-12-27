@@ -78,6 +78,14 @@ what changes in it.
 - **The guide to signing in with a passkey says that it works on a real server.** It said that this
   was only tested with a security key in software (#48).
 
+### Security
+
+- **One account takes 10 wrong passwords in 15 minutes, not 20**, from all browsers together that
+  never signed in to it, or twice what `INFRALEDGER_LOGIN_MAX_ATTEMPTS` says. A browser that signed
+  in to the account before still has tries of its own, and one address still has 5 (#58).
+- **Disabling, enabling or deleting an admin asks for your password again**, unless you gave it in
+  that browser in the last 10 minutes. For a viewer or editor it does not ask (#58).
+
 ## [0.2.1] - 2026-12-26
 
 **One slow or hostile device can no longer hold up the others or the web pages, and guessing the
