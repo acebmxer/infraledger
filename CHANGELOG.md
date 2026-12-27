@@ -10,6 +10,22 @@ what changes in it.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-26
+
+**The PDF is a report to keep, the network map can show clients, a source can be removed without
+losing what it recorded, and what goes missing is retired by itself after 15 days.**
+
+Make a [backup](docs/backup.md) first, then [update](docs/updating.md). The database is brought up
+to date by itself, and cannot be used by an older version after that. Your `docker-compose.yml`
+keeps working. Two things work differently for what you already have:
+
+- What a source no longer lists is retired after 15 days, also hosts and UniFi devices that waited
+  for someone until now. To wait longer, set another number of days on the source.
+- Viewers can no longer export. Someone who needs to must be an editor.
+
+Coming from 0.1.0 or 0.2.0, also do what is at the top of each version below that is newer than
+yours.
+
 ### Added
 
 - **A source can be [removed](docs/devices.md#remove-a-source), and what it recorded stays.** Admins
@@ -17,8 +33,7 @@ what changes in it.
   the list and is never read again. Its assets keep their history and its name, and where another
   source says something else, that is shown. The same system can be added again later and goes on
   where the removed one stopped, without duplicates. Before, a source that had recorded something
-  could only be turned off. This changes the database, so make a [backup](docs/backup.md) before the
-  update (#60).
+  could only be turned off (#60).
 - **A guide for running InfraLedger [behind a reverse proxy](docs/reverse-proxy.md)**, for any
   proxy, with examples for nginx, Caddy and Traefik: how the proxy reaches InfraLedger, what to fill
   in at `INFRALEDGER_TRUSTED_PROXIES`, how to keep others from going past the proxy, and what the
@@ -28,8 +43,7 @@ what changes in it.
   other clients that a UniFi console lists, each at the switch port or access point that it uses.
   It is off at first, and your choice is remembered. A client that is recorded already is shown as
   that device, and one behind a switch of another maker is shown at that switch. They appear after
-  the next sync of the UniFi source. This changes the database, so make a
-  [backup](docs/backup.md) before the update (#55).
+  the next sync of the UniFi source (#55).
 - **The page of a source shows what each further way adds.** **Where each detail comes from**, and
   **Together** in a connection test, now also list the descriptions of ports, when the device was
   last started, every other list such as **IP addresses seen**, and single details such as the
@@ -39,8 +53,7 @@ what changes in it.
   background, and is under **Your files** on the Export page when it is ready. It stays there for 24
   hours, only for the person who made it, and is then deleted. A long PDF is made in parts, so it
   takes more time but not more memory. Before, a PDF could have about 10,000 lines and an Excel file
-  250,000 rows. This changes the database, so make a [backup](docs/backup.md) before the update: an
-  older version cannot use it after that (#54).
+  250,000 rows (#54).
 - **Exports have the cabling and who is in the groups of administrators.** An Excel file has a sheet
   **Cabling**. A PDF has that list too, and one of everyone in the groups of administrators of a
   domain, also by way of another group (#54).
