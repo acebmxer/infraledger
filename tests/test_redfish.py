@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app.collectors import device, redfish
-from app.collectors.base import CollectorError, Observed, Part, Refused
+from app.collectors.base import CollectorError, Observed, Part, Refused, Table
 from app.logging_conf import configure_logging
 from app.models import Asset, Identifier, Source
 from tests.fake_api import LOGIN
@@ -98,7 +98,7 @@ def test_everything_of_a_server(start):
     assert one.quiet_ports == {"NIC.Integrated.1-2-1"}
     rows = tables(one)
     assert [row[4] for row in rows["Drives"]] == ["OK, 20,100 hours on", "Expected to fail soon"]
-    assert rows["Volumes"] == [("system", "PERC H740P", "RAID 1", "558.4 GiB", "OK")]
+    assert rows["RAID volumes"] == [("system", "PERC H740P", "RAID 1", "558.4 GiB", "OK")]
     assert rows["Temperatures"] == [("Inlet Temp", "23 °C")]
     assert rows["Fans"] == [("Fan1", "7200 RPM", "OK")]
     assert rows["Firmware"] == [("BIOS", "2.21.2")]
@@ -115,7 +115,11 @@ def test_where_an_older_ilo_keeps_it(start):
     # Only how many there are, not each of them.
     assert [part[0] for part in parts(one, "cpu")] == ["1", "2"]
     assert parts(one, "disk") == [("HDD", "MB2000GFEML", "ZC100001", "1.8 TiB SATA")]
-    assert tables(one)["Volumes"][0][:3] == ("data", "HPE Smart Array P408i-a SR Gen10", "RAID 1")
+    assert tables(one)["RAID volumes"][0][:3] == (
+        "data",
+        "HPE Smart Array P408i-a SR Gen10",
+        "RAID 1",
+    )
     assert dict(one.facts)["Product number"] == "867959-B21"
 
 
@@ -275,6 +279,21 @@ def test_disks_behind_a_raid_controller_join_those_of_the_system(start):
     disks = {part.serial_number for part in found.parts if part.kind == "disk"}
     assert disks == {"SEAGATE-WAF00001", "USB1", "WAF00002"}
     assert found.fields["os"] == "Debian 13" and found.fields["serial_number"] == "7ABC123"
+
+
+def test_the_drives_of_a_board_are_one_list_with_those_of_the_system(start):
+    over_ssh = Observed("self", "device", "db01", identifiers={("mac", "3c:ec:ef:00:01:01")})
+    columns = ("Device", "Model", "Serial number", "Size", "Health")
+    seen = [("sda", "", "SEAGATE-WAF00001", "1 TiB", ""), ("sdb", "Stick", "USB1", "8 GiB", "")]
+    volumes = Table("Volumes", ("Drive", "Name"), [("C:", "System")])
+    over_ssh.tables = [Table("Disks now", columns, seen), volumes]
+    board = read(start())
+    both = tables(device.combine([over_ssh, board]))
+    first, second, third = both["Disks now"]
+    assert first[0] == "sda" and first[1] and first[4] == "OK, 20,100 hours on"
+    assert second == seen[1] and third[2] == "WAF00002" and "Drives" not in both
+    # Two things with nearly the same name are both there.
+    assert both["Volumes"] == [("C:", "System")] and both["RAID volumes"][0][0] == "system"
 
 
 # ---- the pages ----

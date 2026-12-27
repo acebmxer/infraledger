@@ -6,6 +6,7 @@ import datetime as dt
 import ipaddress
 import re
 import uuid
+from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -16,8 +17,9 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import ColumnElement, Select, exists, func, or_, select
 from sqlalchemy import delete as sql_delete
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session, aliased, joinedload
 
+from app import assets as ledger
 from app import credentials, reading, sample
 from app.collectors import (
     ad,
@@ -38,13 +40,23 @@ from app.collectors.base import CollectorError, Observed, WayRead
 from app.collectors.ways import WAYS, Way
 from app.config import Settings
 from app.crypto import DecryptionError
+from app.fields import MACHINE_KINDS
 from app.known import seen_by_others
-from app.models import Asset, Credential, Identifier, Source, SourceRecord, SourceWay, SyncRun
+from app.models import (
+    Asset,
+    Change,
+    Credential,
+    Identifier,
+    Source,
+    SourceRecord,
+    SourceWay,
+    SyncRun,
+)
 from app.security import utcnow
 
 
 class SourceError(ValueError):
-    """The source cannot be saved or deleted; the message is shown to the person."""
+    """The source cannot be saved or removed; the message is shown to the person."""
 
 
 @dataclass(frozen=True)
@@ -74,8 +86,10 @@ class Kind:
     port: int = 0
     # Which stored login it needs.
     login_hint: str = ""
-    # The setting for how many days something is kept, if it has one.
-    after: str = ""
+    # It records assets, which are retired some days after they are no longer listed.
+    retires: bool = True
+    # It knows people, and what is kept about them can be deleted after some days.
+    people: bool = False
     # What a sync learns about the source itself, by its name in the status, for its page.
     shows: Mapping[str, str] = field(default_factory=dict)
     # What it lists is really there. An account of a computer says nothing about that: it
@@ -96,7 +110,6 @@ KINDS = {
         plain=True,
         url_hint="With http:// the token travels unencrypted.",
         login_hint="The token of a user that may only read.",
-        after="retire_devices_after_days",
     ),
     "proxmox": Kind(
         "Proxmox VE",
@@ -110,7 +123,6 @@ KINDS = {
         url_hint="Any node of the cluster, on your network. Its web page usually has :8006 at the "
         "end.",
         login_hint='An API token, stored as "API token or key" in the form user@realm!name=secret.',
-        after="retire_devices_after_days",
         shows={"cluster": "Cluster", "version": "Version", "offline": "Nodes that are offline"},
     ),
     "vmware": Kind(
@@ -123,7 +135,6 @@ KINDS = {
         url="https://vcenter.example.com",
         url_hint="The vCenter Server, which knows all of its hosts, or a single ESXi host.",
         login_hint="A user with the role Read-only.",
-        after="retire_devices_after_days",
         shows={"product": "Product", "offline": "Hosts that do not answer"},
     ),
     "kubernetes": Kind(
@@ -139,7 +150,6 @@ KINDS = {
         url_hint="The API server of the cluster, usually with :6443 at the end.",
         login_hint='The token of a service account that may only view, stored as "API token or '
         'key".',
-        after="retire_devices_after_days",
         shows={"version": "Version", "pods": "Pods", "volumes": "Persistent volumes"},
     ),
     "unifi": Kind(
@@ -180,7 +190,7 @@ KINDS = {
         rank=400,
         proof=False,
         login_hint="An ordinary user of the domain without any other rights, as name@example.com.",
-        after="forget_people_after_days",
+        people=True,
     ),
     "nut": Kind(
         "UPS units (NUT)",
@@ -205,6 +215,7 @@ KINDS = {
         "discovery.md",
         interval=1440,
         rank=900,
+        retires=False,
     ),
 }
 
@@ -224,9 +235,26 @@ INTERVALS = {
     240: "Every 4 hours",
     1440: "Every day",
 }
+# Two settings, in days. The first once counted for hosts alone, hence its name.
+RETIRE_AFTER = "retire_devices_after_days"
+FORGET_AFTER = "forget_people_after_days"
+# Without a number for the first. A source from before it had one counts as such.
+RETIRE_DAYS = 15
+# Filled in for a new source. Without a number, all is kept.
+FORGET_DAYS = 30
+# When more than this many would be retired at once, and more than this share, a person decides.
+_HOLD_NUMBER = 3
+_HOLD_SHARE = 0.2
 _MAX_NAME = 100
 _MAX_DAYS = 3650
 _TOKEN_WARNING = dt.timedelta(days=14)
+# Of a source that was removed: after every other one.
+_LAST_RANK = 10_000
+
+
+def listed() -> Select:
+    """The sources that there are, by name: all but those that were removed."""
+    return select(Source).where(Source.removed_at.is_(None)).order_by(func.lower(Source.name))
 
 
 def collector(source: Source) -> ModuleType:
@@ -410,11 +438,14 @@ def origins(source: Source) -> list[device.Origin]:
     """Where each detail of a device comes from, by what its ways told last."""
     ways = sorted(source.ways, key=lambda way: (not way.used, WAYS[way.way].rank))
     told: list[tuple[str, Observed, bool]] = []
+    pools: dict[str, str] = {}
     for way in ways:
-        one = next((o for o in device.unpack(way.said) if o.external_id == device.SELF), None)
+        said = device.unpack(way.said)
+        one = next((o for o in said if o.external_id == device.SELF), None)
         if one:
             told.append((way.way, one, way.used and not way.error))
-    return device.origins(told)
+            pools = dict.fromkeys(device.pools_in(said), way.way) | pools
+    return device.origins(told, pools)
 
 
 def kind_words(source: Source) -> str:
@@ -648,9 +679,7 @@ def _set_ways(
         if moved or way.said is None:
             source.ways.remove(way)
         else:
-            # What it told stays recorded: that it is not read says nothing about the device.
-            way.credential, way.error, way.refusals = None, "", 0
-            way.settings = {name: value for name, value in way.settings.items() if name != "open"}
+            _stop_reading(way)
     for key, (login, settings) in chosen.items():
         way = here.get(key)
         if way is None:
@@ -671,13 +700,28 @@ def _set_ways(
     source.rank = min(WAYS[key].rank for key in chosen)
 
 
+def _stop_reading(way: SourceWay) -> None:
+    """What it told stays recorded: that it is not read says nothing about the device."""
+    way.credential, way.error, way.refusals = None, "", 0
+    way.settings = {name: value for name, value in way.settings.items() if name != "open"}
+
+
+def _days(given: Mapping[str, str], key: str) -> int | None:
+    raw = given.get(key, "").strip()
+    if not raw:
+        return None
+    if not (raw.isascii() and raw.isdigit() and 1 <= int(raw) <= _MAX_DAYS):
+        raise SourceError(f"The number of days must be from 1 to {_MAX_DAYS}, or empty.")
+    return int(raw)
+
+
 def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
     """Put a submitted form's values on ``source``, or refuse them all."""
     name = given.get("name", "").strip()
     if not 1 <= len(name) <= _MAX_NAME:
         raise SourceError(f"A name needs 1 to {_MAX_NAME} characters.")
-    taken = db.scalar(select(Source.id).where(func.lower(Source.name) == name.lower()))
-    if taken is not None and taken != source.id:
+    taken = db.scalar(listed().where(func.lower(Source.name) == name.lower()))
+    if taken is not None and taken is not source:
         raise SourceError(f"There is already a source named {name}.")
     kind = KINDS[source.kind]
     where = _where(source, given)
@@ -688,15 +732,13 @@ def _checked(db: Session, source: Source, given: Mapping[str, str]) -> None:
     interval = given.get("interval_minutes", "")
     if interval not in map(str, INTERVALS):
         raise SourceError("Choose how often to sync from the list.")
-    after = kind.after
-    days = given.get(after, "").strip() if after else ""
-    if days and not (days.isascii() and days.isdigit() and 1 <= int(days) <= _MAX_DAYS):
-        raise SourceError(f"The number of days must be from 1 to {_MAX_DAYS}, or empty.")
 
     before = source.settings or {}
     changed = where | {"interval_minutes": int(interval)}
-    if after:
-        changed[after] = int(days) if days else None
+    if kind.retires:
+        changed[RETIRE_AFTER] = _days(given, RETIRE_AFTER) or RETIRE_DAYS
+    if kind.people:
+        changed[FORGET_AFTER] = _days(given, FORGET_AFTER)
     same = all(before.get(key) == value for key, value in where.items())
     # A trusted certificate belongs to one address.
     if same and before.get("certificate"):
@@ -783,12 +825,52 @@ def has_records(db: Session, source: Source) -> bool:
     )
 
 
-def delete(db: Session, source: Source) -> None:
-    """Only a source that never recorded anything: the history refers to the others."""
-    if has_records(db, source):
-        raise SourceError(
-            "This source is part of the history, so it cannot be deleted. Turn it off instead."
-        )
+def in_history(db: Session, source: Source) -> bool:
+    """Whether something recorded, or a line of the history, refers to it."""
+    told = select(Change.id).join(SyncRun, SyncRun.id == Change.sync_run_id)
+    return has_records(db, source) or db.scalar(
+        select(told.where(SyncRun.source_id == source.id).exists())
+    )
+
+
+def only_there(db: Session, source: Source) -> int:
+    """How many things in service no other source reads."""
+    other, by = aliased(SourceRecord), aliased(Source)
+    also = exists().where(
+        other.asset_id == SourceRecord.asset_id,
+        other.gone_at.is_(None),
+        other.source_id == by.id,
+        by.id != source.id,
+        by.enabled,
+    )
+    return db.scalar(
+        select(func.count(Asset.id.distinct()))
+        .join(SourceRecord, SourceRecord.asset_id == Asset.id)
+        .where(SourceRecord.source_id == source.id, SourceRecord.gone_at.is_(None))
+        .where(Asset.status == "active", ~also)
+    )
+
+
+def remove(db: Session, source: Source, actor: ledger.Actor) -> bool:
+    """Take it off the list for good. What it recorded stays, and the history refers to it.
+    When there is nothing of that, it is deleted completely, and this returns False."""
+    # A sync that is writing now is waited for, and one that still reads finds it removed.
+    ledger.hold_syncs(db)
+    if not in_history(db, source):
+        _delete(db, source)
+        return False
+    forget_refusal(source)
+    source.removed_at, source.enabled, source.live_since = utcnow(), False, None
+    source.credential_id, source.rank = None, _LAST_RANK
+    for way in source.ways:
+        _stop_reading(way)
+    db.execute(sql_delete(SyncRun).where(SyncRun.source_id == source.id, SyncRun.state == "queued"))
+    db.flush()
+    ledger.give_way(db, source, actor)
+    return True
+
+
+def _delete(db: Session, source: Source) -> None:
     if db.scalar(
         select(exists().where(SyncRun.source_id == source.id, SyncRun.state == "running"))
     ):
@@ -836,8 +918,103 @@ def missing_records(source_id: int) -> Select:
 
 
 def waiting_records(source_id: int) -> Select:
-    """Those that stay so until a person decides. After one miss a second look follows."""
+    """Those that stay so for days, or until a person decides. After one miss a second look
+    follows."""
     return missing_records(source_id).where(SourceRecord.missing_runs != 1)
+
+
+def retire_days(source: Source) -> int:
+    """How long something may be missing before it is retired."""
+    return source.settings.get(RETIRE_AFTER) or RETIRE_DAYS
+
+
+def too_many(gone: int, in_service: int) -> bool:
+    """Whether that many at once look more like lost permissions than like a clean-up."""
+    return gone > _HOLD_NUMBER and gone > in_service * _HOLD_SHARE
+
+
+def is_account(record: SourceRecord, source: Source) -> bool:
+    """Whether it is only the account of a machine, whose end says nothing about the machine."""
+    return record.asset.kind in MACHINE_KINDS and not KINDS[source.kind].proof
+
+
+def waiting(db: Session, source_id: int) -> list[SourceRecord]:
+    """What is missing and still in service, by name."""
+    return list(
+        db.scalars(
+            waiting_records(source_id)
+            .options(joinedload(SourceRecord.asset))
+            .order_by(func.lower(Asset.name), Asset.id)
+        )
+    )
+
+
+class Outlook(NamedTuple):
+    """What becomes of something that its source no longer lists."""
+
+    record: SourceRecord
+    words: str
+    # The day that it is settled by itself, in words. Empty: a person decides.
+    when: str = ""
+    # It is only the account of a machine, which stays in service.
+    account: bool = False
+
+
+def outlook(db: Session, source: Source, zone: dt.tzinfo) -> list[Outlook]:
+    """Everything that is waiting, each with what happens next."""
+    rows = waiting(db, source.id)
+    if not source.enabled:
+        why = "because this source was removed" if source.removed_at else ""
+        why = why or "while this source is turned off"
+        return [Outlook(row, f"Nothing, {why}") for row in rows]
+    now, days = utcnow(), dt.timedelta(days=retire_days(source))
+    due = {row.id: max(now, row.delete_seen_at or row.missing_since + days) for row in rows}
+    # What was missed by the same reading comes due at the same one.
+    together: dict[dt.datetime, set[int]] = defaultdict(set)
+    for row in rows:
+        if not (is_account(row, source) or _stays(row)):
+            together[due[row.id]].add(row.id)
+    held: set[int] = set()
+    left = _in_service(db, source) if together else 0
+    for moment in sorted(together):
+        ripe = held | together[moment]
+        if too_many(len(ripe), left):
+            held = ripe
+        else:
+            left -= len(ripe)
+    found = []
+    for row in rows:
+        day = due[row.id].astimezone(zone).date().isoformat()
+        when = f"on {day}" if due[row.id] > now else "at the next complete reading"
+        if is_account(row, source):
+            words = f"Only the account is gone. What it says is dropped {when}"
+            found.append(Outlook(row, words, when, account=True))
+        elif why := _stays(row) or ("Many disappeared at once" if row.id in held else ""):
+            found.append(Outlook(row, f"{why}, so someone has to confirm it"))
+        else:
+            found.append(Outlook(row, f"Retired {when}, unless it comes back", when))
+    return found
+
+
+def _in_service(db: Session, source: Source) -> int:
+    return db.scalar(
+        select(func.count(Asset.id.distinct()))
+        .join(SourceRecord, SourceRecord.asset_id == Asset.id)
+        .where(SourceRecord.source_id == source.id, Asset.status == "active")
+    )
+
+
+def _stays(record: SourceRecord) -> str:
+    """Why no number of days settles this one, or empty."""
+    if record.raw.get("replaced"):
+        return "Another device answers at its address now"
+    if record.missing_runs:
+        return ""
+    if record.source.kind == "ad":
+        return "Another domain is read now"
+    if record.source.kind == "unifi":
+        return "Its site is not listed now"
+    return "Its pool is not connected"
 
 
 def _retired(db: Session, source: Source) -> bool:
@@ -871,8 +1048,36 @@ def token_expires(source: Source) -> dt.datetime | None:
     return dt.datetime.fromisoformat(raw) if raw else None
 
 
-def problems(db: Session, source: Source) -> list[tuple[str, str]]:
-    """What needs someone's attention: ("crit" or "warn", words)."""
+def _about_missing(rows: Sequence[Outlook]) -> list[str]:
+    def many(number: int, what: str = "item") -> str:
+        return f"{number} {what} is" if number == 1 else f"{number} {what}s are"
+
+    accounts = [row for row in rows if row.account]
+    dated = [row for row in rows if row.when and not row.account]
+    found = []
+    if left := len(rows) - len(accounts) - len(dated):
+        found.append(
+            f"{many(left)} no longer listed there. "
+            "They stay in service until someone confirms that they are gone."
+        )
+    if dated:
+        # The words for a day sort by it, and "at the next" goes before "on".
+        first, last = min(row.when for row in dated), max(row.when for row in dated)
+        when = first if first == last else f"in turn, the first {first}"
+        found.append(
+            f"{many(len(dated))} no longer listed there. What does not come back is retired {when}."
+        )
+    if accounts:
+        first = min(row.when for row in accounts)
+        found.append(
+            f"{many(len(accounts), 'computer account')} no longer listed there. What the "
+            f"directory said is dropped {first}, and the computer stays in service."
+        )
+    return found
+
+
+def problems(db: Session, source: Source, zone: dt.tzinfo) -> list[tuple[str, str]]:
+    """What needs someone's attention: ("crit" or "warn", words). ``zone``: that of the dates."""
     if not source.enabled:
         return []
     now = utcnow()
@@ -892,15 +1097,7 @@ def problems(db: Session, source: Source) -> list[tuple[str, str]]:
     allowed = dt.timedelta(minutes=max(3 * source.settings["interval_minutes"], 60))
     if now - (source.last_success_at or source.created_at) > allowed:
         found.append((old, "It has not been read completely for a while: what is shown is old."))
-    waiting = db.scalar(select(func.count()).select_from(waiting_records(source.id).subquery()))
-    if waiting:
-        found.append(
-            (
-                "warn",
-                f"{waiting} {'item is' if waiting == 1 else 'items are'} no longer listed there. "
-                "They stay in service until someone confirms that they are gone.",
-            )
-        )
+    found += [("warn", words) for words in _about_missing(outlook(db, source, zone))]
     expires = token_expires(source)
     if expires and expires - now < _TOKEN_WARNING:
         day = expires.date().isoformat()
@@ -965,7 +1162,9 @@ class _Used:
     def __init__(self, db: Session) -> None:
         self._used: dict[object, set[str]] = {}
         self._readers: dict[object, int] = {}
-        sources = {source.id: source for source in db.scalars(select(Source).order_by(Source.id))}
+        sources = {
+            source.id: source for source in db.scalars(listed().order_by(None).order_by(Source.id))
+        }
         for source in sources.values():
             given = source.settings
             host = urlsplit(given.get("url", "")).hostname or given.get("host", "")
@@ -979,7 +1178,9 @@ class _Used:
             .where(Asset.kind == "device", SourceRecord.gone_at.is_(None))
         )
         for asset_id, source_id, external_id in rows:
-            source = sources[source_id]
+            source = sources.get(source_id)
+            if source is None:
+                continue
             if source.kind != "device" or external_id == device.SELF:
                 self._add(asset_id, source)
 
@@ -1024,7 +1225,7 @@ def found_devices(db: Session, records: Sequence[SourceRecord]) -> dict[str, lis
     """What a network discovery or a controller found: ``new``, and ``known`` with the asset
     or the source that already has the address or the network card."""
     owners: dict[str, tuple[str, str]] = {}
-    for source in db.scalars(select(Source).order_by(Source.id)):
+    for source in db.scalars(listed().order_by(None).order_by(Source.id)):
         if host := source.settings.get("host"):
             for one in (host, *(way_host(source, way) for way in source.ways)):
                 owners[one] = (f"/sources/{source.id}", source.name)

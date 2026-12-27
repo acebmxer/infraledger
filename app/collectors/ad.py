@@ -413,6 +413,8 @@ class _Domain:
                     others += 1
             facts = [
                 ("Place", _path(parent(entry.dn))),
+                # Tells which group is one of administrators, whatever it is called.
+                ("Security ID", entry.sid()),
                 ("Members from outside", ", ".join(sorted(outside, key=str.lower))),
                 ("Contacts and other members", str(others or "")),
             ]

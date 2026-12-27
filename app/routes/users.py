@@ -112,6 +112,12 @@ def _confirm(
     )
 
 
+def _other_admin(caller: Caller, user: User) -> bool:
+    """Whether disabling, enabling or deleting this account asks for the password. That of the
+    admin who asks for it is refused anyway."""
+    return user.role == "admin" and user.id != caller.user.id
+
+
 @router.get("")
 def users(request: Request, db: Db, caller: Admin) -> Response:
     return _show(request, db, caller)
@@ -162,9 +168,31 @@ def role(
 
 @router.post("/{user_id}/disabled")
 def disabled(
-    request: Request, db: Db, caller: Admin, form: CheckedForm, user_id: RowId
+    request: Request,
+    db: Db,
+    settings: AppSettings,
+    caller: Admin,
+    form: CheckedForm,
+    user_id: RowId,
 ) -> Response:
     user, off = _load(db, user_id), form.get("disabled") == "yes"
+    if off != user.disabled and _other_admin(caller, user):
+        button = "Disable" if off else "Enable"
+        question = f"{button} {user.username}?"
+        asked = _confirm(
+            request,
+            db,
+            settings,
+            caller,
+            form,
+            user,
+            "disabled",
+            question,
+            button,
+            disabled="yes" if off else "no",
+        )
+        if asked:
+            return asked
     event = "user disabled" if off else "user enabled"
     return _change(request, db, caller, user, event, "", lambda: set_disabled(db, user, off))
 
@@ -205,12 +233,37 @@ def mfa_off(
     return _change(request, db, caller, user, "MFA turned off", "", lambda: mfa.turn_off(db, user))
 
 
+def _delete_page(
+    request: Request, db: Session, caller: Caller, user: User, **extra: object
+) -> Response:
+    return page(
+        request,
+        "user_delete.html",
+        caller,
+        user=user,
+        ask=_other_admin(caller, user) and not confirmed(db, caller.token),
+        confirm_hint=CONFIRM_HINT,
+        **extra,
+    )
+
+
 @router.get("/{user_id}/delete")
 def confirm_delete(request: Request, db: Db, caller: Admin, user_id: RowId) -> Response:
-    return page(request, "user_delete.html", caller, user=_load(db, user_id))
+    return _delete_page(request, db, caller, _load(db, user_id))
 
 
 @router.post("/{user_id}/delete")
-def delete(request: Request, db: Db, caller: Admin, form: CheckedForm, user_id: RowId) -> Response:
+def delete(
+    request: Request,
+    db: Db,
+    settings: AppSettings,
+    caller: Admin,
+    form: CheckedForm,
+    user_id: RowId,
+) -> Response:
     user = _load(db, user_id)
+    if _other_admin(caller, user) and (
+        problem := confirm_problem(request, db, settings, caller, form)
+    ):
+        return _delete_page(request, db, caller, user, error=problem[0], status=problem[1])
     return _change(request, db, caller, user, "user deleted", "", lambda: delete_user(db, user))

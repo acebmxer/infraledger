@@ -41,5 +41,7 @@ InfraLedger documents and does not watch: it gives no alarm when the power fails
 
 ## When something disappears
 
-A UPS that NUT no longer lists waits until someone confirms on the source's page that it is gone.
+A UPS that NUT no longer lists is shown as missing, and
+[retired after 15 days](devices.md#when-something-disappears). The source has a setting for another
+number of days.
 One that is only unplugged from the computer stays as it was.

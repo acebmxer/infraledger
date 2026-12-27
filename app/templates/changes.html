@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_parts.html" import change_choice, change_dates, changes_table, pager %}
 {% block title %}Changes{% endblock %}
-{% block buttons %}{% if found.rows %}<a class="btn" href="/export?{{ ({"what": "changes"}|urlencode) ~ "&" ~ (chosen|urlencode) }}">Export</a>{% endif %}{% endblock %}
+{% block buttons %}{% if found.rows and caller.may("editor") %}<a class="btn" href="/export?{{ ({"what": "changes"}|urlencode) ~ "&" ~ (chosen|urlencode) }}">Export</a>{% endif %}{% endblock %}
 {% block content %}
 <form method="get" action="/changes" class="filters">
   {{ change_dates(chosen) }}

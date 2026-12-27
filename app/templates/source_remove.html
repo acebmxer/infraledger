@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Remove {{ source.name }}?{% endblock %}
+{% block above %}<p class="breadcrumb"><a href="/sources/{{ source.id }}">{{ source.name }}</a></p>{% endblock %}
+{% block content %}
+<form method="post" action="/sources/{{ source.id }}/remove" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if recorded %}
+  <p class="lead">It leaves the list of sources and is never read again. This cannot be undone, but the same system can be added again later.</p>
+  <dl class="facts facts-wide">
+    <dt>What it recorded</dt><dd>Stays, with its history and the name {{ source.name }}.</dd>
+    <dt>What only this source reads</dt><dd>{% if alone %}{{ alone }} {{ "thing" if alone == 1 else "things" }} in service. {{ "It is" if alone == 1 else "They are" }} not updated any more, and {{ "stays as it was" if alone == 1 else "stay as they were" }} last seen until someone retires {{ "it" if alone == 1 else "them" }}.{% else %}Nothing that is in service.{% endif %}</dd>
+    <dt>What another source reads too</dt><dd>Is still updated by that one. Where the two disagree, the other one is shown from now on.</dd>
+    <dt>The other system</dt><dd>Is not touched.{% if has_login %} The stored login stays, under Stored logins.{% endif %}</dd>
+    <dt>If you add it again</dt><dd>What it lists goes on where this one stopped, and is not recorded twice.</dd>
+  </dl>
+  {% else %}
+  <p class="lead">Nothing was recorded from it, so it is deleted completely. The other system is not touched{% if has_login %}, and the stored login stays{% endif %}.</p>
+  {% endif %}
+  <div class="button-row below">
+    <button type="submit" class="btn btn-danger">Remove the source</button>
+    <a class="btn" href="/sources/{{ source.id }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

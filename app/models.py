@@ -76,12 +76,14 @@ class User(Base):
     created_at: Mapped[dt.datetime] = _now()
     # How the network map was arranged when this person last chose (app/netmap.py, LAYOUTS).
     map_layout: Mapped[str] = mapped_column(server_default="cables")
+    # Whether the network map has the clients too.
+    map_clients: Mapped[bool] = mapped_column(server_default=text("false"))
     # Chose "Not now" where the overview recommends multi-factor authentication.
     mfa_later: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class MapView(Base):
-    """Where one person put things on the network map, in one of its layouts."""
+    """How one person left the network map, in one of its layouts."""
 
     __tablename__ = "map_views"
 
@@ -89,8 +91,10 @@ class MapView(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
     )
     layout: Mapped[str] = mapped_column(primary_key=True)
-    # Key of a node of the map: its [x, y].
+    # Key of a node of the map, or of the clients of one: its [x, y].
     places: Mapped[dict[str, Any]]
+    # Keys of the nodes of which the branch is folded away, each with true.
+    folded: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
 
 
 class UserSession(Base):
@@ -203,9 +207,13 @@ class Source(Base):
     """One configured connection: one Xen Orchestra, one switch, one domain."""
 
     __tablename__ = "sources"
+    __table_args__ = (
+        # One that was removed keeps its name, and a new one may have the same.
+        Index("uq_sources_name", "name", unique=True, postgresql_where=text("removed_at IS NULL")),
+    )
 
     id: Mapped[int] = _id()
-    name: Mapped[str] = mapped_column(unique=True)
+    name: Mapped[str]
     kind: Mapped[str]
     # When two sources disagree on a field, the lowest rank is shown.
     rank: Mapped[int] = mapped_column(server_default="100")
@@ -221,6 +229,8 @@ class Source(Base):
     live_since: Mapped[dt.datetime | None]
     # What the last sync learned about the source itself, for its page.
     status: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # When someone took it off the list. It is never read again, and what it recorded stays.
+    removed_at: Mapped[dt.datetime | None]
 
     # Only a device has these.
     ways: Mapped[list[SourceWay]] = relationship(
@@ -302,6 +312,15 @@ class SyncRun(Base):
 # ---- what is recorded ----
 
 
+class _Told:
+    """What a source told or a person typed."""
+
+    @property
+    def synced(self) -> bool:
+        """Whether a sync keeps it up to date, so that nobody has to."""
+        return self.source is not None and self.source.removed_at is None
+
+
 class Asset(Base):
     __tablename__ = "assets"
     __table_args__ = (
@@ -379,7 +398,7 @@ class LifecyclePeriod(Base):
     asset: Mapped[Asset] = relationship(back_populates="periods")
 
 
-class Component(Base):
+class Component(_Told, Base):
     """A part of a device, with its own dates, so a swapped disk shows in history."""
 
     __tablename__ = "components"
@@ -410,9 +429,10 @@ class Component(Base):
     removed_on: Mapped[dt.date | None]
 
     asset: Mapped[Asset] = relationship(back_populates="components")
+    source: Mapped[Source | None] = relationship()
 
 
-class Relationship(Base):
+class Relationship(_Told, Base):
     __tablename__ = "relationships"
     __table_args__ = (
         CheckConstraint("from_id <> to_id", name="not_itself"),
@@ -434,6 +454,7 @@ class Relationship(Base):
 
     from_asset: Mapped[Asset] = relationship(foreign_keys=[from_id])
     to_asset: Mapped[Asset] = relationship(foreign_keys=[to_id])
+    source: Mapped[Source | None] = relationship()
 
 
 class _Racked:
@@ -641,6 +662,49 @@ class Change(Base):
     sync_run_id: Mapped[int | None] = mapped_column(ForeignKey("sync_runs.id"), index=True)
 
     asset: Mapped[Asset] = relationship()
+
+
+# ---- exports ----
+
+
+class Export(Base):
+    """A file that someone asked for (app/exports/make.py). Deleted a day after it is done."""
+
+    __tablename__ = "exports"
+    __table_args__ = (
+        CheckConstraint("state IN ('queued', 'running', 'done', 'failed')", name="state"),
+    )
+
+    id: Mapped[int] = _id()
+    # Only this person can get it.
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Their name at that moment, for in the file.
+    made_by: Mapped[str]
+    form: Mapped[str]
+    paper: Mapped[str]
+    # A Choice of app/exports/collect.py.
+    choice: Mapped[dict[str, Any]]
+    # What it is of, in words.
+    title: Mapped[str]
+    state: Mapped[str] = mapped_column(server_default="queued")
+    error: Mapped[str] = mapped_column(server_default="")
+    # Of the file, once there is one.
+    name: Mapped[str] = mapped_column(server_default="")
+    size: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    asked_at: Mapped[dt.datetime] = _now()
+    finished_at: Mapped[dt.datetime | None]
+
+
+class ExportPiece(Base):
+    """A part of the file, so that a large one is never in memory whole."""
+
+    __tablename__ = "export_pieces"
+
+    export_id: Mapped[int] = mapped_column(
+        ForeignKey("exports.id", ondelete="CASCADE"), primary_key=True
+    )
+    number: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    data: Mapped[bytes]
 
 
 # ---- InfraLedger itself ----

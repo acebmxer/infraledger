@@ -10,6 +10,107 @@ what changes in it.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-26
+
+**The PDF is a report to keep, the network map can show clients, a source can be removed without
+losing what it recorded, and what goes missing is retired by itself after 15 days.**
+
+Make a [backup](docs/backup.md) first, then [update](docs/updating.md). The database is brought up
+to date by itself, and cannot be used by an older version after that. Your `docker-compose.yml`
+keeps working. Two things work differently for what you already have:
+
+- What a source no longer lists is retired after 15 days, also hosts and UniFi devices that waited
+  for someone until now. To wait longer, set another number of days on the source.
+- Viewers can no longer export. Someone who needs to must be an editor.
+
+Coming from 0.1.0 or 0.2.0, also do what is at the top of each version below that is newer than
+yours.
+
+### Added
+
+- **A source can be [removed](docs/devices.md#remove-a-source), and what it recorded stays.** Admins
+  have **Remove** on the page of every source, which first says what will happen. The source leaves
+  the list and is never read again. Its assets keep their history and its name, and where another
+  source says something else, that is shown. The same system can be added again later and goes on
+  where the removed one stopped, without duplicates. Before, a source that had recorded something
+  could only be turned off (#60).
+- **A guide for running InfraLedger [behind a reverse proxy](docs/reverse-proxy.md)**, for any
+  proxy, with examples for nginx, Caddy and Traefik: how the proxy reaches InfraLedger, what to fill
+  in at `INFRALEDGER_TRUSTED_PROXIES`, how to keep others from going past the proxy, and what the
+  usual errors mean. The sample `docker-compose.yml`, the README and the guide for multi-factor
+  authentication lead to it (#59).
+- **The network map can show clients.** The new button **Clients** adds the phones, laptops and
+  other clients that a UniFi console lists, each at the switch port or access point that it uses.
+  It is off at first, and your choice is remembered. A client that is recorded already is shown as
+  that device, and one behind a switch of another maker is shown at that switch. They appear after
+  the next sync of the UniFi source (#55).
+- **The page of a source shows what each further way adds.** **Where each detail comes from**, and
+  **Together** in a connection test, now also list the descriptions of ports, when the device was
+  last started, every other list such as **IP addresses seen**, and single details such as the
+  location, with the way they come from. Before, a second way such as SNMP next to SSH looked as if
+  it gave nothing (#50).
+- **Exports have no limit on their size.** One that takes longer than 15 seconds is made in the
+  background, and is under **Your files** on the Export page when it is ready. It stays there for 24
+  hours, only for the person who made it, and is then deleted. A long PDF is made in parts, so it
+  takes more time but not more memory. Before, a PDF could have about 10,000 lines and an Excel file
+  250,000 rows (#54).
+- **Exports have the cabling and who is in the groups of administrators.** An Excel file has a sheet
+  **Cabling**. A PDF has that list too, and one of everyone in the groups of administrators of a
+  domain, also by way of another group (#54).
+
+### Changed
+
+- **Folded branches of the network map stay folded** when you open it again, also on another
+  computer, for each person and each of the two trees. **Arrange again** opens them (#55).
+- **A PDF is now a report to keep.** It has devices with their main parts, virtual machines and what
+  they run on, networks, storage, racks, cabling, firewall and SSH rules, backup jobs, and the domain
+  with its accounts and administrators. Software, services, the status of ports and all other details
+  are in it with **Everything else too**, which takes the place of **Details of each**. No list in it
+  is cut off any more (#54).
+- **An Excel file always has everything**, without a box to tick. A list that is too long for one
+  sheet goes on in the next (#54).
+- **Only editors and admins can export.** Viewers no longer have the button or the page (#54).
+- **What is only missing is retired after 15 days, not after two readings.** Virtual machines,
+  storage, networks, hosts, accounts and everything else that a source no longer lists stay in
+  service until then, shown as missing with the date since when. The source's page and **Overview**
+  say on which day they will be retired, and an editor can do it before. Each source has a setting
+  for another number of days. **Sources you already have get the 15 days too**, unless a number was
+  filled in for hosts, which now counts for everything. So hosts and UniFi devices that waited for
+  someone are now retired by themselves, at the next reading if they were missing for longer.
+  What Xen Orchestra reports as deleted is still retired at once, and that now includes hosts. Many
+  at once still wait for someone (#52).
+- **Reading a source, a connection test and a sample are stopped after 15 minutes**, not 30 (#52).
+- **A new Active Directory source forgets old history of user accounts after 30 days**, unless you
+  fill in another number or empty the field. Sources you already have keep their setting, because
+  what is deleted cannot be brought back (#52).
+
+### Fixed
+
+- **A device that is read in more than one way shows each detail once.** With SSH and SNMP together,
+  the start time, the kernel and the pools of a NAS were there twice. **Port status** came whole
+  from the way with the most columns, so ports that only the other way lists were missing. Now
+  every port is there, and the second way only adds what the first lacks, such as its
+  description. The same disks were in up to three lists, such as **Disks now** from SSH and **Disks in
+  pools** from the TrueNAS API. They are one list now, with the pool, temperature and health of
+  each disk (#49).
+- **The RAID volumes of a management board show next to the volumes of Windows.** Both lists were
+  called **Volumes**, so only one of them was shown. That of the board is now **RAID volumes** (#49).
+- **SNMP tells when a computer was started, not its SNMP service.** On Linux, **Running since** was
+  the moment that the service was last started. If the computer does not tell its own start time
+  over SNMP, the line is left out (#49).
+- **The SSH guide lists XCP-ng and ZFS pools as tested.** It said that neither was tried over SSH on
+  a real system yet, but real ones are read that way (#48).
+- **The guide to signing in with a passkey says that it works on a real server.** It said that this
+  was only tested with a security key in software (#48).
+
+### Security
+
+- **One account takes 10 wrong passwords in 15 minutes, not 20**, from all browsers together that
+  never signed in to it, or twice what `INFRALEDGER_LOGIN_MAX_ATTEMPTS` says. A browser that signed
+  in to the account before still has tries of its own, and one address still has 5 (#58).
+- **Disabling, enabling or deleting an admin asks for your password again**, unless you gave it in
+  that browser in the last 10 minutes. For a viewer or editor it does not ask (#58).
+
 ## [0.2.1] - 2026-12-26
 
 **One slow or hostile device can no longer hold up the others or the web pages, and guessing the

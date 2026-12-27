@@ -43,9 +43,17 @@ _RUNS = 15
 Short = Annotated[str, Query(max_length=300)]
 
 
-def _load(db: Session, source_id: int) -> Source:
+def _look(db: Session, source_id: int) -> Source:
+    """Also one that was removed: its page is still there for what it recorded."""
     source = db.get(Source, source_id)
     if source is None:
+        raise HTTPException(404)
+    return source
+
+
+def _load(db: Session, source_id: int) -> Source:
+    source = _look(db, source_id)
+    if source.removed_at:
         raise HTTPException(404)
     return source
 
@@ -58,10 +66,10 @@ def _note(db: Session, request: Request, caller: Caller, event: str, source: Sou
 
 
 @router.get("")
-def source_list(request: Request, db: Db, caller: Viewer) -> Response:
+def source_list(request: Request, db: Db, settings: AppSettings, caller: Viewer) -> Response:
     rows = [
-        (source, sources.last_run(db, source), sources.problems(db, source))
-        for source in db.scalars(select(Source).order_by(func.lower(Source.name)))
+        (source, sources.last_run(db, source), sources.problems(db, source, settings.timezone))
+        for source in db.scalars(sources.listed())
     ]
     return page(
         request,
@@ -76,6 +84,7 @@ def source_list(request: Request, db: Db, caller: Viewer) -> Response:
 def _show(
     request: Request, db: Session, caller: Caller, source: Source, *, status: int = 200, **extra
 ) -> Response:
+    zone = request.app.state.settings.timezone
     runs = db.scalars(
         select(SyncRun)
         .where(SyncRun.source_id == source.id)
@@ -109,13 +118,12 @@ def _show(
         expires=sources.token_expires(source),
         runs=runs,
         busy=any(run.state in ("queued", "running") for run in runs),
-        problems=sources.problems(db, source),
+        problems=sources.problems(db, source, zone),
         waiting=[
             row
-            for row in sync.waiting(db, source.id)
-            if caller.may("editor") or row.asset.kind not in PRIVATE_KINDS
+            for row in sources.outlook(db, source, zone)
+            if caller.may("editor") or row.record.asset.kind not in PRIVATE_KINDS
         ],
-        why_waiting=sync.why_waiting,
         jobs=[row for row in others if row.raw.get("kind") == "backup_job"],
         described=_described(db, source) if KINDS[source.kind].single else [],
         found=sources.found_devices(db, [row for row in others if row.raw.get("kind") == "found"])
@@ -124,7 +132,6 @@ def _show(
         wifi=[row for row in others if row.raw.get("kind") == "wifi"],
         workloads=[row for row in others if row.raw.get("kind") == "workload"],
         asset_kinds=ASSET_KINDS,
-        may_delete=not sources.has_records(db, source),
         status=status,
         **extra,
     )
@@ -186,6 +193,7 @@ def _form(
         intervals=INTERVALS,
         ways=DIRECTORY_WAYS,
         looks=discovery.LOOKS,
+        retire_days=sources.RETIRE_DAYS,
         filled=filled,
         error=error,
         ask=ask,
@@ -236,6 +244,8 @@ def new(
         raise HTTPException(404)
     filled = {"interval_minutes": str(KINDS[kind].interval), "name": name, "address": address}
     filled["look"] = next(iter(discovery.LOOKS))
+    filled[sources.RETIRE_AFTER] = str(sources.RETIRE_DAYS)
+    filled[sources.FORGET_AFTER] = str(sources.FORGET_DAYS)
     if address and KINDS[kind].url:
         filled["url"] = f"https://{address}"
     suggested = sources.suggested(ways)
@@ -272,7 +282,7 @@ def add(
 
 @router.get("/{source_id}")
 def source_page(request: Request, db: Db, caller: Viewer, source_id: RowId) -> Response:
-    return _show(request, db, caller, _load(db, source_id))
+    return _show(request, db, caller, _look(db, source_id))
 
 
 def _connection(source: Source) -> tuple:
@@ -286,10 +296,6 @@ def edit_form(
     request: Request, db: Db, caller: Admin, source_id: RowId, ways: Short = ""
 ) -> Response:
     source = _load(db, source_id)
-    days = {
-        key: str(source.settings.get(key) or "")
-        for key in ("retire_devices_after_days", "forget_people_after_days")
-    }
     filled = {
         "name": source.name,
         # One of these is the field that this kind of source has.
@@ -298,7 +304,8 @@ def edit_form(
         "interval_minutes": str(source.settings["interval_minutes"]),
         "secure": source.settings.get("secure", ""),
         "look": sources.how_it_looks(source),
-        **days,
+        sources.RETIRE_AFTER: str(sources.retire_days(source)),
+        sources.FORGET_AFTER: str(source.settings.get(sources.FORGET_AFTER) or ""),
     }
     suggested = sources.suggested(ways)
     filled |= _systems(suggested)
@@ -356,24 +363,37 @@ def enabled(request: Request, db: Db, caller: Admin, form: CheckedForm, source_i
     return redirect(f"/sources/{source.id}")
 
 
-@router.get("/{source_id}/delete")
-def confirm_delete(request: Request, db: Db, caller: Admin, source_id: RowId) -> Response:
-    return page(request, "source_delete.html", caller, source=_load(db, source_id))
+def _ask_removing(
+    request: Request, db: Session, caller: Caller, source: Source, **more
+) -> Response:
+    return page(
+        request,
+        "source_remove.html",
+        caller,
+        source=source,
+        recorded=sources.in_history(db, source),
+        alone=sources.only_there(db, source),
+        has_login=bool(source.credential_id or any(way.credential_id for way in source.ways)),
+        **more,
+    )
 
 
-@router.post("/{source_id}/delete")
-def delete(
+@router.get("/{source_id}/remove")
+def confirm_remove(request: Request, db: Db, caller: Admin, source_id: RowId) -> Response:
+    return _ask_removing(request, db, caller, _load(db, source_id))
+
+
+@router.post("/{source_id}/remove")
+def remove(
     request: Request, db: Db, caller: Admin, form: CheckedForm, source_id: RowId
 ) -> Response:
     source = _load(db, source_id)
     try:
-        sources.delete(db, source)
+        stays = sources.remove(db, source, Actor(caller.name))
     except SourceError as exc:
         db.rollback()
-        return page(
-            request, "source_delete.html", caller, source=source, error=str(exc), status=400
-        )
-    _note(db, request, caller, "source deleted", source)
+        return _ask_removing(request, db, caller, source, error=str(exc), status=400)
+    _note(db, request, caller, "source removed" if stays else "source deleted", source)
     db.commit()
     return redirect("/sources")
 
@@ -558,7 +578,7 @@ def confirm(
     source_id: RowId,
 ) -> Response:
     """Retire the missing things that were ticked."""
-    source = _load(db, source_id)
+    source = _look(db, source_id)
     ticked = [
         int(key[4:])
         for key in form

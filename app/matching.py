@@ -85,7 +85,8 @@ def _load(db: Session) -> dict[int, _Known]:
             one.ids["uuid"].add(shown["uuid"].lower())
         one.addresses = set(filter(None, shown.get("ip_address", "").split(", ")))
     records = {}
-    # Records of what is gone. The account a machine once had is no part of it any more.
+    # Records of what is gone. The account a machine once had is no part of it any more, also
+    # while it is only missing: a computer that was installed again has another one.
     left: set[int] = set()
     for record in db.scalars(select(SourceRecord).where(SourceRecord.asset_id.is_not(None))):
         one = known.get(record.asset_id)
@@ -95,7 +96,7 @@ def _load(db: Session) -> dict[int, _Known]:
         one.sources.add(record.source_id)
         if ledger.seen(record):
             one.seen_by.add(record.source_id)
-        elif record.gone_at is not None:
+        elif record.gone_at is not None or one.kind in _BOXES:
             left.add(record.id)
     for record_id, kind, value in db.execute(
         select(Identifier.source_record_id, Identifier.kind, Identifier.value)
@@ -148,6 +149,7 @@ def _plan(db: Session) -> tuple[list[tuple[int, int, str]], dict[tuple[int, int]
     """(what to join, with why; what to suggest, with why)."""
     known = _load(db)
     rejected = _rejected(db)
+    removed = set(db.scalars(select(Source.id).where(Source.removed_at.is_not(None))))
     certain: dict[tuple[int, int], str] = {}
     maybe: dict[tuple[int, int], list[str]] = defaultdict(list)
 
@@ -192,8 +194,9 @@ def _plan(db: Session) -> tuple[list[tuple[int, int, str]], dict[tuple[int, int]
             for a, b in combinations(group[:10], 2):
                 if not possible(a, b):
                     continue
-                # A retired one only when no source still sees it: then it is back.
-                back = all(one.status == "active" or not one.seen_by for one in (a, b))
+                # A retired one only when no source still sees it: then it is back. One that
+                # was removed sees nothing any more.
+                back = all(one.status == "active" or not one.seen_by - removed for one in (a, b))
                 alone = len(group) == 2 and not a.sources & b.sources and back
                 if alone and not _contradict(a, b):
                     certain.setdefault((a.id, b.id), _WORDS[kind])

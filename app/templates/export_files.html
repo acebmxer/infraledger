@@ -1,0 +1,32 @@
+{#- The files that someone asked for. In export.html, and alone for exports.js. -#}
+{% if files %}
+<section class="card card-flush" id="files" data-busy="{{ 'yes' if busy else 'no' }}">
+  <h2 class="card-title">Your files</h2>
+  <table class="table">
+    <thead><tr><th>What</th><th>File</th><th>Asked for</th><th>State</th><th></th></tr></thead>
+    <tbody>
+      {% for file in files %}
+      <tr>
+        <td class="long">{{ file.title }}</td>
+        <td class="nowrap">{{ "Excel" if file.form == "excel" else "PDF" }}{% if file.size %} <span class="dim">{{ file.size|filesizeformat }}</span>{% endif %}</td>
+        <td class="nowrap">{{ when(file.asked_at) }}</td>
+        <td class="long">
+          {%- if file.state == "done" %}<span class="badge badge-ok">Ready</span> <span class="dim">until {{ when(file.finished_at + until) }}</span>
+          {%- elif file.state == "failed" %}<span class="badge badge-crit">Not made</span> {{ file.error }}
+          {%- elif file.state == "running" %}<span class="badge">Being made</span>
+          {%- else %}<span class="badge">Waiting for another export</span>{% endif -%}
+        </td>
+        <td class="end"><div class="button-row">
+          {% if file.state == "done" %}<a class="btn btn-quiet" href="/export/files/{{ file.id }}">Download</a>{% endif %}
+          <form method="post" action="/export/files/{{ file.id }}/delete" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button type="submit" class="btn btn-quiet">{{ "Remove" if file.finished_at else "Stop" }}</button>
+          </form>
+        </div></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="empty">Only you can get these. Each is deleted 24 hours after it was made.{% if busy %} You can leave this page: a file that is not ready yet appears here.<noscript> Reload the page to see whether it is.</noscript>{% endif %}</p>
+</section>
+{% endif %}

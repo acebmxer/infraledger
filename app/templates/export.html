@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_parts.html" import change_choice, change_dates %}
 {% block title %}{% if of %}Export {{ of.name }}{% elif choice.what == "changes" %}Export changes{% else %}Export{% endif %}{% endblock %}
+{% block head %}{% if busy %}<script src="/static/exports.js" defer></script>{% endif %}{% endblock %}
 {% block above %}{% if of %}<p class="breadcrumb"><a href="/assets/{{ of.id }}">{{ of.name }}</a></p>{% elif choice.what == "changes" %}<p class="breadcrumb"><a href="/changes">Changes</a></p>{% endif %}{% endblock %}
 {% block content %}
 {% if not of and choice.what != "changes" %}
@@ -40,7 +41,6 @@
       <p class="hint">Works like the search of a list. Leave it empty for all of them.</p>
     </div>
     </div>
-    <label class="check"><input type="checkbox" class="tick" name="details" value="yes"{% if choice.details %} checked{% endif %}> Details of each: its parts, its links, its place in a rack, the panels of a rack and what the sources report</label>
     {% endif %}
     {% if choice.what == "changes" %}
     <div class="line">
@@ -52,6 +52,10 @@
     <div class="line">{{ change_dates(choice) }}</div>
     <p class="hint">Without dates, all of it.{% if not of %} For everything that changed in some time, also what is gone since, use <a href="/export?what=changes">Export changes</a>.{% endif %}</p>
     {% endif %}
+    {% if choice.what != "changes" %}
+    <label class="check"><input type="checkbox" class="tick" name="rest" value="yes"{% if choice.rest %} checked{% endif %}> Everything else too, in a PDF</label>
+    <p class="hint">Without this, a PDF is a report to keep: devices with their main parts, virtual machines and their hosts, networks, storage, racks, cabling, firewall and SSH rules, backup jobs, and the domain with its accounts and administrators. This adds software, services, the status of ports and all other details. An Excel file always has everything.</p>
+    {% endif %}
     <div class="button-row below">
       <button type="submit" name="format" value="excel" class="btn btn-primary">Make an Excel file</button>
       <button type="submit" name="format" value="pdf" class="btn btn-primary">Make a PDF</button>
@@ -59,7 +63,8 @@
         <select name="paper">{% for name in papers %}<option{% if name == paper %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
       </label>
     </div>
-    <p class="hint">A long PDF can take up to a minute.{% if not caller.may("editor") %} User accounts are left out: only editors and admins see those.{% endif %}</p>
+    <p class="hint">A small file is downloaded at once. A large one is made in the background, and appears below when it is ready.</p>
   </form>
 </section>
+{% include "export_files.html" %}
 {% endblock %}

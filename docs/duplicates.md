@@ -45,3 +45,6 @@ As long as another source still sees something, it stays in service. A computer 
 does not count for that: it stays behind when a machine is gone. If a new machine takes
 over the name of a retired one, choose **Undo** on the page of the retired one to free its
 account.
+
+A source that was [removed](devices.md#remove-a-source) sees nothing any more. What it said is only
+shown where no other source says something else.

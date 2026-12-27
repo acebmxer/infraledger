@@ -72,13 +72,17 @@ As an admin:
 
 Nothing is deleted. It is marked as retired, with a date:
 
-- **Virtual machines, storage and networks** when XO reports the deletion, or
-  when two complete reads in a row no longer list them.
-- **Hosts** wait until someone confirms it on the source's page, because a host
-  may only be off or moved. The source's settings can do it after a number of
-  days instead.
-- **Many at once** (more than three, and more than a fifth of everything) also
-  wait for someone, because that looks more like lost permissions.
+- **At once** when XO reports the deletion. It does that only while InfraLedger
+  is listening.
+- **After 15 days** when something is only missing from what XO lists, such as
+  what was deleted while InfraLedger was off. Another number of days can be set
+  on the source, and counts for hosts, virtual machines, storage and networks.
+  Until then it stays in service, shown as missing with the date since when. The
+  source's page says on which day it will be retired, and an editor can do it
+  there before. A virtual machine that is switched off is still listed, so it is
+  not missing.
+- **Many at once** (more than three, and more than a fifth of everything) wait
+  for someone to confirm it, because that looks more like lost permissions.
 - **Never** when XO cannot be reached, refuses, or answers only in part. What
   belongs to a pool that XO is not connected to stays as it is.
 
@@ -108,5 +112,4 @@ XO reports cannot be removed by hand.
   the same serial number, ID or network card. Otherwise you are asked. See
   [duplicates](duplicates.md).
 - Two XOs may be connected to the same pool: everything in it still appears once.
-- A source that has recorded something can be turned off but not deleted, because
-  the history refers to it.
+- A source can be [removed](devices.md#remove-a-source). What it recorded stays, with its history.

@@ -183,7 +183,7 @@ def test_pools_and_shares_lead_to_their_device(db, make, say, viewer):
     assert ">nas</a>" in page and ">tank</a>" not in page
 
 
-def test_sections_of_storage(db, make, say, viewer):
+def test_sections_of_storage(db, make, say, viewer, days_pass):
     def disk(name: str) -> Observed:
         fields = {"name": name, "storage_type": "NFS"}
         return Observed(name, "storage", name, fields=fields, identifiers={("uuid", name)})
@@ -205,8 +205,10 @@ def test_sections_of_storage(db, make, say, viewer):
     assert sections() == [("a two", ["both"]), ("B one", ["both", "mine"]), ("", ["typed in"])]
     assert "Added by hand" in viewer.get("/assets?kind=storage").text
     # What one source lost is only under the other. What nobody has stays where it was.
-    for _ in range(3):
-        say(first)
+    say(first)
+    assert sections() == [("a two", ["both"]), ("B one", ["mine"]), ("", ["typed in"])]
+    days_pass()
+    say(first)
     assert sections() == [("a two", ["both"]), ("B one", ["mine"]), ("", ["typed in"])]
 
 
@@ -245,7 +247,7 @@ def test_the_server_in_an_address(address, server):
     assert storage._server(address) == server
 
 
-def test_a_pool_that_is_gone_is_retired_and_the_link_stays_right(db, make, say):
+def test_a_pool_that_is_gone_is_retired_and_the_link_stays_right(db, make, say, days_pass):
     pool = zfs.pool("self", "tank", "1", 10**13, 10**12, "ONLINE", [], {})
     source = make("the nas")
     say(source, nas(), pool)
@@ -253,5 +255,8 @@ def test_a_pool_that_is_gone_is_retired_and_the_link_stays_right(db, make, say):
     say(source, nas(), complete=False)
     assert db.scalar(select(Asset.status).where(Asset.name == "tank")) == "active"
     say(source, nas())
+    say(source, nas())
+    assert db.scalar(select(Asset.status).where(Asset.name == "tank")) == "active"
+    days_pass()
     say(source, nas())
     assert db.scalar(select(Asset.status).where(Asset.name == "tank")) == "retired"

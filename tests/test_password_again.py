@@ -1,5 +1,5 @@
 """What an admin's open browser cannot do without the password: send a stored login to another
-address, or give someone else an account that can."""
+address, give someone else an account that can, or shut out another admin."""
 
 from __future__ import annotations
 
@@ -242,6 +242,64 @@ def test_the_mfa_of_someone_else(new_admin, db, someone):
     assert db.scalar(count) == 1
     assert new_admin.submit(url, current=PASSWORD).status_code == 303
     assert db.scalar(count) == 0
+
+
+@pytest.fixture
+def other_admin(db) -> int:
+    other = User(username="pat", password_hash="x", role="admin")
+    db.add(other)
+    db.commit()
+    return other.id
+
+
+@pytest.mark.parametrize(("sent", "words"), [("yes", "Disable pat?"), ("no", "Enable pat?")])
+def test_an_admin_is_disabled_or_enabled(new_admin, db, other_admin, sent, words):
+    url, off = f"/users/{other_admin}/disabled", select(User.disabled).where(User.id == other_admin)
+    db.execute(update(User).where(User.id == other_admin).values(disabled=sent == "no"))
+    db.commit()
+    page = new_admin.submit(url, disabled=sent)
+    assert page.status_code == 400 and words in page.text
+    assert f'name="disabled" value="{sent}"' in page.text and ASKED in page.text
+    assert WRONG in new_admin.submit(url, disabled=sent, current="wrong").text
+    assert db.scalar(off) is (sent == "no")
+    assert new_admin.submit(url, disabled=sent, current=PASSWORD).status_code == 303
+    assert db.scalar(off) is (sent == "yes")
+
+
+def test_an_admin_is_deleted(new_admin, db, other_admin):
+    url, there = f"/users/{other_admin}/delete", select(User.id).where(User.id == other_admin)
+    assert ASKED in new_admin.get(url).text
+    for more, words in (({}, FIRST), ({"current": "wrong"}, WRONG)):
+        answer = new_admin.submit(url, **more)
+        assert answer.status_code == 400 and words in answer.text and ASKED in answer.text
+        assert "Delete pat?" in answer.text and db.scalar(there)
+    assert new_admin.submit(url, current=PASSWORD).status_code == 303
+    assert db.scalar(there) is None
+
+
+def test_the_password_given_for_one_admin_counts_for_the_next(new_admin, db, other_admin):
+    url = f"/users/{other_admin}"
+    assert new_admin.submit(f"{url}/disabled", disabled="yes", current=PASSWORD).status_code == 303
+    assert ASKED not in new_admin.get(f"{url}/delete").text
+    assert new_admin.submit(f"{url}/delete").status_code == 303
+
+
+@pytest.mark.parametrize("role", ["viewer", "editor"])
+def test_disabling_enabling_or_deleting_anyone_else_asks_nothing(new_admin, db, someone, role):
+    db.execute(update(User).where(User.id == someone).values(role=role))
+    db.commit()
+    url = f"/users/{someone}"
+    for off in ("yes", "no"):
+        assert new_admin.submit(f"{url}/disabled", disabled=off).status_code == 303
+    assert ASKED not in new_admin.get(f"{url}/delete").text
+    assert new_admin.submit(f"{url}/delete").status_code == 303
+
+
+def test_your_own_account_is_refused_without_asking(new_admin, db):
+    own = db.scalar(select(User.id).where(User.username == "admin"))
+    for what, form in (("disabled", {"disabled": "yes"}), ("delete", {})):
+        answer = new_admin.submit(f"/users/{own}/{what}", **form)
+        assert answer.status_code == 400 and "Another admin has to do that" in answer.text
 
 
 # ---- how often ----

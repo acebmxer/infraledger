@@ -34,8 +34,8 @@ cannot be met.
   short one.
 - **HTTPS with a certificate that the browser trusts.** The certificate that InfraLedger makes
   for itself is not trusted, also not after you choose to continue past the warning. Use a
-  certificate of your own or a reverse proxy: the settings are in `docker-compose.yml`, at
-  `INFRALEDGER_TLS`.
+  [reverse proxy](reverse-proxy.md), or a certificate of your own: the settings for that are in
+  `docker-compose.yml`, at `INFRALEDGER_TLS_CERT`.
 - **The same name every time.** A key that was added at one name does not work at another.
 
 A passkey can be on the computer, on a phone, or in a password manager with an extension for the
@@ -47,8 +47,8 @@ does not work, the page shows the other ways to sign in, and a button to try the
 an app as well, cancel the browser's question to type a code instead. Where a key cannot work,
 such as at an IP address, the other ways are there from the start.
 
-This was tested with Chromium and a security key in software, not yet with a real security key,
-a phone or a password manager.
+Signing in with a passkey works on a real server. It was also tested with Chromium and Firefox and
+a security key in software. Not every kind of key, phone and password manager has been tried.
 
 ## Recovery codes
 

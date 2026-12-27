@@ -21,7 +21,7 @@ x-logging: &logging
 
 x-app: &app
   # :latest tracks every release. Pin a version instead to stay on it until you
-  # choose to move: ghcr.io/acebmxer/infraledger:0.2.1
+  # choose to move: ghcr.io/acebmxer/infraledger:0.2.2
   image: ghcr.io/acebmxer/infraledger:${INFRALEDGER_TAG:-latest}
   logging: *logging
   read_only: true
@@ -39,6 +39,7 @@ x-settings: &settings
   # the browser trusts; see docs/mfa.md in the repository.
   INFRALEDGER_HOSTNAME: "localhost"
 
+  # Behind a reverse proxy, follow docs/reverse-proxy.md in the repository.
   # self   HTTPS, answered by InfraLedger itself (the default)
   # proxy  plain HTTP on the same port, for behind a reverse proxy that does
   #        HTTPS. Also set INFRALEDGER_TRUSTED_PROXIES, as it says there, or
@@ -50,7 +51,8 @@ x-settings: &settings
   # who a visitor is. Which address that is depends on how the proxy gets here:
   #   through "ports" of web, from this server: the gateway of the Docker network
   #     that web is in, also when the proxy is in a container on another network
-  #   in a Docker network with web: the address of the proxy's container there
+  #   in a Docker network with web: the range of that network, such as
+  #     "172.30.0.0/16", because the address of a container can change
   #   from another server: the address of that server
   # Until this is right, the activity log shows that address for everyone who signs
   # in through the proxy, so you can read there what to fill in.
@@ -70,7 +72,7 @@ x-settings: &settings
   # INFRALEDGER_SESSION_MAX_HOURS: "168"
 
   # Failed sign-ins allowed from one address, and the minutes they count for. One
-  # account may have four times as many, from all addresses together.
+  # account may have twice as many, from all addresses together.
   # INFRALEDGER_LOGIN_MAX_ATTEMPTS: "5"
   # INFRALEDGER_LOGIN_LOCKOUT_MINUTES: "15"
 
@@ -148,8 +150,8 @@ services:
     ports:
       # Change the left number to use another port. Behind a reverse proxy on this
       # server, use "127.0.0.1:8443:8443" instead. Otherwise others can go past the
-      # proxy, unencrypted, and try passwords without a limit. For a proxy in a
-      # container, remove "ports" and put it in a network with web.
+      # proxy, and with "proxy" above their passwords travel unencrypted. For a proxy
+      # in a container, remove "ports" and put it in a network with web.
       - "8443:8443"
     volumes:
       - keys:/keys:ro

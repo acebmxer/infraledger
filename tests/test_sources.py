@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app import sync
 from app.models import Asset, AuditEvent, Credential, Source, SourceRecord, SyncRun
+from app.sources import KINDS
 from tests.fake_web import in_the_past
 from tests.fake_xo import TOKEN, FakeXo
 
@@ -112,6 +113,28 @@ def test_wrong_settings_are_refused_and_kept_in_the_form(admin, db, login, chang
     assert db.scalar(select(Source)) is None
 
 
+@pytest.mark.parametrize("kind", list(KINDS))
+def test_only_what_records_assets_has_a_number_of_days(admin, kind):
+    page = admin.get(f"/sources/new?kind={kind}").text
+    found = re.search(r'name="retire_devices_after_days"[^>]* value="(\d+)"', page)
+    assert (found and found[1]) == (None if kind == "discovery" else "15")
+    assert ("forget_people_after_days" in page) == (kind == "ad")
+
+
+def test_an_empty_number_of_days_counts_as_fifteen(admin, db, login):
+    admin.submit("/sources/new", **form("xo.example.com", login))
+    source = db.scalar(select(Source))
+    assert source.settings["retire_devices_after_days"] == 15
+    given = form("https://xo.example.com", login, retire_devices_after_days="40")
+    admin.submit("/sources/1/edit", **given)
+    db.refresh(source)
+    assert source.settings["retire_devices_after_days"] == 40
+    assert 'value="40"' in admin.get("/sources/1/edit").text
+    admin.submit("/sources/1/edit", **given | {"retire_devices_after_days": ""})
+    db.refresh(source)
+    assert source.settings["retire_devices_after_days"] == 15
+
+
 def test_a_login_of_another_kind_is_refused(admin, db):
     admin.submit("/logins/new", kind="password", name="p", username="u", password="p")
     wrong = str(db.scalar(select(Credential.id)))
@@ -169,7 +192,8 @@ def test_confirming_what_is_gone(editor, synced, xo, db, source):
     synced(), synced()
     url = f"/sources/{source.id}"
     page = editor.get(url).text
-    assert "No longer listed" in page and "may only be away" in page
+    assert "No longer listed" in page and "unless it comes back" in page
+    assert "What does not come back is retired on " in editor.get("/").text
     row = db.scalar(select(SourceRecord).where(SourceRecord.missing_since.is_not(None)))
     assert "Missing there since" in editor.get(f"/assets/{row.asset_id}").text
     assert editor.submit(f"{url}/confirm").status_code == 400
@@ -208,12 +232,12 @@ def test_a_synced_parts_page_offers_only_the_date(editor, synced, db):
 def test_a_viewer_sees_sources_without_buttons(viewer, synced, source):
     page = viewer.get(f"/sources/{source.id}").text
     assert "Lab XO" in page
-    for words in ("Sync now", "Test connection", "/edit", "Turn off", "/logins"):
+    for words in ("Sync now", "Test connection", "/edit", "Turn off", "/remove", "/logins"):
         assert words not in page
     assert "/sources/new" not in viewer.get("/sources").text
 
 
-def test_turning_off_and_deleting(admin, db, login, engine, settings, xo):
+def test_turning_off_and_removing(admin, db, login, engine, settings, xo):
     admin.submit("/sources/new", **form(xo.url, login))
     admin.submit("/sources/1/enabled", enabled="no")
     assert "Turned off" in admin.get("/sources").text
@@ -222,17 +246,21 @@ def test_turning_off_and_deleting(admin, db, login, engine, settings, xo):
     admin.submit("/sources/1/sync")
     # Nothing recorded yet, so it can go, and the login after it.
     assert admin.submit(f"/logins/{login}/delete").status_code == 400
-    assert admin.submit("/sources/1/delete").status_code == 303
-    assert db.scalar(select(SyncRun)) is None
+    assert "it is deleted completely" in admin.get("/sources/1/remove").text
+    assert admin.submit("/sources/1/remove").status_code == 303
+    assert db.scalar(select(SyncRun)) is None and db.scalar(select(Source)) is None
     admin.submit("/sources/new", **form(xo.url, login))
     source_id = db.scalar(select(Source.id))
     sync.request(db, source_id, "schedule")
     db.commit()
     (run_id,) = sync.claim(db)
-    assert admin.submit(f"/sources/{source_id}/delete").status_code == 400  # it is running
+    answer = admin.submit(f"/sources/{source_id}/remove")  # it is running
+    assert answer.status_code == 400 and "running" in answer.text
     sync.run(engine, settings, run_id)
-    answer = admin.submit(f"/sources/{source_id}/delete")
-    assert answer.status_code == 400 and "part of the history" in answer.text
+    assert admin.submit(f"/sources/{source_id}/remove").status_code == 303
+    db.expire_all()
+    # Now it recorded something, so it is only taken off the list.
+    assert db.get(Source, source_id).removed_at
 
 
 def test_text_from_a_source_is_escaped(admin, engine, settings, xo, db, source):

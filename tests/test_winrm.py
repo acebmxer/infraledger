@@ -231,7 +231,7 @@ def test_virtual_machines_need_their_own_rights(start):
     assert listing(fake).unread == set()
 
 
-def test_virtual_machines_are_recorded_and_stay(admin, db, work, start):  # noqa: F811
+def test_virtual_machines_are_recorded_and_stay(admin, db, work, start, days_pass):  # noqa: F811
     fake = start(True, **HYPERV | {"Win32_ServerFeature": [{"ID": "20", "Name": "Hyper-V"}]})
     login = add_login(admin, db, "password", **LOGIN)
     given = {"kind": "device", "name": "files01", "address": "127.0.0.1"}
@@ -268,6 +268,9 @@ def test_virtual_machines_are_recorded_and_stay(admin, db, work, start):  # noqa
         row for row in HYPERV["Msvm_ComputerSystem"] if row["Name"] != OLD01
     ]
     read_again()
+    read_again()
+    assert virtual() == {"web01": "active", "old01": "active"}
+    days_pass()
     read_again()
     assert virtual() == {"web01": "active", "old01": "retired"}
     assert WEB01.lower() in {

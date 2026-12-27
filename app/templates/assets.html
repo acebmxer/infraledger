@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% from "_parts.html" import kind_badge, pager, status_badge, table_close, table_half, table_open %}
+{% from "_parts.html" import kind_badge, pager, source_link, status_badge, table_close, table_half, table_open %}
 {% block title %}{{ kinds[chosen.kind].plural if chosen.kind else "All assets" }}{% endblock %}
 {% block buttons %}
 <div class="button-row">
-  {% if found.rows %}<a class="btn" href="/export?{{ {"what": "kind:" ~ chosen.kind if chosen.kind else "all", "status": chosen.status, "q": chosen.q}|urlencode }}">Export</a>{% endif %}
+  {% if found.rows and caller.may("editor") %}<a class="btn" href="/export?{{ {"what": "kind:" ~ chosen.kind if chosen.kind else "all", "status": chosen.status, "q": chosen.q}|urlencode }}">Export</a>{% endif %}
   {% if caller.may("editor") and not (chosen.kind and kinds[chosen.kind].directory) %}<a class="btn btn-primary" href="/assets/new{% if chosen.kind %}?kind={{ chosen.kind }}{% endif %}">Add {{ "a " ~ kinds[chosen.kind].label|lower if chosen.kind and chosen.kind != "storage" else ("storage" if chosen.kind else "an asset") }}</a>{% endif %}
 </div>
 {% endblock %}
@@ -21,7 +21,7 @@
 {% for source, rows in sections or [(none, [])] %}
 <section class="card card-flush">
   {% if rows %}
-  {% if sectioned %}<h2 class="card-title"><span>{% if source %}Reported by <a href="/sources/{{ source.id }}">{{ source.name }}</a>{% else %}Added by hand{% endif %} ({{ rows|length }})</span></h2>{% endif %}
+  {% if sectioned %}<h2 class="card-title"><span>{% if source %}Reported by {{ source_link(source) }}{% else %}Added by hand{% endif %} ({{ rows|length }})</span></h2>{% endif %}
   {% set head %}<th>Name</th>{% if not chosen.kind %}<th>Kind</th>{% endif %}
       {% if columns %}{% for field in columns %}<th>{{ field.label }}</th>{% endfor %}
       {% elif chosen.kind == "network" %}<th>VLAN</th><th>Subnet</th>

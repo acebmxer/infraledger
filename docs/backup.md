@@ -19,7 +19,8 @@ cp docker-compose.yml backup/
 If you have a `.env` file, copy that too: `cp .env backup/`.
 
 - **`infraledger.dump`** has everything that is recorded: assets, history, users, sources, and
-  the stored logins, encrypted.
+  the stored logins, encrypted. [Exports](exports.md) that were made in the last 24 hours are in it
+  too.
 - **`secret.key`** opens those logins. It never changes, so one copy is enough. Without it
   everything else can still be restored, but the stored logins have to be typed again, and
   codes from [authenticator apps](mfa.md) are not accepted any more: sign in with a security key,

@@ -10,7 +10,7 @@
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml.example)
 [![Platform: Linux](https://img.shields.io/badge/platform-linux-333333?logo=linux&logoColor=white)](#try-it)
-[![Tests](https://img.shields.io/badge/tests-2080%20unit-informational)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-2180%20unit-informational)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/badge/ruff-clean-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![Trivy](https://img.shields.io/badge/trivy-scanned-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 
@@ -78,13 +78,17 @@ tried on a real device yet: the [guide](docs) of each says what it was tested wi
   and serial numbers replaced, to report what is missing or wrong.
 - Keep one record for a device that several sources report, and ask when that is
   not certain. See [duplicates](docs/duplicates.md).
+- [Remove a source](docs/devices.md#remove-a-source) that is not needed any more, and keep what it
+  recorded. The same system can be added again later without duplicates.
 - Record physical devices, virtual machines, networks, storage and racks by
   hand, with a device's parts and the links between things.
 - Draw a [map of the network](docs/network-map.md) from the cables that switches
-  report, and show what is in each [rack](docs/racks.md), from the front and the back.
+  report, with the clients of a UniFi console if you want them, and show what is in
+  each [rack](docs/racks.md), from the front and the back.
 - See who changed what and when, for one asset or for everything in a range of
   dates.
-- Export everything, or a part of it, to Excel or PDF. See [exports](docs/exports.md).
+- Export everything to Excel, however much it is, or make a PDF report to print and keep, with what
+  you need after a disaster or for an insurer. See [exports](docs/exports.md).
 - Retire something with a removal date, and put it back later. Nothing recorded
   is deleted, except what is kept about people when an admin sets a time for it.
 - See in the activity log who signed in, exported something or changed a user, login or source,
@@ -112,10 +116,10 @@ real.
 | A group policy with its settings and history | A switch read over SNMP, with its ports |
 | ![A network discovery's page, listing devices that are not recorded, with what each can be read by](docs/images/discovery-light.png) | ![The Duplicates page, comparing a virtual machine with a computer account](docs/images/duplicates-dark.png) |
 | What network discovery found, with every way that fits it | Two records that look like the same thing, for someone to decide |
-| ![The Export page, with choices for what goes in and buttons for an Excel file and a PDF](docs/images/export-light.png) | ![Two pages of an exported PDF: its front page with the contents, and a server with its parts](docs/images/export-pdf-light.png) |
-| Choosing what goes in an export | Two pages of the PDF it makes |
-| ![The network map, with two switches in the middle, the devices around them and the port at each end of a cable](docs/images/network-map-light.png) | ![The network map as a tree, from a switch at the top down to the devices that are connected to it](docs/images/network-map-tree-dark.png) |
-| The network map, with a dashed line where a connection is only suggested | The same map as a tree, which can also follow the order of the racks |
+| ![The Export page, with choices for what goes in, buttons for an Excel file and a PDF, and two files that are ready](docs/images/export-light.png) | ![Two pages of an exported PDF: its front page with the contents, and a server with its parts](docs/images/export-pdf-light.png) |
+| Choosing what goes in an export, with the files of the last 24 hours | Two pages of the PDF report it makes |
+| ![The network map, with two switches in the middle, the devices around them and the port at each end of a cable](docs/images/network-map-light.png) | ![The network map as a tree, from a switch at the top down to the devices and clients that are connected to it](docs/images/network-map-tree-dark.png) |
+| The network map, with a dashed line where a connection is only suggested | The same map as a tree, with the clients shown. It can also follow the order of the racks |
 | ![A rack with its front and its back beside each other, and the devices and panels in their units](docs/images/racks-dark.png) | ![The Updates page, with the new version, the commands to update and the release notes](docs/images/updates-dark.png) |
 | What is on the front and the back of each rack | A new version is out, and how to update to it |
 | ![The account page, with a passkey and an authenticator app that were added, and when each was last used](docs/images/mfa-light.png) | ![The page after the password, asking for a code from an authenticator app](docs/images/mfa-sign-in-dark.png) |
@@ -142,6 +146,10 @@ real.
 | A network discovery, which can also look without trying any address | A device that was found, with the ways that fit it first |
 | ![The page of a Synology NAS, with its model, serial number, DSM version, and how its disks are now](docs/images/synology-light.png) | ![The end of a connection test, with the button that saves a sample of what the device answers](docs/images/sample-dark.png) |
 | A Synology NAS read over its own API | Saving a sample of what a device answers, to report what is missing |
+| ![The form of a Xen Orchestra source, with the number of days after which what is missing is retired](docs/images/retire-days-light.png) | ![The source of a Xen Orchestra, with a list of two virtual machines that are no longer listed there and the day each is retired](docs/images/missing-dark.png) |
+| How long something may be missing before it is retired | What is missing, since when, and the day it is retired |
+| ![The page that asks before a source is removed, with what stays and what is not updated any more](docs/images/remove-source-light.png) | ![The page of a virtual machine whose source was removed, with the date and what that source last said](docs/images/removed-source-dark.png) |
+| What happens when a source is removed, before it is | What a removed source recorded stays, and says so |
 
 </details>
 
@@ -177,7 +185,8 @@ image is not built for ARM, such as a Raspberry Pi.
    **Sync now**: what was found is under **Assets**.
 
 The other settings are in `docker-compose.yml`, each with an explanation: the name in
-the certificate, your own certificate or a reverse proxy, and how long a sign-in lasts.
+the certificate, your own certificate, and how long a sign-in lasts. To open InfraLedger at a name
+of its own without the browser's warning, put it [behind a reverse proxy](docs/reverse-proxy.md).
 
 **Updating** to the newest version, from the same folder. Make a [backup](docs/backup.md) first: an
 update can change the database, and an older version cannot use it after that.
@@ -192,7 +201,7 @@ shows its release notes. For that, InfraLedger asks GitHub for the list of relea
 which can be turned off there. See [the guide](docs/updating.md).
 
 To stay on one version instead, put it in a file `.env` beside `docker-compose.yml`, such as
-`INFRALEDGER_TAG=0.2.1`. With `INFRALEDGER_TAG=beta` you always get the newest version:
+`INFRALEDGER_TAG=0.2.2`. With `INFRALEDGER_TAG=beta` you always get the newest version:
 a beta when there is one to try, and the full release when that comes out.
 
 **Building it yourself** from the newest code, instead of step 1:

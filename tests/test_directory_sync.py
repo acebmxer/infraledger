@@ -4,6 +4,7 @@ its machine become one, and how people are forgotten."""
 from __future__ import annotations
 
 import datetime as dt
+import re
 
 import pytest
 from alembic.script import ScriptDirectory
@@ -157,25 +158,26 @@ def test_a_policy_link_is_told_once_at_each_end(go, db, domain):
     assert subject == "Linked group policies" and after == before.split("\n")[0]
 
 
-def test_a_deleted_account_is_retired_and_comes_back(go, db, domain):
+def test_a_deleted_account_is_retired_and_comes_back(go, db, domain, days_pass):
     go()
     bob = f"CN=Bob,{STAFF}"
     entry = domain.entries.pop(bob)
-    go()
-    assert asset(db, "Bob").status == "active"
+    go(), go(), days_pass(14)
+    assert go().counts["retired"] == 0 and asset(db, "Bob").status == "active"
+    days_pass(1)
     assert go().counts["retired"] == 1
     assert asset(db, "Bob").status == "retired" and asset(db, "Bob").periods[-1].removed_on
     domain.entries[bob] = entry
     assert go().counts["restored"] == 1 and asset(db, "Bob").status == "active"
 
 
-def test_many_missing_at_once_wait_for_a_person(go, db, domain):
+def test_many_missing_at_once_wait_for_a_person(go, db, domain, days_pass):
     for number in range(20):
         domain.person(f"P{number}")
     go()
     for number in range(20):
         domain.drop(f"CN=P{number},{STAFF}")
-    go()
+    go(), days_pass()
     assert go().counts["held"] == 20 and asset(db, "P3").status == "active"
 
 
@@ -189,8 +191,8 @@ def test_an_address_of_another_domain_says_so(go, db, domain, directory):
     db.commit()
     domain.drop(f"CN=Bob,{STAFF}")
     go(), go()
-    (row,) = sync.waiting(db, directory.id)
-    assert sync.why_waiting(row) == "Another domain is read now"
+    (row,) = sources.outlook(db, directory, dt.UTC)
+    assert row.words.startswith("Another domain is read now") and not row.when
 
 
 # ---- a computer account and its machine ----
@@ -257,11 +259,21 @@ def test_undoing_it_gives_both_back(joined, go, db):
     assert matching.open_pairs(db) == []
 
 
-def test_a_machine_outlives_its_account_and_takes_the_next_one(joined, go, db, domain):
+def test_a_machine_outlives_its_account_and_takes_the_next_one(
+    joined, go, db, domain, directory, days_pass, settings
+):
     old = f"CN=FILES01,OU=Servers,{DN}"
     domain.drop(old)
-    go()
+    go(), go()
+    db.refresh(joined)
     assert "os" in joined.shown
+    # Its page says what goes, and that the computer itself does not.
+    (row,) = sources.outlook(db, directory, dt.UTC)
+    assert row.account and row.when.startswith("on ")
+    ((_, words),) = sources.problems(db, directory, dt.UTC)
+    assert "1 computer account is" in words and "the computer stays in service" in words
+    assert sync.confirm_gone(db, directory.id, [row.record.id], PERSON, settings) == 0
+    days_pass()
     assert go().counts["retired"] == 0
     db.refresh(joined)
     assert joined.status == "active" and "os" not in joined.shown
@@ -275,6 +287,19 @@ def test_a_machine_outlives_its_account_and_takes_the_next_one(joined, go, db, d
     db.expire_all()
     assert joined.shown["os"] == "Windows Server 2025"
     assert go().counts["changed"] == 0
+
+
+def test_the_next_account_is_suggested_while_the_old_one_is_only_missing(joined, go, db, domain):
+    domain.drop(f"CN=FILES01,OU=Servers,{DN}")
+    domain.computer("FILES01", f"CN=Computers,{DN}", operatingSystem="Windows Server 2025")
+    go(), go()
+    (pair,) = matching.open_pairs(db)
+    assert {pair.first_id, pair.second_id} == {joined.id, asset(db, "FILES01").id}
+    ledger.join(db, pair.first, pair.second, PERSON, reason="", today=TODAY)
+    db.commit()
+    db.expire_all()
+    assert joined.shown["os"] == "Windows Server 2025"
+    assert go().counts["changed"] == 0 and matching.open_pairs(db) == []
 
 
 def test_a_new_account_takes_over_as_soon_as_the_old_one_is_not_listed(joined, go, db, domain):
@@ -438,6 +463,12 @@ def test_a_question_about_two_kinds_shows_what_they_share(go, db, viewer):
 def test_a_source_is_added_and_changed_on_its_form(db, admin, directory):
     page = admin.get("/sources/new?kind=ad").text
     assert "Domain controller" in page and "LDAPS" in page
+    # Filled in for a new one, and never for one that is there: what is deleted is gone for good.
+    assert re.search(r'name="forget_people_after_days"[^>]* value="30"', page)
+    assert re.search(r'name="retire_devices_after_days"[^>]* value="15"', page)
+    page = admin.get(f"/sources/{directory.id}/edit").text
+    assert re.search(r'name="forget_people_after_days"[^>]* value=""', page)
+    assert re.search(r'name="retire_devices_after_days"[^>]* value="15"', page)
     form = {"name": "Domain", "address": "dc1.ad.example.test", "secure": "ldaps"}
     form |= {"credential_id": str(directory.credential_id), "interval_minutes": "60"}
     url = f"/sources/{directory.id}/edit"
@@ -445,22 +476,31 @@ def test_a_source_is_added_and_changed_on_its_form(db, admin, directory):
     db.refresh(directory)
     assert directory.settings["port"] == 636 and directory.settings["secure"] == "ldaps"
     assert directory.settings["forget_people_after_days"] == 365
+    assert directory.settings["retire_devices_after_days"] == 15
     assert 'value="365"' in admin.get(url).text and 'value="ldaps" selected' in admin.get(url).text
-    for wrong in ({"secure": "plain"}, {"forget_people_after_days": "0"}):
+    for wrong in (
+        {"secure": "plain"},
+        {"forget_people_after_days": "0"},
+        {"retire_devices_after_days": "x"},
+    ):
         assert admin.submit(url, **form | wrong).status_code == 400
+    # An empty one means that all is kept.
+    assert admin.submit(url, **form, forget_people_after_days="").status_code == 303
+    db.refresh(directory)
+    assert directory.settings["forget_people_after_days"] is None
 
 
 # ---- forgetting people ----
 
 
 @pytest.fixture
-def aged(go, db, domain, directory, owner):
+def aged(go, db, domain, directory, owner, days_pass):
     """Bob was deleted, and all that happened so far is more than 100 days old."""
     domain.leave(f"CN=Engineers,{STAFF}", f"CN=Alice,{STAFF}")
     go()
     domain.join(f"CN=Engineers,{STAFF}", f"CN=Alice,{STAFF}")
     domain.drop(f"CN=Bob,{STAFF}")
-    go(), go()
+    go(), days_pass(), go()
     db.commit()
     with owner.begin() as conn:
         conn.execute(text("ALTER TABLE changes DISABLE TRIGGER changes_append_only"))

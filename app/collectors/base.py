@@ -118,6 +118,9 @@ class Observed:
     unsure: bool = False
     # Which of these are exact, and not a count that moves a little by itself.
     exact_sizes: set[str] = field(default_factory=set)
+    # Of a client: "device", the external ID of what it is connected to, its "port" there,
+    # and "wireless".
+    behind: dict[str, str | bool] = field(default_factory=dict)
 
 
 @dataclass

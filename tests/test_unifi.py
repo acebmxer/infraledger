@@ -158,6 +158,9 @@ def test_networks_wifi_and_clients(console):
     printer, phone = dict(found["printer"].facts), dict(found["phone"].facts)
     assert printer["Ports"] == "By cable, Port 5 of access" and printer["Maker"] == "Kyocera"
     assert (phone["Ports"], phone["Address"], phone["MAC address"]) == ("By Wi-Fi, hall", "", PHONE)
+    behind = {"device": SWITCH, "port": "Port 5", "wireless": False}
+    assert found["printer"].behind == behind
+    assert found["phone"].behind == {"device": AP, "port": "", "wireless": True}
 
 
 def test_nothing_secret_is_kept(console):
@@ -362,7 +365,7 @@ def test_a_client_that_leaves_and_a_wifi_that_goes(added, admin, db, work, secur
     assert all(row.missing_since for row in kept)
 
 
-def test_a_device_that_is_gone_waits_for_a_person(added, admin, db, work, secure):
+def test_a_device_that_is_gone_is_retired_after_a_while(added, admin, db, work, secure, days_pass):
     admin.submit("/sources/1/sync")
     work()
     # Forgotten and adopted again, it has another ID and is the same device.
@@ -374,7 +377,12 @@ def test_a_device_that_is_gone_waits_for_a_person(added, admin, db, work, secure
         admin.submit("/sources/1/sync")
         work()
     assert db.scalar(select(Asset.status).where(Asset.name == "hall")) == "active"
-    assert "No longer listed" in admin.get("/sources/1").text
+    page = admin.get("/sources/1").text
+    assert "No longer listed" in page and "unless it comes back" in page
+    days_pass()
+    admin.submit("/sources/1/sync")
+    work()
+    assert db.scalar(select(Asset.status).where(Asset.name == "hall")) == "retired"
 
 
 def test_a_unifi_device_offers_unifi_and_not_truenas(admin, db):

@@ -9,9 +9,9 @@ from sqlalchemy.orm import joinedload
 
 from app import assets as ledger
 from app import matching, mfa, sources
-from app.dependencies import Db, Viewer, page
+from app.dependencies import AppSettings, Db, Viewer, page
 from app.fields import MACHINE_ACCOUNT
-from app.models import Asset, Change, Source
+from app.models import Asset, Change
 
 router = APIRouter()
 
@@ -19,7 +19,7 @@ _RECENT = 15
 
 
 @router.get("/")
-def overview(request: Request, db: Db, caller: Viewer) -> Response:
+def overview(request: Request, db: Db, settings: AppSettings, caller: Viewer) -> Response:
     kinds = caller.kinds
     counts = {key: {"active": 0, "retired": 0} for key in kinds}
     rows = db.execute(
@@ -42,8 +42,8 @@ def overview(request: Request, db: Db, caller: Viewer) -> Response:
     recent = db.scalars(query.limit(_RECENT)).all()
     alerts = [
         (source, level, words)
-        for source in db.scalars(select(Source).order_by(func.lower(Source.name)))
-        for level, words in sources.problems(db, source)
+        for source in db.scalars(sources.listed())
+        for level, words in sources.problems(db, source, settings.timezone)
     ]
     return page(
         request,

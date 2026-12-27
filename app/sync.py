@@ -4,11 +4,13 @@ The rules for something that is no longer listed:
 
 - Only a complete read can find something missing, and only within the parts of the
   source (pools) that answered.
-- It is retired when the source said it was deleted, or when two complete reads in a
-  row lack it. The second look follows soon after the first.
-- A physical device may just be switched off or moved, so a person confirms it, unless
-  the source is set to do it after some days.
+- It is retired at once when the source said it was deleted. When it is only missing, that is
+  after a number of days, which is a setting of the source, and after two complete reads in
+  a row that lack it. A second look follows soon after the first.
+- When another device answers at the address of the one that was there, a person decides.
 - What another source has seen since stays in service.
+- What a source recorded that was removed stays as it is until a person retires it, or until the
+  same system is a source again and lists it.
 - When unusually much would be retired at once, none of it is: that looks more like lost
   permissions than like a clean-up. A person then decides.
 """
@@ -24,11 +26,12 @@ from typing import Any
 from sqlalchemy import Engine, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, selectinload
 
 from app import assets as ledger
 from app import happened, matching, reading, sources
 from app.assets import Actor
+from app.collectors import device
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused
 from app.collectors.values import contradict
 from app.config import Settings
@@ -41,6 +44,7 @@ from app.models import (
     Relationship,
     Source,
     SourceRecord,
+    SourceWay,
     SyncRun,
 )
 from app.security import day_of, today, utcnow
@@ -54,9 +58,6 @@ _RETRY_SINGLE = dt.timedelta(hours=1)
 _KEEP_RUNS = dt.timedelta(days=14)
 # What a network discovery found once and that no longer answers.
 _KEEP_FOUND = dt.timedelta(days=30)
-# More than this many, and more than this share, is held for a person.
-_HOLD_NUMBER = 3
-_HOLD_SHARE = 0.2
 # A size has to move by more than this to be a change.
 _SIZE_SLACK = 0.05
 _FINISHED = ("ok", "partial", "failed")
@@ -161,7 +162,7 @@ def forget_old_runs(db: Session) -> None:
 def forget_people(db: Session, settings: Settings) -> None:
     """Drop what is kept about people for longer than the source's settings allow."""
     for source in db.scalars(select(Source).where(Source.kind == "ad")):
-        days = source.settings.get("forget_people_after_days")
+        days = source.settings.get(sources.FORGET_AFTER)
         if not days:
             continue
         ledger.hold_syncs(db)
@@ -190,10 +191,14 @@ def run(engine: Engine, settings: Settings, run_id: int) -> None:
         source = db.get_one(Source, current.source_id)
         name = source.name
         try:
+            _not_removed(source)
             opening = sources.opening(db, source, settings)
             reader = sources.collector(source).read
             db.commit()  # nothing stays open during a long read
             listing = reading.read(opening, reader)
+            ledger.hold_syncs(db)
+            db.refresh(source)
+            _not_removed(source)
             counts = _apply(db, source, current, listing, settings)
             whole = listing.complete and not listing.problems
             current.state = "ok" if whole else "partial"
@@ -229,6 +234,11 @@ def run(engine: Engine, settings: Settings, run_id: int) -> None:
             # What was read is saved, and the worker's next round tries this again.
             db.rollback()
             log.exception("looking for the same things after the sync of %r failed", name)
+
+
+def _not_removed(source: Source) -> None:
+    if source.removed_at:
+        raise CollectorError("The source was removed.")
 
 
 def _tidy(value: Any) -> Any:
@@ -270,7 +280,7 @@ def _apply(
 ) -> dict[str, int]:
     actor = Actor(source.name, "source", current.id)
     now, day = utcnow(), today(settings)
-    ledger.hold_syncs(db)
+    _take_over(db, source, listing)
     records = {
         row.external_id: row
         for row in db.scalars(select(SourceRecord).where(SourceRecord.source_id == source.id))
@@ -350,7 +360,7 @@ def _apply(
             if listed := item.listed_parts | set(record.raw.get("listed", ())):
                 raw["listed"] = sorted(listed)
         else:
-            raw = {}
+            raw = {"behind": item.behind} if item.behind else {}
         raw |= {
             "kind": item.kind,
             "name": _tidy(item.name),
@@ -373,6 +383,7 @@ def _apply(
     db.flush()
     _identifiers(db, source, listing, records)
     changed |= _links(db, source, listing, records, cables, assets, new, actor)
+    ledger.drop_old_hosts(db, actor)
 
     for external_id in listing.also_present & records.keys():
         _present(records[external_id], current)
@@ -389,6 +400,89 @@ def _apply(
         "restored": restored,
         "held": held,
     }
+
+
+def _take_over(db: Session, source: Source, listing: Listing) -> None:
+    """What was a source before and was removed may be one again. Then what it lists goes on from
+    where that one stopped, and is not recorded a second time."""
+    own = db.execute(
+        select(SourceRecord.external_id, SourceRecord.asset_id).where(
+            SourceRecord.source_id == source.id
+        )
+    ).all()
+    known, taken = {row[0] for row in own}, {row[1] for row in own}
+    new = {item.external_id: item for item in listing.objects if item.external_id not in known}
+    if not any(item.kind in KINDS for item in new.values()):
+        return
+    before = select(Source).where(Source.kind == source.kind, Source.removed_at.is_not(None))
+    for old in db.scalars(before.order_by(Source.removed_at.desc(), Source.id.desc())).all():
+        rows = select(SourceRecord).where(SourceRecord.source_id == old.id)
+        records = {
+            row.external_id: row
+            for row in db.scalars(rows.where(SourceRecord.asset_id.is_not(None)))
+            if row.asset_id not in taken
+        }
+        same = _same_things(db, source, old, new, records)
+        if sources.KINDS[source.kind].single and same:
+            same |= _earlier_ways(db, source, old, listing, new) & records.keys()
+        if not same:
+            continue
+        taken |= {records[key].asset_id for key in same}
+        ledger.take_over(db, [records[key] for key in same], old, source)
+        new = {key: item for key, item in new.items() if key not in same}
+
+
+def _same_things(
+    db: Session,
+    source: Source,
+    old: Source,
+    new: dict[str, Observed],
+    records: dict[str, SourceRecord],
+) -> set[str]:
+    """Which of these the removed source listed too, or none when it was another system."""
+    ids: dict[int, set[tuple[str, str]]] = {row.id: set() for row in records.values()}
+    for one in db.scalars(select(Identifier).where(Identifier.source_record_id.in_(ids))):
+        ids[one.source_record_id].add((one.kind, one.value))
+    same, sure, clash = set(), False, False
+    for key in new.keys() & records.keys():
+        item, before = new[key], ids[records[key].id]
+        now = {(kind, _tidy(value)) for kind, value in item.identifiers if value}
+        kinds = {item.kind, records[key].raw.get("kind")}
+        if (len(kinds) > 1 and not kinds <= set(MACHINE_KINDS)) or contradict(
+            before, now, item.kind
+        ):
+            clash = True
+            continue
+        same.add(key)
+        sure |= bool(before & now)
+    if sources.KINDS[source.kind].single and device.SELF not in same:
+        return set()
+    # What a system calls its things can be the same in another one, such as the first host. So
+    # one of them has to be known for certain, or else it has to be at the same address.
+    sure |= not clash and sources.address(source) == sources.address(old)
+    return same if sure else set()
+
+
+def _earlier_ways(
+    db: Session, source: Source, old: Source, listing: Listing, new: dict[str, Observed]
+) -> set[str]:
+    """A device may be read in fewer ways than before. As when a way is taken away from a source,
+    what it told stays. Returns the IDs of what else those ways listed."""
+    have = {way.way for way in source.ways}
+    ways = [way for way in old.ways if way.said and way.way not in have]
+    told = [one for way in ways for one in device.unpack(way.said)]
+    if not told:
+        return set()
+    item = new[device.SELF]
+    mains = [one for one in told if one.external_id == device.SELF]
+    pools = device.pools_in([*listing.objects, *told])
+    listing.objects[listing.objects.index(item)] = device.with_earlier(item, mains, pools)
+    others = {one.external_id for one in told} - {device.SELF}
+    listing.also_present |= others
+    db.execute(
+        update(SourceWay).where(SourceWay.id.in_([w.id for w in ways])).values(source_id=source.id)
+    )
+    return others
 
 
 def _present(record: SourceRecord, current: SyncRun) -> None:
@@ -591,7 +685,7 @@ def _missing_now(
 ) -> tuple[int, int]:
     """Count what is absent, and retire what is certain. Returns (retired, held)."""
     now = utcnow()
-    days = source.settings.get("retire_devices_after_days")
+    days = dt.timedelta(days=sources.retire_days(source))
     ripe: list[SourceRecord] = []
     db.flush()
     elsewhere = set(
@@ -613,9 +707,10 @@ def _missing_now(
         if record.gone_at is not None:
             continue
         record.missing_since = record.missing_since or now
-        if asset.kind in MACHINE_KINDS and not sources.KINDS[source.kind].proof:
+        waited = now - record.missing_since >= days
+        if sources.is_account(record, source):
             record.missing_runs += 1
-            if record.missing_runs >= 2:
+            if record.missing_runs >= 2 and waited:
                 ledger.account_gone(db, record, asset, actor)
             continue
         if asset.status == "retired":
@@ -633,16 +728,12 @@ def _missing_now(
         record.missing_runs += 1
         if record.raw.get("replaced"):
             continue  # whether it still exists, only a person knows
-        if asset.kind == "device":
-            waited = now - record.missing_since
-            if days and record.missing_runs >= 2 and waited >= dt.timedelta(days=days):
-                ripe.append(record)
-        elif record.delete_seen_at or record.missing_runs >= 2:
+        if record.delete_seen_at or (record.missing_runs >= 2 and waited):
             ripe.append(record)
 
     ours = set(db.scalars(select(SourceRecord.asset_id).where(SourceRecord.source_id == source.id)))
     in_service = sum(assets[i].status == "active" for i in ours if i is not None)
-    if len(ripe) > _HOLD_NUMBER and len(ripe) > in_service * _HOLD_SHARE:
+    if sources.too_many(len(ripe), in_service):
         # So a second look is not asked for again and again.
         for record in ripe:
             record.missing_runs = max(record.missing_runs, 2)
@@ -660,45 +751,22 @@ def _retire(
     record.gone_at = utcnow()
 
 
-def waiting(db: Session, source_id: int) -> list[SourceRecord]:
-    """What is missing and stays in service until a person decides."""
-    return list(
-        db.scalars(
-            sources.waiting_records(source_id)
-            .options(joinedload(SourceRecord.asset))
-            .order_by(func.lower(Asset.name), Asset.id)
-        )
-    )
-
-
-def why_waiting(record: SourceRecord) -> str:
-    """Why nothing was retired by itself, for the person who decides."""
-    if record.raw.get("replaced"):
-        return "Another device answers at its address now"
-    if record.missing_runs == 0:
-        if record.source.kind == "ad":
-            return "Another domain is read now"
-        if record.source.kind == "unifi":
-            return "Its site is not listed now"
-        return "Its pool is not connected"
-    if record.asset.kind == "device":
-        return "A physical device may only be away"
-    return "Many disappeared at once"
-
-
 def confirm_gone(
     db: Session, source_id: int, record_ids: Iterable[int], actor: Actor, settings: Settings
 ) -> int:
-    """Retire what a person was shown as missing, as far as it still is."""
+    """Retire what a person was shown as missing, as far as it still is. A machine of which
+    only the account is gone is not."""
     ledger.hold_syncs(db)
     shown = set(record_ids)
-    rows = [row for row in waiting(db, source_id) if row.id in shown]
+    rows = [row for row in sources.waiting(db, source_id) if row.id in shown]
     assets = _load_assets(db, {row.asset_id for row in rows})
     done = 0
     for row in rows:
         db.refresh(row)
         asset = assets[row.asset_id]
         if row.missing_since is None or asset.status != "active":
+            continue
+        if sources.is_account(row, row.source):
             continue
         _retire(db, row, asset, actor, settings)
         done += 1

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 from zoneinfo import ZoneInfo
 
@@ -157,7 +158,7 @@ def test_accounts_of_a_computer_that_was_recorded_before_they_were_read(db, read
     assert "Local account marieke: rights: Administrator → Normal" in told(db)
 
 
-def test_viewers_see_no_accounts_of_a_computer(admin, viewer, db, read_again):
+def test_viewers_see_no_accounts_of_a_computer(admin, viewer, read_again):
     read_again()
     asset = read_again(SERVER["accounts"].replace("sudo:x:27:marieke", "sudo:x:27:"))
     pages = (f"/assets/{asset.id}", f"/assets/{asset.id}/history", "/changes", "/")
@@ -170,15 +171,6 @@ def test_viewers_see_no_accounts_of_a_computer(admin, viewer, db, read_again):
     # Not once more among the hardware.
     assert '<td class="long details">ID ' not in page
     assert "Only editors and admins see these" in viewer.get(pages[0]).text
-    for people in (True, False):
-        for what in (f"asset:{asset.id}", "changes", "all"):
-            choice = Choice(what=what, status="all", history=True)
-            found = collect.read(
-                db, choice, made_by="x", people=people, zone=ZoneInfo("UTC"), most=10_000
-            )
-            sheets = str(excel.sheets(found))
-            assert ("marieke" in sheets) is people, what
-            assert ("Local accounts" in sheets) is (people and what != "changes"), what
 
 
 def set_up(db) -> list[str]:
@@ -310,11 +302,25 @@ def test_a_long_list_of_services_is_folded(viewer, db, read_again, computer):
     computer.answers["services"] = "".join(f"s{n}.service enabled\n" for n in range(60))
     asset = read_again()
     assert "<summary>Show all 60</summary>" in viewer.get(f"/assets/{asset.id}").text
-    choice = Choice(what=f"asset:{asset.id}", status="all", history=True)
-    found = collect.read(db, choice, made_by="x", people=False, zone=ZoneInfo("UTC"), most=10_000)
-    report = pdf.html(found, "A4")
-    assert "Services (60)" in report and ">s59<" not in report and "Scheduled jobs" in report
-    assert "s59" in str(excel.sheets(found))
+
+
+def test_an_export_has_how_a_computer_is_set_up(db, read_again, computer):
+    computer.answers["services"] = "".join(f"s{n}.service enabled\n" for n in range(60))
+    asset = read_again()
+
+    def made(form, what: str, *paper: str, **more) -> str:
+        choice = Choice(what=what, status="all", history=True, **more)
+        found = collect.read(db, choice, made_by="x", zone=ZoneInfo("UTC"))
+        return b"".join(form.pieces(found, *paper)).decode()
+
+    # An Excel file has all of it, whatever is ticked.
+    for what in (f"asset:{asset.id}", "all"):
+        sheets = made(excel, what)
+        assert "s59" in sheets and "marieke" in sheets and "Local accounts" in sheets, what
+    # A report has it when everything was asked for, and every line of it.
+    assert ">s59<" in made(pdf, f"asset:{asset.id}", "A4", rest=True)
+    short = made(pdf, "all", "A4")
+    assert ">s59<" not in short and "Scheduled jobs" not in short and asset.name in short
 
 
 def test_moving_a_source_to_another_address_asks_for_trust_again(admin, db, computer):
@@ -434,7 +440,7 @@ def test_looking_for_devices(admin, editor, viewer, db, work, monkeypatch):
     assert 'value="box"' in page and 'value="192.0.2.9"' in page
     # Nothing here counts as history, so it can be deleted.
     assert "192.0.2.0/24" in viewer.get("/sources").text
-    assert admin.submit("/sources/1/delete").status_code == 303
+    assert admin.submit("/sources/1/remove").status_code == 303
     assert db.scalars(select(SourceRecord)).all() == []
 
 
@@ -509,7 +515,7 @@ def test_a_device_that_is_off_is_no_alarm(admin, db, work, switch):
     admin.submit("/sources/1/sync")
     work()
     source = db.scalar(select(Source))
-    assert [level for level, _ in sources.problems(db, source)] == ["warn"]
+    assert [level for level, _ in sources.problems(db, source, dt.UTC)] == ["warn"]
     # Once it is retired, nobody needs to hear of it again.
     admin.submit("/assets/1/retire", removed_on="2026-12-01")
     asset = db.scalar(select(Asset))
@@ -517,4 +523,4 @@ def test_a_device_that_is_off_is_no_alarm(admin, db, work, switch):
     if asset.status == "active":  # it was installed today
         day = asset.periods[0].installed_on.isoformat()
         admin.submit("/assets/1/retire", removed_on=day)
-    assert sources.problems(db, source) == []
+    assert sources.problems(db, source, dt.UTC) == []

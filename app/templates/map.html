@@ -8,16 +8,19 @@
   <script src="/static/map.js" defer></script>
 {% endblock %}
 {% block content %}
-{% macro end(node) %}{% if node.asset_id %}<a href="/assets/{{ node.asset_id }}">{{ node.name }}</a>{% else %}{{ node.name }} <span class="badge">Not recorded</span>{% endif %}{% endmacro %}
+{% macro end(node) %}{% if node.url %}<a href="{{ node.url }}">{{ node.name }}</a>{% if node.about %} <span class="dim">{{ node.about }}</span>{% endif %}{% else %}{{ node.name }} <span class="badge">Not recorded</span>{% endif %}{% endmacro %}
 {% set editor = caller.may("editor") %}
+{% macro clients_button() %}{% if clients_told %}<button type="submit" form="map-clients" name="clients" value="{{ "no" if clients else "yes" }}" class="btn btn-quiet" id="map-clients-button" aria-pressed="{{ "true" if clients else "false" }}">Clients</button>{% endif %}{% endmacro %}
+{% if clients_told %}<form method="post" action="/map/clients" id="map-clients"><input type="hidden" name="csrf" value="{{ csrf }}"></form>{% endif %}
 {% if found.lines %}
 <section class="card card-flush">
   <h2 class="card-title">
-    <span class="legend"><span class="legend-line"></span> Reported or linked by hand <span class="legend-line legend-dashed"></span> Suggested</span>
+    <span class="legend"><span class="legend-line"></span> Reported or linked by hand <span class="legend-line legend-dashed"></span> Suggested{% if clients %} <span class="legend-line legend-client"></span> Client{% endif %}</span>
     <span class="button-row" id="map-buttons" hidden>
       {% for key, words in layouts.items() %}<button type="submit" form="map-layout" name="layout" value="{{ key }}" class="btn btn-quiet" aria-pressed="{{ "true" if key == drawing.layout else "false" }}">{{ words }}</button>
       {% endfor %}
-      <button type="submit" form="map-arrange" class="btn btn-quiet" id="map-arrange-button"{% if not drawing.places %} hidden{% endif %}>Arrange again</button>
+      {{ clients_button() }}
+      <button type="submit" form="map-arrange" class="btn btn-quiet" id="map-arrange-button"{% if not (drawing.places or drawing.folded) %} hidden{% endif %}>Arrange again</button>
       <button type="button" class="btn btn-quiet" data-map="in" aria-label="Zoom in">+</button>
       <button type="button" class="btn btn-quiet" data-map="out" aria-label="Zoom out">−</button>
       <button type="button" class="btn btn-quiet" data-map="fit">Show all</button>
@@ -27,6 +30,7 @@
   <form method="post" action="/map/arrange" id="map-arrange"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="layout" value="{{ drawing.layout }}"></form>
   <div class="map" id="map" role="img" aria-label="Drawing of the connections that are listed below" data-map="{{ drawing|tojson|forceescape }}"></div>
   <p class="empty" id="map-chosen" role="status">Choose a device in the drawing to see its cables. Drag to move it, which is remembered for you, and turn the mouse wheel to zoom.</p>
+  {% if clients and not found.lines|selectattr("how", "equalto", "client")|list %}<p class="empty">No clients to show. They are here once a UniFi source has been read and says where they are connected.</p>{% endif %}
   <noscript><p class="empty">The drawing needs JavaScript. The list below has the same connections.</p></noscript>
 </section>
 <section class="card card-flush">
@@ -53,12 +57,12 @@
   {% if strangers %}<p class="empty">"Not recorded" is a neighbour that a device names and that InfraLedger cannot match to anything it has a record of. It is matched by itself once a source reads it.</p>{% endif %}
 </section>
 {% else %}
-<section class="card card-flush"><p class="empty">No connections are known yet. Switches that are <a href="/sources">read over SNMP</a> tell what is connected to them. For anything else, open a device and add a link "connected to".</p></section>
+<section class="card card-flush"><p class="empty">No connections are known yet. Switches that are <a href="/sources">read over SNMP</a> tell what is connected to them. For anything else, open a device and add a link "connected to".{% if clients_told %} {{ clients_button() }}{% endif %}</p></section>
 {% endif %}
 {% if found.loose %}
 <section class="card card-flush">
   <h2 class="card-title">Not on the map ({{ found.loose|length }})</h2>
-  <p class="empty">Nothing is known about how these devices are connected.{% if editor %} To add one, link it to the device at the other end of its cable.{% endif %}</p>
+  <p class="empty">Nothing is known about how these devices are connected.{% if editor %} To add one, link it to the device at the other end of its cable.{% endif %}{% if clients_told and not clients %} One that UniFi lists as a client is on the map with <strong>Clients</strong> on.{% endif %}</p>
   <table class="table">
     <tbody>
       {% for device in found.loose %}

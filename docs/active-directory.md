@@ -87,8 +87,9 @@ for deleted.
   Management, with **Read**.
 
 If the user loses the right to see an account, group or organisational unit altogether,
-that looks the same as when it was deleted, and it is marked as retired. When it can be
-seen again, it comes back with its history. Many at once wait until someone confirms it.
+that looks the same as when it was deleted: it is shown as missing, and retired after 15 days.
+When it can be seen again, it comes back with its history. Many at once wait until someone
+confirms it.
 
 ## Who sees user accounts
 
@@ -104,8 +105,9 @@ last used. Not read are phone numbers, addresses, pictures, and passwords in any
 
 **Forget people after, in days**, on the source's form, deletes for good what is older
 than that: the history of user accounts, who was a member of which group, and accounts
-that were deleted before then. Left empty, all of it is kept. Backups and
-[exports](exports.md) you made keep what is in them.
+that were deleted before then. A new source has 30 filled in. One that was added before
+0.2.2 keeps what it had. Left empty, all of it is kept. Backups and [exports](exports.md) you
+made keep what is in them.
 
 ## Computers
 
@@ -116,7 +118,8 @@ decides. The machine stays, with what the directory says about it. See
 
 - An account does not prove that a machine exists. A virtual machine that was deleted is
   retired, also when its account is still there.
-- When the account is deleted, the machine stays in service.
+- When the account is deleted, the machine stays in service. What the directory said about it
+  goes after the same 15 days, or as soon as you join the machine to its next account.
 
 ## Group policies
 
@@ -138,8 +141,9 @@ does not sound like one is not recognised.
 
 ## Good to know
 
-- Something that is deleted is marked as retired with a date after two syncs have not
-  found it. Many at once wait until someone confirms it.
+- Something that is deleted is shown as missing, and
+  [retired after 15 days](devices.md#when-something-disappears) with the day it was first missed.
+  The source has a setting for another number of days. Many at once wait until someone confirms it.
 - DNS records made by hand are in the history. The ones that devices register themselves
   are shown as they are now, because they change all the time.
 - When a password was set and when an account was last used are shown as they are now. The

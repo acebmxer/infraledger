@@ -48,6 +48,9 @@ def test_accounts_groups_and_places(found):
     assert found["ad_group", "Newsletter"].fields["group_type"] == "Universal, distribution"
     assert dict(found["ad_group", "IIS_IUSRS"].facts)["Members from outside"] == "IUSR"
     assert found["ad_ou", "Sales, North"].fields["inheritance"] == "Blocked"
+    # What tells an export which groups are of administrators.
+    for name, number in (("Domain Admins", "-512"), ("Administrators", "S-1-5-32-544")):
+        assert dict(found["ad_group", name].facts)["Security ID"].endswith(number)
 
 
 def test_computers_with_their_addresses_and_site(found):

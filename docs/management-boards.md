@@ -65,7 +65,7 @@ Over **Redfish**, as far as the board tells it:
   ports, network and other cards, GPUs, power supplies, the mainboard and the management board.
 - **Links** to the switches that its network cards or an iDRAC hear, also on the
   [network map](network-map.md).
-- **Tables**: health of the disks, volumes, temperatures, fans, versions of the firmware.
+- **Tables**: health of the disks, RAID volumes, temperatures, fans, versions of the firmware.
   These show the last reading and have no history.
 
 Over **IPMI**: maker, model, serial number and asset tag, the mainboard, power supplies and

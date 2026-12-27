@@ -77,6 +77,7 @@ def test_an_account_with_its_groups_options_and_place(domain):
     assert ("managed_by", alice.external_id) in engineers.links
     assert ("member_of", found["ad_group", "Remote"].external_id) in engineers.links
     assert dict(found["ad_group", "Remote"].facts)["Members from outside"] == "Authenticated Users"
+    assert dict(found["ad_group", "Remote"].facts)["Security ID"].startswith("S-1-5-")
     assert engineers.fields["group_type"] == "Global, security"
 
 

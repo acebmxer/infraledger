@@ -220,6 +220,7 @@ _NAMED_TABLES = {
     "DHCP leases",
     "Networks of containers",
     "Other servers on this board",
+    "RAID volumes",
     "Shared folders",
     "VLANs",
     "Virtual machines",
