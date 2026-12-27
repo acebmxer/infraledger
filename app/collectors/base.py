@@ -121,6 +121,9 @@ class Observed:
     # Of a client: "device", the external ID of what it is connected to, its "port" there,
     # and "wireless".
     behind: dict[str, str | bool] = field(default_factory=dict)
+    # It has a name that nobody gave it, so it may only be there for a moment. It is recorded once
+    # it is there at a second reading.
+    passing: bool = False
 
 
 @dataclass
@@ -131,10 +134,14 @@ class Listing:
     # IDs that were there but are not in ``objects``. They are not missing.
     also_present: set[str] = field(default_factory=set)
     # Of a way to read a device: kinds of object that it may not list, so what it told of them
-    # before stays.
+    # before stays. With a colon in it: how the IDs of such objects start.
     unread: set[str] = field(default_factory=set)
+    # Of a way to read a device: how the IDs start of those objects that it listed all of.
+    whole: set[str] = field(default_factory=set)
     # The parts of the source that answered. What belongs to another is left alone.
     scopes: set[str] = field(default_factory=set)
+    # Those that are there and did not answer. All that belongs to them counts as there.
+    silent: set[str] = field(default_factory=set)
     # What went wrong, for people.
     problems: list[str] = field(default_factory=list)
     # About the source itself, for its page.

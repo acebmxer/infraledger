@@ -10,7 +10,7 @@
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml.example)
 [![Platform: Linux](https://img.shields.io/badge/platform-linux-333333?logo=linux&logoColor=white)](#try-it)
-[![Tests](https://img.shields.io/badge/tests-2180%20unit-informational)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-2245%20unit-informational)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/badge/ruff-clean-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 [![Trivy](https://img.shields.io/badge/trivy-scanned-brightgreen)](https://github.com/acebmxer/infraledger/actions/workflows/ci.yml)
 
@@ -19,12 +19,12 @@
 A self-hosted app that documents IT infrastructure by itself and records what
 changes in it, for home labs and small or medium businesses.
 
-It reads Xen Orchestra, Proxmox VE, VMware, Hyper-V, Kubernetes, containers, Active Directory,
-Linux, FreeBSD and Windows machines, the management boards of servers, SNMP devices, network
-equipment, printers, UPS units, cameras, UniFi, TrueNAS and Synology. Some of these have not been
-tried on a real device yet: the [guide](docs) of each says what it was tested with.
+It reads Xen Orchestra, Proxmox VE, VMware, Hyper-V, Kubernetes, the containers of Docker, Podman and
+Incus, Active Directory, Linux, FreeBSD and Windows machines, the management boards of servers, SNMP
+devices, network equipment, printers, UPS units, cameras, UniFi, TrueNAS, Synology and Unraid. Some of
+these have not been tried on a real device yet: the [guide](docs) of each says what it was tested with.
 
-![The overview in the dark theme: how many devices, virtual machines, networks and Active Directory objects are recorded, above the latest changes](docs/images/overview-dark.png)
+![The overview in the dark theme: how many devices, virtual machines, containers, networks and Active Directory objects are recorded, above the latest changes](docs/images/overview-dark.png)
 
 ## What works now
 
@@ -33,12 +33,15 @@ tried on a real device yet: the [guide](docs) of each says what it was tested wi
   [how to set it up](docs/xen-orchestra.md).
 - Read the hosts, virtual machines, storage and networks of [Proxmox VE](docs/proxmox.md) and
   [VMware](docs/vmware.md), and the virtual machines of [Hyper-V](docs/windows.md).
-- Read the nodes of a [Kubernetes](docs/kubernetes.md) cluster and what runs on it, and the
-  [containers](docs/docker.md) of a computer with Docker or Podman.
+- Read the nodes of a [Kubernetes](docs/kubernetes.md) cluster and what runs on it.
+- List all [containers](docs/containers.md) in one place, by computer and Compose project, and record
+  when one is added, removed, updated to another image or opens other ports. They are read over
+  [SSH](docs/ssh.md#containers), the [API of Docker](docs/docker.md), from TrueNAS and Kubernetes, or
+  from [Portainer, Komodo, Dockhand or Arcane](docs/container-managers.md).
 - Read the hardware and system of servers, NAS units, switches, printers, access
   points and other [devices](docs/devices.md) over [SSH](docs/ssh.md),
-  [SNMP](docs/snmp.md) and the APIs of [TrueNAS](docs/truenas.md) and
-  [Synology](docs/synology.md), and switches, routers and
+  [SNMP](docs/snmp.md) and the APIs of [TrueNAS](docs/truenas.md),
+  [Synology](docs/synology.md) and [Unraid](docs/unraid.md), and switches, routers and
   firewalls also with [the commands of their own system](docs/cli.md), their
   [web API](docs/api.md), or [NETCONF and RESTCONF](docs/netconf.md). One device can be read
   in several ways, and what they tell is combined.
@@ -103,7 +106,7 @@ tried on a real device yet: the [guide](docs) of each says what it was tested wi
 Taken with a made-up company: none of the names, addresses and serial numbers are
 real.
 
-![A slide show of nine pages in the dark theme, in the order of the menu: the overview, the racks, the network map, a network discovery, the export, a server, a switch, the storage and a group policy](docs/images/slideshow.gif)
+![A slide show of ten pages in the dark theme, in the order of the menu: the overview, the racks, the network map, a network discovery, the export, a server, a switch, the containers, the storage and a group policy](docs/images/slideshow.gif)
 
 <details>
 <summary>All screenshots</summary>
@@ -138,8 +141,10 @@ real.
 | A server read from its management board | Testing a server that is read over Redfish |
 | ![The page of a Windows server, with its model, serial number, version and tables of ports, disks and roles](docs/images/windows-light.png) | ![The page of a virtual machine of Hyper-V, with its system, address, disk, network card and the server it runs on](docs/images/hyper-v-dark.png) |
 | A Windows server read over WinRM | A virtual machine that runs on it in Hyper-V |
-| ![The source of a Proxmox VE cluster, with its version and backup jobs](docs/images/proxmox-light.png) | ![The source of a Kubernetes cluster, listing what runs on it with its images and addresses](docs/images/kubernetes-dark.png) |
-| A Proxmox VE cluster with its backup jobs | What runs on a Kubernetes cluster |
+| ![The source of a Proxmox VE cluster, with its version and backup jobs](docs/images/proxmox-light.png) | ![The page of a web server that runs on Kubernetes, with its namespace, image and address](docs/images/kubernetes-dark.png) |
+| A Proxmox VE cluster with its backup jobs | Something that runs on a Kubernetes cluster |
+| ![The page of a container, with its project, image and open port, and a history that shows two updates](docs/images/container-light.png) | ![The Containers page, with a section for each computer that lists the project, image and open ports of its containers](docs/images/containers-dark.png) |
+| A container whose image was updated twice, under the same name | All containers, by the computer they run on |
 | ![The page of a printer, with its state, pages printed and what is left in each cartridge](docs/images/printer-light.png) | ![The page of a UPS, with its battery, load and time left on battery](docs/images/ups-dark.png) |
 | A printer read over IPP | A UPS read from Network UPS Tools |
 | ![The form of a network discovery, with its address ranges and three ways to look](docs/images/discovery-form-light.png) | ![The form of a new device, with the ways that fit what was found marked as suggested](docs/images/suggested-ways-dark.png) |

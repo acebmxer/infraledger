@@ -10,6 +10,38 @@ what changes in it.
 
 ## [Unreleased]
 
+### Added
+
+- **All containers are in one place, with a history.** **Containers** in the menu lists them by
+  computer and Compose project, with their image, their open ports and whether they ran at the last
+  reading. Each has a page of its own, and is in the search and in exports. The history tells when one
+  was added or removed, got another image or opened other ports. An update is one line with the old and
+  the new image, also when the name stays `latest`. Starting and stopping is not in the history. One
+  that is gone is retired at the next complete reading, not after 15 days as other things are, and a
+  computer that does not answer removes nothing. See [the guide](docs/containers.md) (#51).
+- **Containers are read [over SSH](docs/ssh.md#containers)**, those of Docker, Podman and Incus, with a
+  rule for `sudo` that allows a few fixed commands and nothing else. Also those that belong to a single
+  user in Podman (#51).
+- **Containers are read from [Portainer, Komodo, Dockhand and Arcane](docs/container-managers.md)**,
+  for all their computers with one key. The free editions of Portainer and Dockhand have no key that
+  may only read all of them, and the page to add one says what that means (#51).
+- **[Unraid](docs/unraid.md) over its own API**: the system, its hardware and its containers. Not yet
+  tried on a real one (#51).
+- **[Docker on Windows](docs/windows.md#docker-on-windows).** It needs an administrator, so it is a way
+  of its own with its own login. Not yet tried on a real Windows (#51).
+
+### Changed
+
+- **What runs on Kubernetes, the apps of TrueNAS and the containers of the Docker API are assets now**,
+  each with its history. They were only a table on the page of the source or computer. They appear
+  under **Containers** after the next reading (#51).
+- **The [guide for the Docker API](docs/docker.md) uses another proxy**, `wollomatic/socket-proxy`,
+  which answers only the server that InfraLedger runs on and only the questions that it asks. The one
+  from before keeps working, but it answers everyone who can reach it, and gives out the settings and
+  logs of every container, which can have passwords in them. Replace it (#51).
+- **The database cannot be used by an older version after this update.** Make a
+  [backup](docs/backup.md) first (#51).
+
 ## [0.2.2] - 2026-12-26
 
 **The PDF is a report to keep, the network map can show clients, a source can be removed without

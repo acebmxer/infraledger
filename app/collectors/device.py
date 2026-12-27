@@ -19,7 +19,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from app.collectors import cli_systems, security
+from app.collectors import cli_systems, containers, security
 from app.collectors.api_systems import System
 from app.collectors.base import (
     CollectorError,
@@ -90,6 +90,10 @@ def read(client: Client) -> Listing:
     listing = Listing(scopes={""})
     told: list[tuple[Line, Observed]] = []
     several = sum(bool(line.open or line.waits) for line in client.lines) > 1
+    # What was listed whole this time, and the containers that a way told of before and could not
+    # list now.
+    whole: set[str] = set()
+    old: dict[str, set[str]] = {}
 
     def problem(line: Line, words: str) -> None:
         listing.problems.append(f"{WAYS[line.way].label}: {words}" if several else words)
@@ -108,16 +112,25 @@ def read(client: Client) -> Listing:
             problem(line, outcome.error)
             listing.complete = False
             continue
-        outcome.said = found.objects + [
-            one for one in line.before if one.kind in found.unread and one.external_id != SELF
+        listed = {SELF, *(one.external_id for one in found.objects)}
+        earlier = [
+            one
+            for one in line.before
+            if one.external_id not in listed and _among(one, found.unread)
         ]
+        outcome.said = found.objects + earlier
+        whole |= found.whole
         listing.complete &= found.complete
+        old[line.way] = {one.external_id for one in earlier if one.kind == containers.KIND}
         for words in found.problems:
             problem(line, words)
     if not any(outcome.said for outcome in listing.ways.values()):
         failed = CollectorError(" ".join(listing.problems) or "It has no way to be read.")
         failed.ways = listing.ways
         raise failed
+    for line in client.lines:
+        if any(not _starts(name, whole) for name in old.get(line.way, ())):
+            problem(line, "Not all containers could be listed, so what was there before stays.")
 
     # A fresh reading decides which device this is.
     fresh = {way for way, outcome in listing.ways.items() if outcome.said}
@@ -148,14 +161,47 @@ def read(client: Client) -> Listing:
         pools |= pools_in(outcome.said or line.before)
         for one in outcome.said or line.before:
             if one.external_id != SELF:
-                if line.way in fresh:
+                if one.kind == containers.KIND and (
+                    line.way not in fresh or one.external_id in old[line.way]
+                ):
+                    # Unless another way lists these now, and so knows whether it is still there.
+                    if not _starts(one.external_id, whole):
+                        listing.also_present.add(one.external_id)
+                elif line.way in fresh:
                     first = others.get(one.external_id)
                     others[one.external_id] = _more(first, one) if first else one
                 else:
                     listing.also_present.add(one.external_id)
     told.sort(key=lambda pair: client.lines.index(pair[0]))
-    listing.objects = [combine([one for _, one in told], pools), *others.values()]
+    main = combine([one for _, one in told], pools)
+    listing.objects = [main, *_on_it(main, others.values())]
     return listing
+
+
+def _starts(external_id: str, what: set[str]) -> bool:
+    """Whether this is one of those whose ID starts like one of these."""
+    return any(":" in start and external_id.startswith(start) for start in what)
+
+
+def _among(one: Observed, what: set[str]) -> bool:
+    """The same, or it is of one of these kinds."""
+    return one.kind in what or _starts(one.external_id, what)
+
+
+def _on_it(main: Observed, others: Iterable[Observed]) -> list[Observed]:
+    """What else the device told of, with each container linked to it. The containers of an app
+    of TrueNAS are left out: the app stands for them."""
+    others = list(others)
+    apps = {f"ix-{one.name}" for one in others if one.external_id.startswith(containers.APP)}
+    found = []
+    for one in others:
+        if one.kind == containers.KIND:
+            if one.fields.get("project") in apps:
+                continue
+            fields = one.fields | {"computer": main.fields.get("name") or main.name}
+            one = replace(one, fields=fields, links=one.links | {("runs_on", SELF)})
+        found.append(one)
+    return found
 
 
 def _main(objects: list[Observed]) -> Observed | None:
@@ -201,6 +247,7 @@ def _more(first: Observed, other: Observed) -> Observed:
         facts=list(facts.items()),
         tables=[*first.tables, *(one for one in other.tables if one.title not in titles)],
         identifiers=first.identifiers | other.identifiers,
+        keep_fields={key for key in first.keep_fields | other.keep_fields if key not in fields},
     )
 
 
@@ -636,12 +683,18 @@ class Origin:
     how: tuple[tuple[str, str], ...] = ()
 
 
+def lists_containers(objects: Iterable[Observed]) -> bool:
+    return any(one.kind == containers.KIND for one in objects)
+
+
 def origins(
-    told: list[tuple[str, Observed, bool]], pools: Mapping[str, str] | None = None
+    told: list[tuple[str, Observed, bool]],
+    pools: Mapping[str, str] | None = None,
+    boxes: str = "",
 ) -> list[Origin]:
     """Where each detail comes from. ``told`` has (way, what it told, whether it told that at
     the last reading), the best way first. ``pools`` has the storage that is listed by itself,
-    with the best way that tells it."""
+    with the best way that tells it. ``boxes``: the best way that tells its containers."""
     if not told:
         return []
     pools = pools or {}
@@ -674,16 +727,20 @@ def origins(
             if not how:
                 how.append(("this device does not offer it", ""))
             found.append(Origin(detail.label, how=tuple(how)))
-    return found + _more_origins(told, pools)
+    return found + _more_origins(told, pools, boxes)
 
 
-def _more_origins(told: list[tuple[str, Observed, bool]], pools: Mapping[str, str]) -> list[Origin]:
+def _more_origins(
+    told: list[tuple[str, Observed, bool]], pools: Mapping[str, str], boxes: str
+) -> list[Origin]:
     """The other lists, and the single facts that a further way adds to those of the first."""
     more: dict[str, int] = {}
     covered = _COVERED_TABLES | ({"Storage pools"} if pools else set())
     for number, (way, one, _) in enumerate(told):
         if way in pools.values():
             more.setdefault("Storage", number)
+        if way == boxes:
+            more["Containers"] = number
         for table in one.tables:
             if table.rows and table.title not in covered:
                 more.setdefault(table.title, number)
@@ -714,6 +771,7 @@ def check(client: Client) -> tuple[list[WayCheck], list[Origin]]:
     """Every way that is set up, tried now, and what they tell together."""
     checks, told = [], []
     pools: dict[str, str] = {}
+    boxes = ""
     for line in client.lines:
         if line.open is None:
             continue
@@ -736,11 +794,13 @@ def check(client: Client) -> tuple[list[WayCheck], list[Origin]]:
         if listing and (one := _main(listing.objects)):
             told.append((line.way, one, True))
             pools = dict.fromkeys(pools_in(listing.objects), line.way) | pools
+            if lists_containers(listing.objects):
+                boxes = boxes or line.way
     if told and any(_different(told[0][1], one) for _, one, _ in told[1:]):
         for other in checks[1:]:
             other.error = other.error or "Another device answers here than in the first way."
         told = told[:1]
-    return checks, origins(told, pools)
+    return checks, origins(told, pools, boxes)
 
 
 def broken_off(lines: Iterable[Line], exc: CollectorError) -> list[WayCheck]:

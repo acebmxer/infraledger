@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% from "_parts.html" import kind_badge, pager, source_link, status_badge, table_close, table_half, table_open %}
+{% from "_parts.html" import container_cells, container_head, kind_badge, pager, source_link, status_badge, table_close, table_half, table_open %}
 {% block title %}{{ kinds[chosen.kind].plural if chosen.kind else "All assets" }}{% endblock %}
 {% block buttons %}
 <div class="button-row">
   {% if found.rows and caller.may("editor") %}<a class="btn" href="/export?{{ {"what": "kind:" ~ chosen.kind if chosen.kind else "all", "status": chosen.status, "q": chosen.q}|urlencode }}">Export</a>{% endif %}
-  {% if caller.may("editor") and not (chosen.kind and kinds[chosen.kind].directory) %}<a class="btn btn-primary" href="/assets/new{% if chosen.kind %}?kind={{ chosen.kind }}{% endif %}">Add {{ "a " ~ kinds[chosen.kind].label|lower if chosen.kind and chosen.kind != "storage" else ("storage" if chosen.kind else "an asset") }}</a>{% endif %}
+  {% if caller.may("editor") and (not chosen.kind or kinds[chosen.kind].by_hand) %}<a class="btn btn-primary" href="/assets/new{% if chosen.kind %}?kind={{ chosen.kind }}{% endif %}">Add {{ "a " ~ kinds[chosen.kind].label|lower if chosen.kind and chosen.kind != "storage" else ("storage" if chosen.kind else "an asset") }}</a>{% endif %}
 </div>
 {% endblock %}
 {% block content %}
@@ -18,7 +18,19 @@
   </label>
   <button type="submit" class="btn">Show</button>
 </form>
-{% for source, rows in sections or [(none, [])] %}
+{% for group in computers %}
+<section class="card card-flush">
+  <h2 class="card-title"><span>{% if group.computer %}On <a href="/assets/{{ group.computer.id }}">{{ group.name }}</a>{% elif group.name %}On {{ group.name }}{% else %}It is not known what these run on{% endif %} ({{ group.rows|length }})</span></h2>
+  {% set head %}{{ container_head() }}<th>Status</th>{% endset %}
+  {{ table_open(head, "container") }}
+      {% for asset in group.rows %}
+      {{ table_half(loop, head) }}
+      <tr>{{ container_cells(asset, states) }}<td>{{ status_badge(asset) }}</td></tr>
+      {% endfor %}
+  {{ table_close(group.rows, head) }}
+</section>
+{% endfor %}
+{% for source, rows in ([] if computers else sections or [(none, [])]) %}
 <section class="card card-flush">
   {% if rows %}
   {% if sectioned %}<h2 class="card-title"><span>{% if source %}Reported by {{ source_link(source) }}{% else %}Added by hand{% endif %} ({{ rows|length }})</span></h2>{% endif %}

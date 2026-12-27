@@ -28,6 +28,7 @@ PAPERS = ("A4", "Letter")
 _COLUMNS = {
     "device": ("device_type", "manufacturer", "model", "serial_number", "ip_address"),
     "vm": ("os", "cpus", "memory", "disk", "ip_address"),
+    "container": ("computer", "project", "image", "open_ports"),
     "network": ("vlan", "subnet", "gateway"),
     "storage": ("storage_type", "capacity", "address"),
     "rack": ("height", "location", "manufacturer", "model"),

@@ -17,18 +17,20 @@ The ways so far:
   to ask for data.
 - **[TrueNAS API](truenas.md)**, for a TrueNAS, with an API key.
 - **[Synology API](synology.md)**, for a Synology NAS.
+- **[Unraid API](unraid.md)**, for an Unraid server.
 - **[Redfish and IPMI](management-boards.md)**, for the management board of a server, such as
   an iDRAC or iLO, which answers also while the server is off.
 - **[SNMP](snmp.md)**, for switches, access points, printers, power units and most other
   network devices, and for many servers and NAS units too.
 - **[IPP](printers.md)**, for printers, with what is left of the ink or toner.
 - **[ONVIF](cameras.md)**, for cameras and video recorders.
-- **[Docker API](docker.md)**, for the containers of a computer with Docker or Podman.
+- **[Docker API](docker.md)**, for the [containers](containers.md) of a computer with Docker or Podman.
+- **[Docker over WinRM](windows.md#docker-on-windows)**, for the containers of a Windows computer.
 
 Some systems know many devices at once, and are a source of their own, instead or as well: a
 [UniFi](unifi.md) console, [Xen Orchestra](xen-orchestra.md), [Proxmox VE](proxmox.md),
-[VMware](vmware.md), [Kubernetes](kubernetes.md), and a server that looks after
-[UPS units](ups.md).
+[VMware](vmware.md), [Kubernetes](kubernetes.md), [Portainer, Komodo, Dockhand and
+Arcane](container-managers.md), and a server that looks after [UPS units](ups.md).
 
 ## Add a device
 
@@ -51,9 +53,9 @@ A way can be added later, or taken away: open the source and choose **Edit**.
 ## How it becomes one record
 
 - Each detail comes from the best way that has it, in this order: SSH, WinRM, the TrueNAS API,
-  the Synology API, Redfish, IPMI, SNMP, IPP, ONVIF, the web API, NETCONF, RESTCONF, the SSH command line, the
-  Docker API. What the first lacks, such as a serial number that only root may read, comes from
-  the next.
+  the Synology API, the Unraid API, Redfish, IPMI, SNMP, IPP, ONVIF, the web API, NETCONF, RESTCONF, the
+  SSH command line, the Docker API, Docker over WinRM. What the first lacks, such as a serial number
+  that only root may read, comes from the next.
 - Nothing is there twice. A further way only adds what the ones before it cannot tell, such as
   the description of a port or the pool of a disk. The page of the source lists what comes from
   where.
@@ -82,10 +84,12 @@ What a source no longer lists is not retired at once, because it may come back.
 - When more than three things are missing at once, and more than a fifth of everything from that
   source, they wait until someone confirms it. That looks more like lost permissions.
 - A device with a source of its own is never retired by itself, because one that does not answer may
-  just be off. Its storage, networks and virtual machines are.
+  just be off. Its storage, networks, virtual machines and containers are.
 - When another device answers at its address, the old one waits until someone says whether it is
   gone.
 - Only a reading that was complete counts. What another source still sees stays in service.
+- A [container](containers.md#when-one-is-gone) does not wait: it is retired at the first complete
+  reading that does not list it, however many go at once.
 - If it comes back, it is put back in service with a second period.
 
 ## Remove a source

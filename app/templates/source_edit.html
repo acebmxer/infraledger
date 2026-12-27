@@ -12,6 +12,9 @@
 {% if login_kinds and not logins %}
 <p class="alert alert-warn">First store what InfraLedger signs in with: {% for key, words in login_kinds.items() %}{% if not loop.first %} or {% endif %}<a href="/logins/new?kind={{ key }}">{{ words }}</a>{% endfor %}. Then come back here.</p>
 {% endif %}
+{% if kind.warning %}
+<p class="alert alert-warn">{{ kind.warning }} <a href="{{ guide }}">More about this</a></p>
+{% endif %}
 {% if kind_key == "discovery" %}
 <p class="alert alert-warn">Trying every address looks like an attack to a network that watches for one. A firewall that uses decoy addresses, such as UniFi with Device Guard, can cut this server off from the network as soon as the first search starts. Exclude this server there first, or choose the way of looking that tries no address. <a href="{{ guide }}">More about this</a></p>
 {% endif %}
@@ -84,7 +87,7 @@
   <div class="field">
     <label for="f_days">Retire what is missing after, in days</label>
     <input id="f_days" name="retire_devices_after_days" type="text" value="{{ filled.get('retire_devices_after_days', '') }}" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="{{ retire_days }}">
-    <p class="hint">{% if kind.single %}Counts for its storage, networks and virtual machines, once they are no longer listed. The device itself is only retired by hand.{% else %}Counts for everything that is no longer listed.{% if kind.live %} What it reports as deleted is retired at once.{% endif %}{% endif %} Left empty: {{ retire_days }} days.</p>
+    <p class="hint">{% if kind.single %}Counts for its storage, networks and virtual machines, once they are no longer listed. Its containers are retired as soon as a complete reading lacks them. The device itself is only retired by hand.{% else %}Counts for everything that is no longer listed.{% if kind.live %} What it reports as deleted is retired at once.{% endif %}{% endif %} Left empty: {{ retire_days }} days.</p>
   </div>
   {% endif %}
   {% if kind.people %}
@@ -112,6 +115,7 @@
   <fieldset class="stack">
     <legend>{{ way.label }}{% if key in suggested %}<span class="badge badge-ok">Suggested</span>{% endif %}</legend>
     <p class="hint">{{ way.hint }} <a href="https://github.com/acebmxer/infraledger/blob/dev/docs/{{ way.guide }}">How to set it up</a></p>
+    {% if way.warning %}<p class="alert alert-warn">{{ way.warning }}</p>{% endif %}
     {% if key in choices %}
     <label for="f_{{ key }}_system">System</label>
     <select id="f_{{ key }}_system" name="{{ key }}_system">

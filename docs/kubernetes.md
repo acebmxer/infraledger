@@ -87,9 +87,10 @@ As an admin:
 
 - **Nodes**, each an asset of its own: system, memory, address, role in the cluster, version, and
   the pods on it.
-- **What runs on it**, on the source's page: deployments, stateful sets, daemon sets and cron
-  jobs, with their images, how many are ready, and where a service or ingress makes them
-  reachable. These do not become assets, because they come and go.
+- **What runs on it**, under [Containers](containers.md): deployments, stateful sets, daemon sets and
+  cron jobs, each with a page and a history of its own. They have their images, their namespace, how
+  many are ready, and where a service or ingress makes them reachable. Single pods are not recorded,
+  because they come and go by themselves.
 
 ## Nodes that are virtual machines
 
@@ -104,3 +105,5 @@ itself over [SSH](ssh.md).
 **Nodes** that are no longer listed are shown as missing, and
 [retired after 15 days](devices.md#when-something-disappears). The source has a setting for
 another number of days. A small one is useful for a cluster that adds and removes nodes by itself.
+
+**What runs on it** is [retired at the next complete reading](containers.md#when-one-is-gone).

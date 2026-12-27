@@ -2,7 +2,8 @@
 
 WinRM is how Windows is managed over the network. InfraLedger uses it to ask Windows what it
 knows about the computer, its hardware and its network. It starts no programs or scripts there
-and changes nothing.
+and changes nothing. Only [Docker on Windows](#docker-on-windows) is another matter, and has a login of
+its own.
 
 Tested with Windows Server 2022, alone and with virtual machines of Hyper-V that were off. Not
 yet tried on Windows 10 or 11, on a member of a domain, or with virtual machines that run.
@@ -148,6 +149,23 @@ Windows changes some things by itself, and those are left out: the tasks of its 
 licence, the time of day of its other tasks, and the copies of services that it makes for each
 person who signs in. The lists of services and tasks also show the name of the account that each
 runs as, to everyone who may see the computer.
+
+## Docker on Windows
+
+Windows does not know which containers Docker runs, so InfraLedger has to start the program `docker` on
+that computer, with two commands that only list. **Windows lets only an administrator do that.** Whoever
+steals this login can do anything on that computer. It is therefore a way of its own, which you only turn
+on where you want it. The login that may only read, above, stays as it is.
+
+**This has not been tried on a real Windows yet.** When it does not work on yours,
+[send a sample](devices.md#send-a-sample).
+
+1. **Stored logins > Add a login**, kind **Username and password**: a local administrator, or an account
+   of the domain that is one on this computer.
+2. On the page of the source, choose **Edit**, and that login under **Docker over WinRM**.
+
+The [containers](containers.md) of Docker Desktop are only there while someone is signed in, because
+Docker Desktop itself only runs then.
 
 ## Is it safe on port 5985?
 

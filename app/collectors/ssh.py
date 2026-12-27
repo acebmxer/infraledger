@@ -2,8 +2,8 @@
 
 One source is one computer. Only the commands listed here are ever run, each of which
 only reads. Serial numbers of the computer and its memory modules, what disks say of
-their health, and the settings of SSH, the firewall and sudo are for root alone; a rule for
-sudo can allow exactly those (docs/ssh.md).
+their health, the settings of SSH, the firewall and sudo, and its containers are for root alone;
+a rule for sudo can allow exactly those (docs/ssh.md).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from typing import Any
 
 import asyncssh
 
-from app.collectors import leases, products, recorder, security, setup, zfs
+from app.collectors import leases, products, recorder, security, setup, ssh_containers, zfs
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused, Table
 from app.collectors.networks import Port, networks
 from app.collectors.tls import NotTrusted
@@ -307,6 +307,14 @@ class Client:
                     plain = await self._run(line, f"{_SECURITY.line} 2>&1")
                     answers.given["readable"] = plain
                 recorder.note(_SECURITY.line, "")
+                if name == "Linux":
+
+                    async def run(command: str) -> ssh_containers.Said:
+                        found = await self._run(line, command)
+                        recorder.note(command, "")
+                        return found.out, found.status
+
+                    answers.containers = await ssh_containers.read(run)
                 for disk in answers.disk_names():
                     answers.smart[disk] = await self._as_root(line, _SMART.format(disk))
                     recorder.note(_SMART.format(disk), answers.smart[disk].out)
@@ -367,6 +375,7 @@ class _Answers:
         self.system = system
         self.given: dict[str, _Answer] = {}
         self.smart: dict[str, _Answer] = {}
+        self.containers = ssh_containers.Containers()
 
     def __getitem__(self, key: str) -> _Answer:
         return self.given.get(key, _Answer("", _FAILED))
@@ -451,6 +460,7 @@ def describe(line: str) -> HostKey:
 # ---- what the button "Test connection" shows ----
 
 _NOT_ALLOWED = "not permitted, or the program is missing: see the guide"
+_CLOSED = "not permitted, or it is not running: see the guide"
 
 
 def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
@@ -488,6 +498,9 @@ def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
         if answers.smart:
             told = sum(bool(computer.health(name)) for name in answers.smart)
             found.append(("Health of disks", told or None, "" if told else _NOT_ALLOWED))
+    for one in answers.containers.told:
+        there = one.found is not None
+        found.append((one.what, len(one.found or ()) if there else None, "" if there else _CLOSED))
     return found, None
 
 
@@ -495,13 +508,18 @@ def read(client: Client) -> Listing:
     answers = client.fetch()
     listing = Listing(scopes={""})
     computer = _Computer(answers)
-    listing.objects.append(computer.observe())
+    one = computer.observe()
+    if hidden := answers.containers.hidden():
+        words = f"{hidden}. The guide for SSH says how to allow it"
+        one.facts.append(("Containers that could not be listed", words))
+    listing.objects.append(one)
     if not computer.contained:
         if answers["pools"].status:
             listing.problems.append("Storage pools: the command failed.")
             listing.complete = False
         listing.objects += computer.pools()
     listing.objects += computer.networks()
+    answers.containers.put_in(listing)
     for key, what in (("nics", "Network ports"), ("disks", "Disks")):
         # Some small systems have no lsblk at all; that is not a failure.
         if answers[key].status not in (0, _FAILED) or (key == "nics" and not answers[key].lines):

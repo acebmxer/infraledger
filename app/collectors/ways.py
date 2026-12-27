@@ -31,6 +31,8 @@ from app.collectors import (
     ssh,
     synology,
     truenas,
+    unraid,
+    windows_docker,
     winrm,
 )
 from app.collectors.api_systems import SYSTEMS, System
@@ -71,6 +73,8 @@ class Way:
     open: bool = False
     # Asked of the management board of a server, which mostly has an address of its own.
     board: bool = False
+    # What an admin has to know before storing such a login, when it can do more than read.
+    warning: str = ""
 
     def usual_port(self, choice: str = "") -> int:
         return self.choices[choice].port if choice in self.choices else self.port
@@ -196,6 +200,27 @@ WAYS = {
         proof="certificate",
         system="DSM",
         makers=("synology",),
+    ),
+    "unraid": Way(
+        "Unraid API",
+        unraid,
+        ("token",),
+        443,
+        "unraid.md",
+        258,
+        "For an Unraid server, with its containers, over its own API and HTTPS. A key with the "
+        "role Viewer.",
+        {
+            "model": "",
+            "serial": "",
+            "os": "",
+            "processors": "",
+            "memory": "",
+            "ports": "",
+            "addresses": "",
+        },
+        proof="certificate",
+        system="Unraid",
     ),
     "redfish": Way(
         "Redfish",
@@ -362,5 +387,19 @@ WAYS = {
         proof="certificate",
         computers=True,
         open=True,
+    ),
+    "windows_docker": Way(
+        "Docker over WinRM",
+        windows_docker,
+        ("password",),
+        5985,
+        "windows.md",
+        365,
+        "For the containers of Windows with Docker. It is the only way that starts a program "
+        "there: docker, to list them. Use port 5986 for HTTPS.",
+        proof="certificate",
+        system="Windows",
+        warning="Windows lets only an administrator do this. InfraLedger only reads, but whoever "
+        "steals this login can do anything on that computer.",
     ),
 }

@@ -2,7 +2,7 @@
 
 InfraLedger signs in to a computer with SSH and reads its hardware, disks, ZFS pools,
 network ports, addresses, [networks](devices.md#networks), operating system, installed
-packages, [local accounts](#local-accounts) and [how it is set up](#services-startup-disks-jobs-and-network-settings).
+packages, [containers](#containers), [local accounts](#local-accounts) and [how it is set up](#services-startup-disks-jobs-and-network-settings).
 It runs a fixed list of commands that only read, and changes nothing.
 
 Tested with Debian 13, Fedora 45, Alpine 3.25, TrueNAS 27.0.1 with its ZFS pools, and XCP-ng
@@ -109,6 +109,54 @@ As an admin:
    another one, reading stops until an admin has looked at it.
 4. The page then lists what can be read, and what would give the rest.
 
+## Containers
+
+InfraLedger can list the [containers](containers.md) of Docker, Podman and Incus on a Linux computer.
+Who may use those programs can do anything on it, so **do not** put the user `infraledger` in the group
+`docker` or `incus-admin`. A rule for `sudo` allows exactly the commands that list the containers.
+
+Tested with Docker 26.1 and 29.10, Podman 5.4 and Incus 6.0.4.
+
+This shows where the programs are:
+
+```bash
+command -v docker podman incus
+```
+
+Then run `visudo -f /etc/sudoers.d/infraledger-containers` as root and paste this:
+
+```
+Cmnd_Alias INFRALEDGER_DOCKER = \
+  /usr/bin/docker ps --all --no-trunc --format {{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Ports}}|{{.CreatedAt}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.oneoff"}}|{{.Label "com.docker.swarm.task.name"}}|{{.Label "io.kubernetes.pod.name"}}, \
+  /usr/bin/docker image ls --all --digests --no-trunc --format {{.ID}}|{{.Repository}}\:{{.Tag}}|{{.Digest}}
+Cmnd_Alias INFRALEDGER_PODMAN = \
+  /usr/bin/podman ps --all --no-trunc --format {{.ID}}|{{.Names}}|{{.Image}}|{{.ImageID}}|{{.State}}|{{.Ports}}|{{.CreatedAt}}|{{.PodName}}|{{.IsInfra}}|{{.Label "com.docker.compose.project"}}|{{.Label "io.podman.compose.project"}}|{{.Label "com.docker.compose.oneoff"}}
+Cmnd_Alias INFRALEDGER_INCUS = \
+  /usr/bin/incus --force-local list --all-projects --format csv --columns nstec\,volatile.uuid\,image.os\,image.release\,volatile.base_image
+infraledger ALL=(root) NOPASSWD: INFRALEDGER_DOCKER, INFRALEDGER_PODMAN, INFRALEDGER_INCUS
+```
+
+Keep the commands word for word. When a program is in another folder, change only the path in front of
+its command. Programs that you do not have can stay in the list.
+
+**Containers of a single user in Podman** are only seen as that user. For someone called `alice`, add
+this line below the others, and one more for each other user:
+
+```
+infraledger ALL=(alice) NOPASSWD: INFRALEDGER_PODMAN
+```
+
+They are read while something of that user runs. `loginctl enable-linger alice` makes that always so,
+which containers that start with the computer need anyway.
+
+**Test connection** on the page of the source then says how many each program lists. Without the rule,
+the page of the computer says which containers could not be listed.
+
+- With a login as root, no rule is needed.
+- On a Synology, Docker is `/usr/local/bin/docker`. On a QNAP it is in the folder of Container
+  Station, such as `/share/CACHEDEV1_DATA/.qpkg/container-station/bin/docker`. Not yet tried on either.
+- Virtual machines of Incus are not listed.
+
 ## Local accounts
 
 The page of a computer lists the user accounts that it keeps itself, each with its rights,
@@ -204,5 +252,5 @@ kernel of its own, so these are not recorded for one.
   [locks and alarms](devices.md#locks-and-alarms).
 - When another computer answers at the same address, it is recorded as a new one.
   The old one waits on the source's page until someone says whether it is gone.
-- A container is recorded as a virtual machine, without the disks and serial
-  numbers of the computer it runs on.
+- When you sign in to a container itself, such as one of Proxmox VE, it is recorded as a virtual
+  machine, without the disks and serial numbers of the computer it runs on.

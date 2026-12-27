@@ -12,7 +12,7 @@ import re
 from collections import defaultdict
 from typing import Any
 
-from app.collectors import web
+from app.collectors import containers, web
 from app.collectors.base import CollectorError, Listing, Observed, Refused, Table
 from app.collectors.values import id_orders, size_text, text
 from app.collectors.web import Unavailable
@@ -122,8 +122,11 @@ def read(client: Client) -> Listing:
     for key, (what, path) in _EXTRA.items():
         try:
             rows[key] = client.all(path)
+            listing.scopes.add(key)
         except Unavailable as exc:
             rows[key] = []
+            # What it listed of these before is not gone.
+            listing.silent.add(key)
             listing.problems.append(f"{what}: {exc}.")
     try:
         version = text(client.get("/version").get("gitVersion"))
@@ -137,8 +140,12 @@ def read(client: Client) -> Listing:
         if name:
             listing.objects.append(_node(name, node, pods[name]))
     reached = _reached(rows["services"], rows["ingresses"])
-    for key, kind in _KINDS.items():
-        listing.objects += [_workload(kind, row, reached) for row in rows[key]]
+    hidden = {"open_ports"} if listing.silent & {"services", "ingresses"} else set()
+    for key in _KINDS:
+        found = [_workload(key, row, reached, rows["pods"]) for row in rows[key]]
+        for one in found:
+            one.keep_fields |= hidden
+        listing.objects += found
     running = sum(_dict(pod.get("status")).get("phase") == "Running" for pod in rows["pods"])
     listing.status = {
         "version": version,
@@ -224,7 +231,7 @@ def _node(name: str, row: Row, pods: list[Row]) -> Observed:
 
 def _images(pod: Row) -> str:
     boxes = _list(_dict(pod.get("spec")).get("containers"))
-    return ", ".join(dict.fromkeys(text(one.get("image")).split("@")[0] for one in boxes))
+    return ", ".join(dict.fromkeys(containers.image_name(text(one.get("image"))) for one in boxes))
 
 
 def _reached(services: list[Row], ingresses: list[Row]) -> list[tuple[str, Row, list[str]]]:
@@ -249,7 +256,32 @@ def _reached(services: list[Row], ingresses: list[Row]) -> list[tuple[str, Row, 
     return found
 
 
-def _workload(kind: str, row: Row, reached: list[tuple[str, Row, list[str]]]) -> Observed:
+def _digests(space: str, wanted: Row, pods: list[Row]) -> str:
+    """The images that really run, by the newest of these pods that has started: a name such as
+    "latest" stays the same while what it stands for does not."""
+    own = [
+        pod
+        for pod in pods
+        if _space(pod) == space
+        and wanted.items() <= _dict(_dict(pod.get("metadata")).get("labels")).items()
+    ]
+    own.sort(key=lambda pod: text(_dict(pod.get("metadata")).get("creationTimestamp")))
+    for pod in reversed(own):
+        boxes = _list(_dict(pod.get("status")).get("containerStatuses"))
+        boxes.sort(key=lambda box: text(box.get("name")))
+        ids = [
+            containers.image_id(text(box.get("imageID")).rpartition("@")[2].rpartition("//")[2])
+            for box in boxes
+        ]
+        if ids and all(ids):
+            return ", ".join(dict.fromkeys(ids))
+    return ""
+
+
+def _workload(
+    key: str, row: Row, reached: list[tuple[str, Row, list[str]]], pods: list[Row]
+) -> Observed:
+    kind = _KINDS[key]
     spec, status = _dict(row.get("spec")), _dict(row.get("status"))
     name, space = _name(row), _space(row)
     template = _dict(spec.get("template"))
@@ -267,12 +299,22 @@ def _workload(kind: str, row: Row, reached: list[tuple[str, Row, list[str]]]) ->
         if where == space and wanted.items() <= labels.items()
         for place in at
     ]
-    found = Observed(f"{kind}:{space}/{name}", "workload", name)
-    found.facts = [
-        ("Kind", kind),
-        ("Namespace", space),
-        ("Ready", ready),
-        ("Images", _images(template)),
-        ("Reached at", ", ".join(dict.fromkeys(places))),
-    ]
+    found = Observed(f"{kind}:{space}/{name}", containers.KIND, name, scope=key)
+    wanted = _dict(_dict(spec.get("selector")).get("matchLabels"))
+    digests = _digests(space, wanted, pods) if wanted else ""
+    found.fields = {
+        "name": name,
+        "container_type": kind,
+        "project": space,
+        "image": _images(template),
+        "image_id": digests,
+        "open_ports": ", ".join(dict.fromkeys(places)),
+    }
+    if not digests:
+        found.keep_fields.add("image_id")
+    about = _dict(row.get("metadata"))
+    if ident := text(about.get("uid")):
+        found.identifiers.add(("container", ident))
+    found.installed = containers.day_in(text(about.get("creationTimestamp")))
+    found.facts = [("Schedule" if kind == "Cron job" else "Ready", ready)]
     return found

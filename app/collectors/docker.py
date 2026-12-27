@@ -8,10 +8,10 @@ often in that.
 
 from __future__ import annotations
 
-import datetime as dt
 from collections.abc import Mapping
 from typing import Any
 
+from app.collectors import containers
 from app.collectors.api import NotThere, Talk
 from app.collectors.base import CollectorError, Listing, Observed, Table
 from app.collectors.values import size_text, text
@@ -58,7 +58,7 @@ class Client:
             except Unavailable as exc:
                 raise CollectorError(
                     f"{self.where} does not answer as Docker does: {exc}. Check the port, and "
-                    "that the proxy allows INFO."
+                    "that the proxy allows INFO and the address of this server."
                 ) from exc
             finally:
                 web.close()
@@ -104,7 +104,12 @@ def check(client: Client) -> tuple[list[tuple[str, int | None, str]], None]:
 
 def read(client: Client) -> Listing:
     found = client.fetch()
+    prefix = containers.PODMAN if _podman(found["info"]) else containers.DOCKER
+    boxes = [containers.of_docker(row) for row in found.get("containers", [])]
     listing = Listing([_observe(client.host, found)], scopes={""})
+    listing.objects += containers.observe(boxes, prefix)
+    # Without them, what was there before stays.
+    (listing.whole if "containers" in found else listing.unread).add(prefix)
     # Without its containers it is not worth much, while the rest only adds to them.
     listing.problems = [
         f"{what}: {why}." for what, why in client.failed.items() if what == "Containers"
@@ -117,33 +122,17 @@ def read(client: Client) -> Listing:
 
 
 def _day(value: object) -> str:
-    try:
-        return dt.datetime.fromtimestamp(value, dt.UTC).date().isoformat()
-    except (TypeError, ValueError, OverflowError, OSError):
-        return ""
+    return str(containers.day(value) or "")
 
 
-def _image(row: dict[str, Any]) -> str:
-    name = text(row.get("Image"))
-    # Of an image that has another name by now, only the ID is left.
-    return name.removeprefix("sha256:")[:12] if name.startswith("sha256:") else name.split("@")[0]
-
-
-def _ports(row: dict[str, Any]) -> str:
-    """Those that can be reached from outside."""
-    found = set()
-    for port in row.get("Ports") or []:
-        if port.get("PublicPort"):
-            inside = f"{port.get('PrivatePort')}/{port.get('Type', 'tcp')}"
-            found.add((port["PublicPort"], f"{port['PublicPort']} to {inside}"))
-    return ", ".join(words for _, words in sorted(found))
+def _podman(info: dict[str, Any]) -> bool:
+    return "podman" in str(info.get("ServerVersion", "")).lower() or "BuildahVersion" in info
 
 
 def _observe(host: str, found: dict[str, Any]) -> Observed:
     info = found["info"]
     name = text(info.get("Name")) or host
     one = Observed(SELF, "device", name)
-    podman = "podman" in str(info.get("ServerVersion", "")).lower() or "BuildahVersion" in info
     memory = info.get("MemTotal")
     one.fields = {
         "name": name,
@@ -156,26 +145,12 @@ def _observe(host: str, found: dict[str, Any]) -> Observed:
         one.sizes["memory"] = memory
     swarm = info.get("Swarm") if isinstance(info.get("Swarm"), dict) else {}
     one.facts = [
-        ("Runs containers with", "Podman" if podman else "Docker"),
+        ("Runs containers with", "Podman" if _podman(info) else "Docker"),
         ("Version of it", text(info.get("ServerVersion"))),
         ("Kernel", text(info.get("KernelVersion"))),
         ("Storage driver", text(info.get("Driver"))),
         ("Docker Swarm", "Yes" if swarm.get("LocalNodeState") == "active" else ""),
     ]
-    containers = []
-    for row in found.get("containers", []):
-        labels = row.get("Labels") if isinstance(row.get("Labels"), dict) else {}
-        names = [text(each).lstrip("/") for each in row.get("Names") or []]
-        containers.append(
-            (
-                names[0] if names else text(row.get("Id"))[:12],
-                _image(row),
-                text(row.get("State")).capitalize(),
-                _ports(row),
-                text(labels.get("com.docker.compose.project")),
-                _day(row.get("Created")),
-            )
-        )
     images = [
         (tag, size_text(row.get("Size")), _day(row.get("Created")))
         for row in found.get("images", [])
@@ -187,9 +162,7 @@ def _observe(host: str, found: dict[str, Any]) -> Observed:
         subnets = [text(each.get("Subnet")) for each in ranges if isinstance(each, dict)]
         networks.append((text(row.get("Name")), text(row.get("Driver")), ", ".join(subnets)))
     volumes = [(text(row.get("Name")), text(row.get("Driver"))) for row in found.get("volumes", [])]
-    columns = ("Name", "Image", "State", "Ports", "Project", "Made")
     tables = [
-        Table("Containers", columns, sorted(containers)),
         Table("Images", ("Image", "Size", "Made"), sorted(images)),
         Table("Networks of containers", ("Name", "Driver", "Subnet"), sorted(networks)),
         Table("Volumes of containers", ("Name", "Driver"), sorted(volumes)),

@@ -1,8 +1,9 @@
 """Windows' own management service (WinRM), of which only its questions are used.
 
-A question is a query about one kind of thing, such as disks. No command, script or method is
-ever run on the computer. The sign-in is NTLM, and what is said after it is encrypted with it.
-On the port for HTTPS, TLS is around that as well.
+A question is a query about one kind of thing, such as disks. For those, no command, script or
+method is run on the computer. Only ``run`` starts a program there, for windows_docker.py, which
+is a way of its own that needs an administrator. The sign-in is NTLM, and what is said after it is
+encrypted with it. On the port for HTTPS, TLS is around that as well.
 """
 
 from __future__ import annotations
@@ -37,6 +38,10 @@ _SOAP = "application/soap+xml;charset=UTF-8"
 _SEALED = "application/HTTP-SPNEGO-session-encrypted"
 _ENUMERATION = "http://schemas.xmlsoap.org/ws/2004/09/enumeration"
 _WMI = "http://schemas.microsoft.com/wbem/wsman/1/wmi"
+_SHELL = "http://schemas.microsoft.com/wbem/wsman/1/windows/shell"
+_TRANSFER = "http://schemas.xmlsoap.org/ws/2004/09/transfer"
+# What it answers when a program has said nothing for a while.
+_STILL_BUSY = "2150858793"
 _NIL = "{http://www.w3.org/2001/XMLSchema-instance}nil"
 _TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
 # The start and the end of a message that is encrypted.
@@ -52,6 +57,10 @@ Row = dict[str, str | list[str]]
 
 class NotAllowed(Unavailable):
     """This user may not ask it."""
+
+
+class _Busy(Unavailable):
+    """There is nothing to tell yet."""
 
 
 def _local(name: str) -> str:
@@ -253,7 +262,96 @@ class Session:
             )
             answer = self._ask(self._envelope("Pull", kind, body))
 
-    def _envelope(self, action: str, kind: str, body: str) -> str:
+    # -- a program --
+
+    def run(self, line: str) -> tuple[str, int]:
+        """What a program prints and how it ends. Windows closes what is left of it when the
+        connection ends, should this not get to it."""
+        opened = self._ask(
+            self._envelope(
+                f"{_TRANSFER}/Create",
+                f"{_SHELL}/cmd",
+                f'<r:Shell xmlns:r="{_SHELL}"><r:InputStreams>stdin</r:InputStreams>'
+                "<r:OutputStreams>stdout stderr</r:OutputStreams></r:Shell>",
+                options={"WINRS_NOPROFILE": "TRUE", "WINRS_CODEPAGE": "65001"},
+            )
+        )
+        shell = _first(opened, "ShellId") or next(
+            (
+                (one.text or "").strip()
+                for one in opened.iter()
+                if _local(one.tag) == "Selector" and one.get("Name") == "ShellId"
+            ),
+            "",
+        )
+        if not shell:
+            raise Unavailable("Windows did not open a shell")
+        try:
+            return self._run_in(shell, line)
+        finally:
+            try:
+                self._ask(self._envelope(f"{_TRANSFER}/Delete", f"{_SHELL}/cmd", "", shell=shell))
+            except Unavailable:
+                pass
+
+    def _run_in(self, shell: str, line: str) -> tuple[str, int]:
+        def ask(action: str, body: str, options: Mapping[str, str] | None = None) -> Element:
+            words = self._envelope(
+                f"{_SHELL}/{action}", f"{_SHELL}/cmd", body, shell=shell, options=options
+            )
+            return self._ask(words)
+
+        body = (
+            f'<r:CommandLine xmlns:r="{_SHELL}"><r:Command>{escape(line)}</r:Command>'
+            "</r:CommandLine>"
+        )
+        command = _first(ask("Command", body, {"WINRS_SKIP_CMD_SHELL": "FALSE"}), "CommandId")
+        if not command:
+            raise Unavailable("Windows did not start the program")
+        chosen = f'CommandId="{escape(command)}"'
+        printed, status = bytearray(), None
+        while status is None:
+            try:
+                answer = ask(
+                    "Receive",
+                    f'<r:Receive xmlns:r="{_SHELL}"><r:DesiredStream {chosen}>stdout stderr'
+                    "</r:DesiredStream></r:Receive>",
+                )
+            except _Busy:
+                continue  # _post() ends this when it takes too long
+            for one in answer.iter():
+                name = _local(one.tag)
+                if name == "Stream" and one.get("Name") == "stdout" and one.text:
+                    printed += base64.b64decode(one.text)
+                elif name == "CommandState" and one.get("State", "").endswith("/Done"):
+                    code = _first(one, "ExitCode")
+                    status = int(code) if code.lstrip("-").isdigit() else 1
+            if len(printed) > _LARGEST:
+                raise Unavailable("the answer is too large")
+        recorder.note(line, "")
+        return printed.decode("utf-8", "replace"), status
+
+    def _envelope(
+        self,
+        action: str,
+        kind: str,
+        body: str,
+        *,
+        shell: str = "",
+        options: Mapping[str, str] | None = None,
+    ) -> str:
+        action = action if ":" in action else f"{_ENUMERATION}/{action}"
+        more = ""
+        if shell:
+            more += (
+                f'<w:SelectorSet><w:Selector Name="ShellId">{escape(shell)}</w:Selector>'
+                "</w:SelectorSet>"
+            )
+        if options:
+            rows = "".join(
+                f'<w:Option Name="{name}">{value}</w:Option>' for name, value in options.items()
+            )
+            more += f"<w:OptionSet>{rows}</w:OptionSet>"
         return (
             '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" '
             'xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing" '
@@ -263,12 +361,18 @@ class Session:
             f'<w:ResourceURI s:mustUnderstand="true">{escape(kind)}</w:ResourceURI>'
             '<a:ReplyTo><a:Address s:mustUnderstand="true">'
             "http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous</a:Address></a:ReplyTo>"
-            f'<a:Action s:mustUnderstand="true">{_ENUMERATION}/{action}</a:Action>'
+            f'<a:Action s:mustUnderstand="true">{action}</a:Action>'
             '<w:MaxEnvelopeSize s:mustUnderstand="true">512000</w:MaxEnvelopeSize>'
             f"<a:MessageID>uuid:{uuid.uuid4()}</a:MessageID>"
-            "<w:OperationTimeout>PT60S</w:OperationTimeout>"
+            f"<w:OperationTimeout>PT60S</w:OperationTimeout>{more}"
             f"</s:Header><s:Body>{body}</s:Body></s:Envelope>"
         )
+
+
+def _first(answer: Element, name: str) -> str:
+    """The text of the first element of this name."""
+    found = next((one for one in answer.iter() if _local(one.tag) == name), None)
+    return (found.text or "").strip() if found is not None else ""
 
 
 def _row(item: Element) -> Row:
@@ -314,6 +418,8 @@ def _explain(fault: Element) -> None:
     # Access denied: of Windows, of a remote call, and of what is asked.
     if codes & {"5", "2147942405", "2147749891", "2150859012"} or "AccessDenied" in words:
         raise NotAllowed("the user may not read it")
+    if _STILL_BUSY in codes:
+        raise _Busy("it is still busy")
     raise Unavailable(
         f"Windows answered with error {next(iter(sorted(codes)), 'without a number')}"
     )

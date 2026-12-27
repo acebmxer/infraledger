@@ -74,13 +74,32 @@ def test_what_runs_on_it_and_how_it_is(nas):
         ("sda", "ZL200001", "tank", "34 °C"),
         ("nvme0n1", "S6AB00001", "", ""),
     ]
-    assert table(one, "Apps") == [("jellyfin", "Running", "10.10.7_1.2.3", "Available")]
     assert table(one, "Virtual machines") == [("builder", "Stopped", "4", "4 GiB")]
     assert table(one, "Port status") == [
         ("eno1", "Up", "10Gbase-T", CARD),
         ("eno2", "Down", "", "3c:ec:ef:00:00:02"),
     ]
     assert "S3cret" not in repr(one)
+
+
+def test_its_apps_are_containers(nas):
+    _, listing = read(nas)
+    (app,) = [one for one in listing.objects if one.kind == "container"]
+    assert app.external_id == "container:app:jellyfin" and listing.whole == {"container:app:"}
+    assert {key: value for key, value in app.fields.items() if value} == {
+        "name": "jellyfin",
+        "container_type": "App",
+        "image": "jellyfin/jellyfin:10.10.7",
+        "version": "10.10.7_1.2.3",
+        "open_ports": "30013 to 8096/tcp",
+    }
+    assert app.facts == [("State", "Running"), ("Update", "Available")]
+    assert app.identifiers == {("container", "ab" * 32)}
+
+    # One that could not be read says nothing about what was there.
+    nas.errors["app.query"] = {"code": -32001, "message": "m", "data": {"error": 13}}
+    _, listing = read(nas)
+    assert listing.unread == {"container:app:"} and not listing.whole
 
 
 def test_only_what_reads_is_asked_and_over_one_login(nas):

@@ -47,7 +47,7 @@ ANSWERS: dict[str, object] = {
         {
             "Id": "cccc",
             "Names": None,
-            "Image": "sha256:0123456789abcdef0123",
+            "Image": "sha256:" + "0123456789ab" * 5 + "0123",
             "State": "exited",
             "Labels": None,
         },
@@ -107,7 +107,7 @@ def test_everything(start):
     fake = start()
     found = docker.read(docker.connect(at(fake), {}))
     assert found.complete, found.problems
-    (one,) = found.objects
+    one, web, old = found.objects
     assert one.fields == {
         "name": "apps01",
         "device_type": "Computer",
@@ -116,10 +116,6 @@ def test_everything(start):
     }
     assert dict(one.facts)["Runs containers with"] == "Docker"
     assert {table.title: table.rows for table in one.tables} == {
-        "Containers": [
-            ("cccc", "0123456789ab", "Exited", "", "", ""),
-            ("shop-web-1", "nginx:1.29", "Running", "8443 to 443/tcp", "shop", "2026-02-02"),
-        ],
         "Images": [
             ("Without a name", "1 MiB", "2026-01-21"),
             ("nginx:1.29", "200 MiB", "2026-01-21"),
@@ -127,6 +123,23 @@ def test_everything(start):
         "Networks of containers": [("bridge", "bridge", "172.17.0.0/16"), ("none", "null", "")],
         "Volumes of containers": [("shop_data", "local")],
     }
+    assert web.kind == "container" and web.external_id == "container:docker:shop-web-1"
+    assert {key: value for key, value in web.fields.items() if value} == {
+        "name": "shop-web-1",
+        "container_type": "Container",
+        "project": "shop",
+        "image": "nginx:1.29",
+        "open_ports": "8443 to 443/tcp",
+    }
+    assert (web.facts, str(web.installed)) == ([("State", "Running")], "2026-02-02")
+    assert (old.name, old.fields["image"], old.facts) == (
+        "cccc",
+        "0123456789ab",
+        [("State", "Stopped")],
+    )
+    # Only one that runs says which ports are open.
+    assert "open_ports" in old.keep_fields and "open_ports" not in old.fields
+    assert found.whole == {"container:docker:"}
     # Passwords are often in how a container is started.
     assert "Pudding" not in str(device.pack(found.objects))
     assert {method for method, _ in fake.asked} == {"GET"} and set(fake.logins) == {""}
@@ -136,8 +149,9 @@ def test_everything(start):
 def test_podman(start):
     fake = start()
     fake.answers["/info"] = ANSWERS["/info"] | {"BuildahVersion": "1.41"}
-    (one,) = docker.read(docker.connect(at(fake), {})).objects
+    one, web, _ = docker.read(docker.connect(at(fake), {})).objects
     assert dict(one.facts)["Runs containers with"] == "Podman"
+    assert web.external_id == "container:podman:shop-web-1"
 
 
 def test_what_the_proxy_does_not_allow(start):
@@ -152,6 +166,7 @@ def test_what_the_proxy_does_not_allow(start):
     fake.answers["/containers/json"] = 500
     found = docker.read(docker.connect(at(fake), {}))
     assert not found.complete and "Containers" in found.problems[0]
+    assert found.unread == {"container:docker:"} and not found.whole
 
     fake.answers["/info"] = 403
     with pytest.raises(CollectorError, match="the proxy allows INFO"):
@@ -202,7 +217,7 @@ def test_without_a_login_on_the_pages(admin, db, work, start):  # noqa: F811
     assert "Volumes" in page and 'role="alert"' not in page
     admin.submit("/sources/1/sync")
     work()
-    assert db.scalar(select(Asset)).name == "apps01"
+    assert db.scalar(select(Asset).where(Asset.kind == "device")).name == "apps01"
     page = admin.get("/sources/1").text
     assert "None needed" in page and "Works" in page and "Docker API" in page
     form = admin.get("/sources/1/edit").text

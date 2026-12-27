@@ -20,6 +20,10 @@ class Field:
     type: str = "text"
     options: tuple[str, ...] = ()
     hint: str = ""
+    # Another field. When that one changes too, the history has only that.
+    told_by: str = ""
+    # What a sync changes in it is not worth a line in the history.
+    quiet: bool = False
 
 
 NAME = Field("name", "Name")
@@ -49,14 +53,23 @@ class Kind:
     fields: tuple[Field, ...]
     # Of a directory: only a sync adds one. The list of them shows these fields.
     columns: tuple[str, ...] = ()
+    # Only a sync adds one, though it is not of a directory.
+    found: bool = False
 
     @property
     def directory(self) -> bool:
         return bool(self.columns)
 
     @property
+    def by_hand(self) -> bool:
+        """Whether a person can add one."""
+        return not (self.directory or self.found)
+
+    @property
     def dates(self) -> tuple[str, str]:
         """What the first and the last day of its time in service are called."""
+        if self.found:
+            return ("Added", "Removed")
         return ("Created", "Deleted") if self.directory else ("Installed", "Removed")
 
 
@@ -118,6 +131,24 @@ KINDS: dict[str, Kind] = {
             *_PERSON[:2],
             *_NOTES,
         ),
+    ),
+    "container": Kind(
+        "Container",
+        "Containers",
+        "container",
+        (
+            NAME,
+            Field("container_type", "Type"),
+            Field("computer", "Runs on", quiet=True),
+            Field("project", "Project"),
+            Field("image", "Image"),
+            Field("image_id", "Image ID", told_by="image"),
+            Field("version", "Version"),
+            Field("open_ports", "Open ports"),
+            *_PERSON[:2],
+            *_NOTES,
+        ),
+        found=True,
     ),
     "network": Kind(
         "Network",
@@ -306,6 +337,8 @@ PRIVATE_KINDS = ("ad_user",)
 # An account of a computer, which can be one with the machine itself.
 MACHINE_KINDS = ("device", "vm")
 MACHINE_ACCOUNT = "ad_computer"
+# It is made anew all the time, so once it is not listed any more it is gone.
+CONTAINER = "container"
 
 COMPONENT_KINDS = {
     "cpu": "CPU",

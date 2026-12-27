@@ -35,12 +35,13 @@ log = logging.getLogger("infraledger.matching")
 
 # In the history, for what no person decided.
 ITSELF = Actor("InfraLedger", "source")
-_STRONG = ("uuid", "smbios", "serial", "ad")
+_STRONG = ("uuid", "smbios", "serial", "ad", "container")
 _WORDS = {
     "uuid": "Same ID",
     "smbios": "Same hardware ID",
     "serial": "Same maker and serial number",
     "ad": "Same ID in Active Directory",
+    "container": "Same container",
 }
 # Devices and virtual machines have identities of their own; the rest only names.
 _BOXES = MACHINE_KINDS

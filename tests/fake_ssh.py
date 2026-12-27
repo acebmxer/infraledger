@@ -4,17 +4,27 @@ with what is written down here, and says "not found" to any other."""
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 from collections.abc import Mapping
 
 import asyncssh
 
-from app.collectors import security, ssh
+from app.collectors import security, ssh, ssh_containers
 
 PASSWORD = "S3cret-password"
 _LINES = {
     system: {command.line: command.key for command in commands}
     for system, commands in (("Linux", ssh._LINUX), ("FreeBSD", ssh._FREEBSD))
+}
+
+# How it is asked for its containers, and under which name the answer to that is written down.
+_BOXES = {
+    ssh_containers.LOOK: "programs",
+    ssh_containers.DOCKER_LIST: "docker ps",
+    ssh_containers.DOCKER_IMAGES: "docker images",
+    ssh_containers.PODMAN_LIST: "podman ps",
+    ssh_containers.INCUS_LIST: "incus list",
 }
 
 _CPU = "processor\t: {}\nmodel name\t: {}\nphysical id\t: {}\n"
@@ -243,7 +253,7 @@ XCP: dict[str, object] = SERVER | {
 class FakeSsh:
     def __init__(self, answers: Mapping[str, object], system: str = "Linux") -> None:
         # By command: what it prints, or (what it prints, its exit status).
-        self.answers = {"pools": "", "links": ""} | dict(answers)
+        self.answers = {"pools": "", "links": "", "programs": "user 1000 reader\n"} | dict(answers)
         self.system = system
         self.user_key = asyncssh.generate_private_key("ssh-ed25519")
         self.asked: list[str] = []
@@ -291,6 +301,12 @@ class FakeSsh:
             return "dmidecode"
         if "smartctl" in command:
             return "smart " + command.partition("/dev/")[2].partition(";")[0]
+        for line, key in _BOXES.items():
+            if line.replace("'", "'\"'\"'") in command:
+                other = re.search(r"(?:sudo -n|runuser) -u (\w+)", command)
+                return f"{key} {other[1]}" if other else key
+        if "sudo -n -l" in command:
+            return "rules"
         for line, key in _LINES[self.system].items():
             # Quoted for the shell that every command is given to.
             if line.replace("'", "'\"'\"'") in command:
@@ -301,7 +317,8 @@ class FakeSsh:
         key = self._find(process.command or "")
         self.asked.append(key or f"UNKNOWN {process.command}")
         found = f"{self.system}\n" if key == "system" else self.answers.get(key)
-        if key and key.startswith(("smart", "dmidecode", "security")) and not self.root:
+        for_root = ("smart", "dmidecode", "security", "docker", "podman", "incus")
+        if key and key.startswith(for_root) and not self.root:
             found = ("", 1)
         if callable(found):
             found = await found(process)

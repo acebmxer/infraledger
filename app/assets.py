@@ -417,7 +417,7 @@ def create(
     today: dt.date,
 ) -> Asset:
     """A hand-made asset. Without an install date, today is taken and marked as assumed."""
-    if kind not in KINDS or KINDS[kind].directory:
+    if kind not in KINDS or not KINDS[kind].by_hand:
         raise AssetError("Choose a kind from the list.")
     values = {key: value for key, value in _cleaned(kind, given).items() if value}
     if "name" not in values:
@@ -476,7 +476,8 @@ def _settle(db: Session, asset: Asset, before: Mapping[str, str], actor: Actor) 
     asset.revision += 1
     for field in KINDS[asset.kind].fields:
         old, new = before.get(field.key, ""), after.get(field.key, "")
-        if old != new:
+        told = field.told_by and before.get(field.told_by, "") != after.get(field.told_by, "")
+        if old != new and not told and not (field.quiet and actor.kind == "source"):
             _record(db, asset, actor, "changed", field.label, old, new)
     return True
 

@@ -88,9 +88,15 @@ network equipment over its [command line](docs/cli.md), [web API](docs/api.md) o
 - Cameras on a port without HTTPS get a value made from the password, from which someone who
   listens can try to guess it.
 - The API of Docker gives full control of a computer and knows no users that may only read.
-  [The guide](docs/docker.md) puts a proxy in front of it that lets only questions through. What
-  that answers is not encrypted, and how containers were started can have passwords in it.
-  InfraLedger does not store those. Let nothing else reach the proxy.
+  [The guide](docs/docker.md) puts a proxy in front of it that lets only a few questions through, and
+  only from the server that InfraLedger runs on. What that answers is not encrypted, and how
+  containers were started can have passwords in it. InfraLedger does not store those. The proxy that
+  this guide used until 0.2.2 answers everyone who can reach it, and gives out more: replace it.
+- Over SSH, containers are listed with a [rule for sudo](docs/ssh.md#containers) that allows a few
+  fixed commands. The user is not in the group of Docker, which would give it full control.
+- The free editions of Portainer and Dockhand have no key that may only read all containers, and
+  Windows lets only an administrator list those of Docker. Such a login gives full control of those
+  computers to whoever steals it. The page to add one says so.
 - Printers and UPS units are asked without a login, so nothing secret is sent to them. For a
   printer over HTTPS the certificate is not checked for that reason.
 - Active Directory is only read over an encrypted connection. On port 389 and for

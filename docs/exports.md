@@ -42,6 +42,7 @@ or an auditor. It has a contents page, and:
 
 - physical devices, with model, serial number, IP addresses, location, warranty and main parts
 - virtual machines, with their IP addresses and what each runs on
+- containers, with the computer, project, image and open ports of each
 - networks, storage, racks with what is in them, and cabling
 - the firewall and SSH rules of computers
 - backup jobs, with their schedules

@@ -9,7 +9,7 @@ import base64
 import re
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, unescape
 
 import spnego
 from spnego.exceptions import SpnegoError
@@ -18,6 +18,7 @@ from app.collectors import tls
 from tests.fake_web import FakeWeb
 
 LOGIN = {"username": "reader", "password": "Kiezel-Straat-48"}
+_SHELL = "http://schemas.microsoft.com/wbem/wsman/1/windows/shell"
 _SEALED = "application/HTTP-SPNEGO-session-encrypted"
 
 _SID = "S-1-5-21-1111111111-222222222-333333333"
@@ -379,6 +380,10 @@ class FakeWinrm(FakeWeb):
         self.answers, self.with_tls = dict(answers), with_tls
         # By kind: a code of Windows in place of its answer.
         self.errors: dict[str, str] = {}
+        # By command line: what it prints and how it ends. None: no program may be run.
+        self.programs: dict[str, tuple[str, int]] | None = None
+        self.steps: list[str] = []
+        self.lines: list[str] = []
         self.page = 2
         self.queries: list[str] = []
         self.signed_in = self.refused = 0
@@ -433,7 +438,37 @@ class FakeWinrm(FakeWeb):
         told = f"Negotiate {base64.b64encode(answer).decode()}"
         self._send(handler, 401, "", **{"WWW-Authenticate": told})
 
+    def _program(self, words: str, action: str) -> tuple[int, str]:
+        """The steps of running a program. It prints in pieces, after having been busy once."""
+        self.steps.append(action)
+        if action == "Create":
+            if self.programs is None:
+                return 500, _fault("5")
+            return 200, _envelope("<r:Shell><r:ShellId>SH-1</r:ShellId></r:Shell>")
+        assert '<w:Selector Name="ShellId">SH-1</w:Selector>' in words
+        if action == "Command":
+            self.lines.append(unescape(re.search(r"<r:Command>([^<]*)<", words)[1]))
+            return 200, _envelope("<r:CommandId>C-1</r:CommandId>")
+        if action == "Receive":
+            if self.steps.count("Receive") == 1:
+                return 500, _fault("2150858793")
+            out, status = self.programs.get(self.lines[-1], ("", 1))
+            raw = out.encode()
+            pieces = "".join(
+                f'<r:Stream Name="{name}" CommandId="C-1">{base64.b64encode(part).decode()}'
+                "</r:Stream>"
+                for name, part in (("stdout", raw[:7]), ("stderr", b"careful"), ("stdout", raw[7:]))
+            )
+            return 200, _envelope(
+                f'{pieces}<r:CommandState CommandId="C-1" State="{_SHELL}/CommandState/Done">'
+                f"<r:ExitCode>{status}</r:ExitCode></r:CommandState>"
+            )
+        return 200, _envelope("")
+
     def _answer(self, words: str) -> tuple[int, str]:
+        action = re.search(r"/(Create|Command|Receive|Delete)</a:Action>", words)
+        if action:
+            return self._program(words, action[1])
         asked = re.search(r">SELECT (\S+) FROM (\w+)( WHERE [^<]+)?</w:Filter>", words)
         if asked:
             self.queries.append(asked[0][1:].partition("<")[0])
@@ -444,7 +479,7 @@ class FakeWinrm(FakeWeb):
             told = re.search(r"EnumerationContext>([\w ]+)\|(\d+)\|(\S+?)<", words)
             kind, start, names = told[1], int(told[2]), told[3]
         if code := self.errors.get(kind) or ("" if kind in self.answers else "2150858752"):
-            return 500, _envelope(f'<s:Fault><f:WSManFault xmlns:f="f" Code="{code}"/></s:Fault>')
+            return 500, _fault(code)
         rows = self.answers[kind][start : start + self.page]
         after = start + self.page
         done = after >= len(self.answers[kind])
@@ -483,9 +518,13 @@ def _values(row: dict[str, object], wanted: list[str] | None) -> str:
     return found
 
 
+def _fault(code: str) -> str:
+    return _envelope(f'<s:Fault><f:WSManFault xmlns:f="f" Code="{code}"/></s:Fault>')
+
+
 def _envelope(body: str) -> str:
     return (
-        '<s:Envelope xmlns:s="s" xmlns:n="n" xmlns:w="w" xmlns:c="c" '
+        '<s:Envelope xmlns:s="s" xmlns:n="n" xmlns:w="w" xmlns:c="c" xmlns:r="r" '
         'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
         f"<s:Body>{body}</s:Body></s:Envelope>"
     )

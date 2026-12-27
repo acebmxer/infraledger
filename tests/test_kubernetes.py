@@ -16,6 +16,7 @@ from tests.fake_web import FakeWeb
 
 TOKEN = "eyJhbGciOi.example.token"
 UUID = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
+UID = "99990000-1111-4222-8333-444455556666"
 
 
 def _meta(name: str, space: str = "", **more: object) -> dict:
@@ -67,16 +68,25 @@ ANSWERS: dict[str, object] = {
     ],
     "/api/v1/pods": [
         {
-            "metadata": _meta("web-1", "shop"),
+            "metadata": _meta("web-1", "shop", labels={"app": "web", "pod-template-hash": "ab"}),
             "spec": {"nodeName": "node1", **_template("web", "nginx:1.29@sha256:ab")["spec"]},
-            "status": {"phase": "Running"},
+            "status": {
+                "phase": "Running",
+                "containerStatuses": [
+                    {"name": "web", "imageID": "docker.io/library/nginx@sha256:" + "0123" * 16}
+                ],
+            },
         },
         {"metadata": _meta("web-2", "shop"), "spec": {}, "status": {"phase": "Pending"}},
     ],
     "/apis/apps/v1/deployments": [
         {
-            "metadata": _meta("web", "shop"),
-            "spec": {"replicas": 2, "template": _template("web", "nginx:1.29")},
+            "metadata": _meta("web", "shop", uid=UID, creationTimestamp="2026-03-04T05:06:07Z"),
+            "spec": {
+                "replicas": 2,
+                "selector": {"matchLabels": {"app": "web"}},
+                "template": _template("web", "docker.io/library/nginx:1.29"),
+            },
             "status": {"readyReplicas": 1},
         },
         {
@@ -204,20 +214,26 @@ def test_nodes(fake):
 
 
 def test_what_runs_on_it(fake):
-    found = {one.external_id: dict(one.facts) for one in read(fake).objects}
-    assert found["Deployment:shop/web"] == {
-        "Kind": "Deployment",
-        "Namespace": "shop",
-        "Ready": "1 of 2",
-        "Images": "nginx:1.29",
-        "Reached at": "192.0.2.90:443, shop.example.com",
+    found = {one.external_id: one for one in read(fake).objects}
+    web = found["Deployment:shop/web"]
+    assert web.kind == "container" and web.fields == {
+        "name": "web",
+        "container_type": "Deployment",
+        "project": "shop",
+        "image": "nginx:1.29",
+        "image_id": "012301230123",
+        "open_ports": "192.0.2.90:443, shop.example.com",
     }
+    assert web.identifiers == {("container", UID)} and str(web.installed) == "2026-03-04"
+    assert web.facts == [("Ready", "1 of 2")]
     # A service reaches only what is in its own namespace.
-    assert found["Deployment:test/web"]["Reached at"] == ""
-    assert found["Deployment:test/web"]["Ready"] == "0 of 0"
-    assert found["Daemon set:watch/agent"]["Reached at"] == "port 30100 of every node"
-    assert found["Cron job:shop/tidy"]["Ready"] == "0 3 * * * (off)"
-    assert found["Cron job:shop/tidy"]["Images"] == "tidy:1"
+    other = found["Deployment:test/web"]
+    assert (other.fields["open_ports"], other.facts) == ("", [("Ready", "0 of 0")])
+    assert "image_id" in other.keep_fields
+    agent = found["Daemon set:watch/agent"].fields
+    assert agent["open_ports"] == "port 30100 of every node"
+    tidy = found["Cron job:shop/tidy"]
+    assert tidy.facts == [("Schedule", "0 3 * * * (off)")] and tidy.fields["image"] == "tidy:1"
 
 
 def test_it_asks_for_no_secrets(fake):
@@ -229,7 +245,10 @@ def test_it_asks_for_no_secrets(fake):
 
 def test_what_it_may_not_read(fake):
     fake.answers["/api/v1/services"] = 403
-    assert read(fake).problems == ["Services: this token may not list it."]
+    listing = read(fake)
+    assert listing.problems == ["Services: this token may not list it."]
+    # How something is reached is not told now, and stays as it was.
+    assert "open_ports" in listing.objects[-1].keep_fields and listing.silent == {"services"}
     with kubernetes.connect({"url": fake.url}, {"token": TOKEN}) as client:
         rows = {row[0]: row[1:] for row in kubernetes.check(client)[0]}
     assert rows["Services"] == (None, "this token may not list it") and rows["Nodes"] == (2, "")
@@ -247,14 +266,15 @@ def test_a_node_that_is_known_as_a_virtual_machine(admin, db, make, say, fake):
     known.identifiers = {("uuid", UUID)}
     say(hypervisor, known)
     say(cluster, *read(fake).objects)
-    there = select(Asset).where(Asset.status != "joined").order_by(Asset.name)
+    there = select(Asset).where(Asset.status != "joined", Asset.kind != "container")
+    there = there.order_by(Asset.name)
     one, two = db.scalars(there).all()
     assert (one.name, one.kind, two.name, two.kind) == ("node1", "vm", "node2", "device")
     assert one.shown["os"] == "Debian GNU/Linux 13 (trixie)"
     # And it stays one, also when the other source no longer lists it.
     say(cluster, *read(fake).objects)
     assert len(db.scalars(there).all()) == 2
-    page = admin.get(f"/sources/{cluster.id}").text
-    assert "What runs on it" in page and "shop.example.com" in page
+    page = admin.get("/assets?kind=container").text
+    assert "On Cluster" in page and "shop.example.com" in page and "Ready: 1 of 2" in page
     kinds = db.scalars(select(SourceRecord.raw["kind"].astext)).all()
-    assert kinds.count("workload") == 4
+    assert kinds.count("container") == 4 and "workload" not in kinds

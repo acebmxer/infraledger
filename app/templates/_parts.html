@@ -9,6 +9,13 @@
 {#- A source by name, also one that was removed and is not in the list any more. -#}
 {% macro source_link(source) %}<a href="/sources/{{ source.id }}">{{ source.name }}</a>{% if source.removed_at %} <span class="badge">Removed</span>{% endif %}{% endmacro %}
 
+{#- Rows of containers, in a list and on the page of their computer. `states` is how each was at
+    the last reading. -#}
+{% macro container_head() %}<th>Name</th><th>Project</th><th>Image</th><th>Open ports</th><th>At the last reading</th>{% endmacro %}
+{% macro container_cells(one, states) %}
+<td class="long"><a href="/assets/{{ one.id }}">{{ one.name }}</a></td><td class="long">{{ one.shown.project }}</td><td class="long">{{ one.shown.image }}</td><td class="long">{{ one.shown.open_ports }}</td><td>{{ states.get(one.id, "") }}</td>
+{%- endmacro %}
+
 {#- A list that stands in two halves side by side in a wide window, each under its own
     headings. Both halves have the same rows and columns, so all lines meet: `cols` names
     the widths of the columns (style.css, .cols-…), and a half that is a row short gets

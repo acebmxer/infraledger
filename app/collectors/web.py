@@ -102,6 +102,7 @@ class Web:
         except httpx.HTTPError as exc:
             raise self.explain(exc) from exc
         wanted = ("location", "content-type", "retry-after", "x-auth-token", "www-authenticate")
+        wanted += ("x-dockhand-env-error",)
         headers = {key: value for key, value in got.headers.items() if key in wanted}
         if note != "":
             given = "&".join(f"{key}={value}" for key, value in (params or {}).items())

@@ -14,7 +14,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from app.collectors import recorder, tls, zfs
+from app.collectors import containers, recorder, tls, zfs
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused, Table
 from app.collectors.networks import Port, networks
 from app.collectors.values import (
@@ -46,7 +46,20 @@ _CALLS: dict[str, tuple[str, list[Any]]] = {
     "pool.query": ("Storage pools", []),
     "app.query": (
         "Apps",
-        [[], {"select": ["name", "state", "human_version", "upgrade_available"]}],
+        [
+            [],
+            {
+                "select": [
+                    "name",
+                    "state",
+                    "human_version",
+                    "upgrade_available",
+                    "active_workloads.used_ports",
+                    "active_workloads.images",
+                    "active_workloads.container_details",
+                ]
+            },
+        ],
     ),
     "vm.query": (
         "Virtual machines",
@@ -184,7 +197,8 @@ def read(client: Client) -> Listing:
         raise CollectorError(f"System: {why}.")
     listing = Listing(scopes={""})
     nas = _Nas(client.where, answers, set(failed))
-    listing.objects = [nas.observe(), *nas.storage(), *nas.networks()]
+    listing.objects = [nas.observe(), *nas.storage(), *nas.networks(), *nas.containers()]
+    (listing.unread if "app.query" in failed else listing.whole).add(containers.APP)
     listing.problems = [f"{_CALLS[method][0]}: {why}." for method, why in failed.items()]
     listing.complete = not failed
     return listing
@@ -351,6 +365,43 @@ class _Nas:
         kept = [(disk, _text(state)) for disk, state in named if disk]
         return zfs.Group(use, "" if kind == "disk" else kind, kept)
 
+    def containers(self) -> list[Observed]:
+        """Its apps. Each is one, however many containers it is made of."""
+        found = []
+        for row in self.apps:
+            inside = _dict(row.get("active_workloads"))
+            boxes = _rows(inside.get("container_details"))
+            images = [name for name in inside.get("images") or [] if isinstance(name, str)]
+            ports = [
+                containers.Port(
+                    _count(port.get("host_port")),
+                    _count(one.get("container_port")),
+                    _text(one.get("protocol")),
+                    _text(port.get("host_ip")),
+                )
+                for one in _rows(inside.get("used_ports"))
+                for port in _rows(one.get("host_ports"))
+            ]
+            box = containers.Box(
+                _text(row.get("name")),
+                id=_text(boxes[0].get("id")) if len(boxes) == 1 else "",
+                image=", ".join(sorted(map(containers.image_name, images))),
+                state=_text(row.get("state")),
+                ports=ports,
+                kind="App",
+                version=_text(row.get("human_version")),
+            )
+            [app] = containers.observe([box], containers.APP) or [None]
+            if app is None:
+                continue
+            app.passing = False  # someone chose its name
+            if not images:
+                app.fill_fields, app.keep_fields = set(), {*app.keep_fields, "image"}
+                app.fields.pop("image")
+            app.facts.append(("Update", "Available" if row.get("upgrade_available") else ""))
+            found.append(app)
+        return found
+
     # -- all of it --
 
     def observe(self) -> Observed:
@@ -424,15 +475,6 @@ class _Nas:
             if row.get("healthy") is False:
                 state += ", needs attention"
             pools.append((_text(row.get("name")), state, size, free))
-        apps = [
-            (
-                _text(row.get("name")),
-                _text(row.get("state")).capitalize(),
-                _text(row.get("human_version")),
-                "Available" if row.get("upgrade_available") else "",
-            )
-            for row in self.apps
-        ]
         vms = []
         for row in self.vms:
             each = [_count(row.get(key)) or 1 for key in ("vcpus", "cores", "threads")]
@@ -452,7 +494,6 @@ class _Nas:
             Table("Alerts", ("Level", "Since", "Alert"), alerts),
             Table("Storage pools", ("Pool", "State", "Size", "Free"), pools),
             Table("Disks in pools", ("Device", "Serial number", "Pool", "Temperature"), disks),
-            Table("Apps", ("App", "State", "Version", "Update"), sorted(apps)),
             Table("Virtual machines", ("Name", "State", "CPUs", "Memory"), sorted(vms)),
             Table(
                 "Port status",

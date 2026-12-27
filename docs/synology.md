@@ -58,6 +58,9 @@ As an admin:
 
 DSM that runs as a virtual machine is recorded as one.
 
+Containers are not read over this API, because Synology does not describe that part of it. They can be
+read over [SSH](ssh.md#containers).
+
 ## Good to know
 
 - Each reading takes one connection and one sign-in, which is ended afterwards.

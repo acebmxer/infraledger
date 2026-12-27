@@ -10,6 +10,7 @@ added by hand before all that. InfraLedger makes one asset of it.
   `To Be Filled By O.E.M.`, does not count.
 - The same network cards: at least half of them, and none of them seen on a third
   device. Addresses made up by software count for virtual machines only.
+- The same ID of a container.
 
 Not when something else speaks against it, such as a different hardware ID, and not
 when one source lists both: then it knows them apart. Cloned machines, for example,

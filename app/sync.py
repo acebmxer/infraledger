@@ -13,6 +13,8 @@ The rules for something that is no longer listed:
   same system is a source again and lists it.
 - When unusually much would be retired at once, none of it is: that looks more like lost
   permissions than like a clean-up. A person then decides.
+- A container is made anew all the time, so the first complete reading that lacks it retires it,
+  unless another source that is still read lists it.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from typing import Any
 from sqlalchemy import Engine, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app import assets as ledger
 from app import happened, matching, reading, sources
@@ -35,7 +37,7 @@ from app.collectors import device
 from app.collectors.base import CollectorError, Listing, Observed, Part, Refused
 from app.collectors.values import contradict
 from app.config import Settings
-from app.fields import KINDS, MACHINE_KINDS
+from app.fields import CONTAINER, KINDS, MACHINE_KINDS
 from app.models import (
     Asset,
     AssetValue,
@@ -58,6 +60,8 @@ _RETRY_SINGLE = dt.timedelta(hours=1)
 _KEEP_RUNS = dt.timedelta(days=14)
 # What a network discovery found once and that no longer answers.
 _KEEP_FOUND = dt.timedelta(days=30)
+# What was seen once, under a name that nobody gave it.
+_PASSING = "passing"
 # A size has to move by more than this to be a change.
 _SIZE_SLACK = 0.05
 _FINISHED = ("ok", "partial", "failed")
@@ -316,13 +320,18 @@ def _apply(
             )
             records[item.external_id] = record
             db.add(record)
-        if item.kind in KINDS:
+        # Something that is only there for a moment leaves no trace.
+        passing = item.passing and not record.raw and item.kind in KINDS
+        recorded = item.kind in KINDS and not passing
+        if recorded:
             asset = assets.get(record.asset_id)
             if asset is not None and asset.status == "joined":
                 # It was taken for an earlier stage of something listed beside it. It is not.
                 asset = None
             sizes = _steady_sizes(item, record, asset, source)
             values = ledger.reported(asset.kind if asset else item.kind, _tidy(item.fields))
+            if item.kind == CONTAINER:
+                values.setdefault("computer", source.name)  # a cluster has no name of its own
             if asset is None:
                 values.setdefault("name", item.external_id)
                 asset = ledger.sync_create(
@@ -362,7 +371,7 @@ def _apply(
         else:
             raw = {"behind": item.behind} if item.behind else {}
         raw |= {
-            "kind": item.kind,
+            "kind": _PASSING if passing else item.kind,
             "name": _tidy(item.name),
             "scope": item.scope,
             "facts": [[label, _tidy(value)] for label, value in item.facts if value],
@@ -372,7 +381,7 @@ def _apply(
             ]
             + happened.kept_tables(record.raw, item),
         }
-        if item.kind in KINDS:
+        if recorded:
             for one in happened.between(record.raw, raw, settings.timezone):
                 ledger.sync_happened(db, asset, actor, *one)
                 changed.add(asset.id)
@@ -385,6 +394,9 @@ def _apply(
     changed |= _links(db, source, listing, records, cables, assets, new, actor)
     ledger.drop_old_hosts(db, actor)
 
+    listing.also_present |= {
+        key for key, row in records.items() if row.raw.get("scope") in listing.silent
+    }
     for external_id in listing.also_present & records.keys():
         _present(records[external_id], current)
     retired = held = 0
@@ -393,7 +405,7 @@ def _apply(
         absent = [row for key, row in records.items() if key not in seen]
         retired, held = _missing_now(db, source, listing, absent, assets, actor, settings)
     return {
-        "listed": sum(item.kind in KINDS for item in listing.objects),
+        "listed": sum(records[item.external_id].asset_id is not None for item in listing.objects),
         "added": len(new),
         "changed": len(changed - new),
         "retired": retired,
@@ -513,7 +525,8 @@ def _notice_another(
     db: Session, item: Observed, records: dict[str, SourceRecord], now: dt.datetime
 ) -> None:
     """When another device answers at the address of a source for one device, the old one
-    is set aside under a name of its own, and this one is recorded as new."""
+    is set aside under a name of its own, and this one is recorded as new. So are the containers
+    of the old one: they are known by their names, which the new one can have too."""
     record = records.get(item.external_id)
     if record is None:
         return
@@ -525,11 +538,18 @@ def _notice_another(
     after = {(kind, _tidy(value)) for kind, value in item.identifiers if value}
     if not contradict(before, after, item.kind):
         return
-    del records[item.external_id]
-    record.external_id = f"{item.external_id}~{record.id}"
-    record.raw = record.raw | {"replaced": True}
-    record.missing_since, record.missing_runs = now, 2
-    records[record.external_id] = record
+    old = [record]
+    if item.external_id == device.SELF:
+        old += [one for one in records.values() if one.raw.get("kind") == CONTAINER]
+    for one in old:
+        if one.raw.get("replaced"):
+            continue
+        del records[one.external_id]
+        one.external_id = f"{one.external_id}~{one.id}"
+        one.raw = one.raw | {"replaced": True}
+        if one.gone_at is None:
+            one.missing_since, one.missing_runs = now, 2
+        records[one.external_id] = one
     db.flush()
 
 
@@ -687,6 +707,7 @@ def _missing_now(
     now = utcnow()
     days = dt.timedelta(days=sources.retire_days(source))
     ripe: list[SourceRecord] = []
+    gone: list[SourceRecord] = []
     db.flush()
     elsewhere = set(
         db.scalars(
@@ -695,6 +716,7 @@ def _missing_now(
             )
         )
     )
+    vouched = _still_listed(db, source, absent, now)
     for record in absent:
         asset = assets.get(record.asset_id)
         if asset is None:
@@ -728,19 +750,47 @@ def _missing_now(
         record.missing_runs += 1
         if record.raw.get("replaced"):
             continue  # whether it still exists, only a person knows
+        if asset.kind == CONTAINER:
+            if record.id in vouched:
+                record.missing_runs = max(record.missing_runs, 2)  # no second look is needed
+            else:
+                gone.append(record)
+            continue
         if record.delete_seen_at or (record.missing_runs >= 2 and waited):
             ripe.append(record)
 
+    for record in gone:
+        _retire(db, record, assets[record.asset_id], actor, settings)
     ours = set(db.scalars(select(SourceRecord.asset_id).where(SourceRecord.source_id == source.id)))
-    in_service = sum(assets[i].status == "active" for i in ours if i is not None)
+    known = [assets[i] for i in ours if i is not None]
+    in_service = sum(one.status == "active" and one.kind != CONTAINER for one in known)
     if sources.too_many(len(ripe), in_service):
         # So a second look is not asked for again and again.
         for record in ripe:
             record.missing_runs = max(record.missing_runs, 2)
-        return 0, len(ripe)
+        return len(gone), len(ripe)
     for record in ripe:
         _retire(db, record, assets[record.asset_id], actor, settings)
-    return len(ripe), 0
+    return len(gone) + len(ripe), 0
+
+
+def _still_listed(
+    db: Session, source: Source, absent: list[SourceRecord], now: dt.datetime
+) -> set[int]:
+    """Which of these another source listed at its last reading, as long as that one is read on
+    time. It then retires them itself, once it does not list them either."""
+    ids = {record.asset_id: record.id for record in absent if record.asset_id is not None}
+    others = select(SourceRecord).where(
+        SourceRecord.asset_id.in_(ids),
+        SourceRecord.source_id != source.id,
+        SourceRecord.missing_since.is_(None),
+        SourceRecord.gone_at.is_(None),
+    )
+    return {
+        ids[other.asset_id]
+        for other in db.scalars(others.options(joinedload(SourceRecord.source)))
+        if other.source.enabled and not sources.overdue(other.source, now)
+    }
 
 
 def _retire(

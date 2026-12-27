@@ -114,10 +114,14 @@ def test_wrong_settings_are_refused_and_kept_in_the_form(admin, db, login, chang
 
 
 @pytest.mark.parametrize("kind", list(KINDS))
-def test_only_what_records_assets_has_a_number_of_days(admin, kind):
+def test_only_what_can_wait_has_a_number_of_days(admin, kind):
+    """Containers, all that these programs tell of, do not: they are gone at once."""
     page = admin.get(f"/sources/new?kind={kind}").text
     found = re.search(r'name="retire_devices_after_days"[^>]* value="(\d+)"', page)
-    assert (found and found[1]) == (None if kind == "discovery" else "15")
+    assert (found and found[1]) == ("15" if KINDS[kind].retires else None)
+    assert KINDS[kind].retires == (
+        kind not in ("discovery", "portainer", "komodo", "dockhand", "arcane")
+    )
     assert ("forget_people_after_days" in page) == (kind == "ad")
 
 

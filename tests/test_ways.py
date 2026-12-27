@@ -35,6 +35,8 @@ class Pretend:
 
     def __init__(self, *objects: Observed, error: Exception | None = None) -> None:
         self.objects, self.error, self.opened = list(objects), error, 0
+        self.whole: set[str] = set()
+        self.unread: set[str] = set()
 
     def connect(self, settings, login):
         self.opened += 1
@@ -49,7 +51,8 @@ class Pretend:
     def read(self, client) -> Listing:
         if self.error:
             raise self.error
-        return Listing(self.objects, scopes={""})
+        whole, unread = set(self.whole), set(self.unread)
+        return Listing(self.objects, scopes={""}, whole=whole, unread=unread)
 
     def check(self, client):
         self.read(client)

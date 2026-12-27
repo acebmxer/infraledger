@@ -12,7 +12,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app import assets as ledger
-from app import matching, storage
+from app import containers, matching, storage
 from app.assets import Actor, AssetError
 from app.dependencies import (
     AppSettings,
@@ -30,6 +30,7 @@ from app.dependencies import (
 )
 from app.fields import (
     COMPONENT_KINDS,
+    CONTAINER,
     FACES,
     HAND_LINKS,
     KINDS,
@@ -66,9 +67,11 @@ from app.paging import Found, PageNumber, take_page
 router = APIRouter(prefix="/assets")
 
 Short = Annotated[str, Query(max_length=200)]
-_BY_HAND = {key: kind for key, kind in KINDS.items() if not kind.directory}
+_BY_HAND = {key: kind for key, kind in KINDS.items() if kind.by_hand}
 # Several sources tell of these from their own side, each in a section of its own.
 _SECTIONED = ("network", "storage")
+# Neither of these is in pages: a section would be cut in two.
+_WHOLE = (*_SECTIONED, CONTAINER)
 _LINK_RESULTS = 25
 _HISTORY_ON_PAGE = 100
 _MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
@@ -130,8 +133,7 @@ def asset_list(
     if kind in PRIVATE_KINDS and not caller.may("editor"):
         raise Forbidden(caller.user, "editor")
     query = ledger.listed(kind, status, q, people=caller.may("editor"))
-    if kind in _SECTIONED:
-        # Not in pages: a section would be cut in two.
+    if kind in _WHOLE:
         found = Found(list(db.scalars(query)), 1, False)
     else:
         found = take_page(db, query, number)
@@ -142,6 +144,8 @@ def asset_list(
         caller,
         found=found,
         sectioned=kind in _SECTIONED,
+        computers=containers.by_computer(db, found.rows) if kind == CONTAINER else [],
+        states=containers.states(db, found.rows) if kind == CONTAINER else {},
         columns=[field for field in KINDS[kind].fields if field.key in columns] if kind else [],
         accounts=ledger.accounts_of(db, [asset.id for asset in found.rows])
         if kind == MACHINE_ACCOUNT
@@ -164,6 +168,10 @@ def _show(
     links = [
         link for link in every_link if caller.may("editor") or link[2].kind not in PRIVATE_KINDS
     ]
+    people_hidden = len(links) < len(every_link)
+    inside = containers.on_computer(db, asset)
+    # Those have a list of their own on the page.
+    links = [link for link in links if link[2] not in inside or link[0].kind != "runs_on"]
     joins = db.scalars(
         select(Join)
         .where(Join.kept_id.in_(family), Join.undone_at.is_(None))
@@ -207,7 +215,9 @@ def _show(
         ],
         links=_by_words(link for link in links if link[2].status == "active"),
         old_links=[link for link in links if link[2].status != "active"],
-        people_hidden=len(links) < len(every_link),
+        people_hidden=people_hidden,
+        inside=inside,
+        states=containers.states(db, inside),
         parts_hidden=[
             LISTED_HEADS[kind][0]
             for kind in PRIVATE_PARTS

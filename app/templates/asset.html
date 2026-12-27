@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_parts.html" import changes_table, rack_side, source_link, status_badge, table_close, table_half, table_open %}
+{% from "_parts.html" import changes_table, container_cells, container_head, rack_side, source_link, status_badge, table_close, table_half, table_open %}
 {% block title %}{{ asset.name }}{% endblock %}
 {% block above %}<p class="breadcrumb"><a href="/assets?kind={{ asset.kind }}">{{ kind.plural }}</a></p>{% endblock %}
 {% block heading %}{{ asset.name }} {{ status_badge(asset) }}{% endblock %}
@@ -225,6 +225,8 @@
     </table>
   </details>
   {% endfor %}
+  {% elif inside and not people_hidden %}
+  <p class="empty">Linked only to the containers on it.</p>
   {% elif not people_hidden %}
   <p class="empty">Not linked to anything{{ " in service" if old_links else "" }}.</p>
   {% endif %}
@@ -243,6 +245,18 @@
 </div>
 
 {{ parts_section() }}
+{% if inside %}
+<section class="card card-flush">
+  <h2 class="card-title">Containers on it ({{ inside|length }})</h2>
+  {% set head %}{{ container_head() }}{% endset %}
+  {{ table_open(head, "container-on-it") }}
+      {% for one in inside %}
+      {{ table_half(loop, head) }}
+      <tr>{{ container_cells(one, states) }}</tr>
+      {% endfor %}
+  {{ table_close(inside, head) }}
+</section>
+{% endif %}
 {% for source, rows in storages %}
 <section class="card card-flush">
   <h2 class="card-title"><span>Storage on it, {% if source %}reported by {{ source_link(source) }}{% else %}added by hand{% endif %}</span></h2>

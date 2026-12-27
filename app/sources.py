@@ -23,11 +23,15 @@ from app import assets as ledger
 from app import credentials, reading, sample
 from app.collectors import (
     ad,
+    arcane,
     device,
     discovery,
+    dockhand,
+    komodo,
     kubernetes,
     ldap,
     nut,
+    portainer,
     proxmox,
     ssh,
     tls,
@@ -40,7 +44,7 @@ from app.collectors.base import CollectorError, Observed, WayRead
 from app.collectors.ways import WAYS, Way
 from app.config import Settings
 from app.crypto import DecryptionError
-from app.fields import MACHINE_KINDS
+from app.fields import CONTAINER, MACHINE_KINDS
 from app.known import seen_by_others
 from app.models import (
     Asset,
@@ -95,7 +99,16 @@ class Kind:
     # What it lists is really there. An account of a computer says nothing about that: it
     # stays behind when the computer is gone.
     proof: bool = True
+    # What an admin has to know before storing such a login, when it can do more than read.
+    warning: str = ""
 
+
+# Of what manages containers on several computers.
+_MANAGED = {
+    "version": "Version",
+    "computers": "Computers",
+    "offline": "Computers that could not be read",
+}
 
 KINDS = {
     "xo": Kind(
@@ -151,6 +164,76 @@ KINDS = {
         login_hint='The token of a service account that may only view, stored as "API token or '
         'key".',
         shows={"version": "Version", "pods": "Pods", "volumes": "Persistent volumes"},
+    ),
+    "portainer": Kind(
+        "Portainer",
+        "Add Portainer",
+        "The containers on every computer that Portainer manages with Docker or Podman.",
+        portainer,
+        ("token",),
+        "container-managers.md",
+        rank=380,
+        url="https://192.0.2.1:9443",
+        url_hint="The web page of Portainer on your network, usually with :9443 at the end.",
+        login_hint='An access token of an administrator, stored as "API token or key".',
+        retires=False,
+        shows=_MANAGED,
+        warning="The free edition of Portainer has no token that sees every container and may only "
+        "look. InfraLedger only reads, but whoever steals this token can change every container, "
+        "and through that take over the computers they run on.",
+    ),
+    "komodo": Kind(
+        "Komodo",
+        "Add Komodo",
+        "The containers on every server that Komodo manages.",
+        komodo,
+        ("password",),
+        "container-managers.md",
+        rank=381,
+        url="https://komodo.example.com",
+        plain=True,
+        url_hint="The web page of Komodo on your network. With http:// the key and its secret "
+        "travel unencrypted.",
+        login_hint='An API key of a user that may only read, stored as "Username and password": '
+        "the key as the username, and its secret as the password.",
+        retires=False,
+        shows=_MANAGED,
+    ),
+    "dockhand": Kind(
+        "Dockhand",
+        "Add Dockhand",
+        "The containers in every environment that Dockhand manages.",
+        dockhand,
+        ("token",),
+        "container-managers.md",
+        rank=382,
+        url="https://dockhand.example.com",
+        plain=True,
+        url_hint="The web page of Dockhand on your network. With http:// the token travels "
+        "unencrypted.",
+        login_hint='An API token, stored as "API token or key".',
+        retires=False,
+        shows=_MANAGED,
+        warning="The free edition of Dockhand has no user that may only look. InfraLedger only "
+        "reads, but whoever steals this token can change every container, and through that take "
+        "over the computers they run on.",
+    ),
+    "arcane": Kind(
+        "Arcane",
+        "Add Arcane",
+        "The containers in every environment that Arcane manages.",
+        arcane,
+        ("token",),
+        "container-managers.md",
+        rank=383,
+        url="https://arcane.example.com",
+        plain=True,
+        url_hint="The web page of Arcane on your network. With http:// the key travels "
+        "unencrypted.",
+        login_hint='An API key that may only list environments and containers, stored as "API '
+        'token or key".',
+        retires=False,
+        shows=_MANAGED,
     ),
     "unifi": Kind(
         "UniFi",
@@ -439,13 +522,16 @@ def origins(source: Source) -> list[device.Origin]:
     ways = sorted(source.ways, key=lambda way: (not way.used, WAYS[way.way].rank))
     told: list[tuple[str, Observed, bool]] = []
     pools: dict[str, str] = {}
+    boxes = ""
     for way in ways:
         said = device.unpack(way.said)
         one = next((o for o in said if o.external_id == device.SELF), None)
         if one:
             told.append((way.way, one, way.used and not way.error))
             pools = dict.fromkeys(device.pools_in(said), way.way) | pools
-    return device.origins(told, pools)
+            if device.lists_containers(said):
+                boxes = boxes or way.way
+    return device.origins(told, pools, boxes)
 
 
 def kind_words(source: Source) -> str:
@@ -933,6 +1019,12 @@ def too_many(gone: int, in_service: int) -> bool:
     return gone > _HOLD_NUMBER and gone > in_service * _HOLD_SHARE
 
 
+def overdue(source: Source, now: dt.datetime) -> bool:
+    """Whether it was not read completely for longer than its schedule explains."""
+    allowed = dt.timedelta(minutes=max(3 * source.settings["interval_minutes"], 60))
+    return now - (source.last_success_at or source.created_at) > allowed
+
+
 def is_account(record: SourceRecord, source: Source) -> bool:
     """Whether it is only the account of a machine, whose end says nothing about the machine."""
     return record.asset.kind in MACHINE_KINDS and not KINDS[source.kind].proof
@@ -972,7 +1064,7 @@ def outlook(db: Session, source: Source, zone: dt.tzinfo) -> list[Outlook]:
     # What was missed by the same reading comes due at the same one.
     together: dict[dt.datetime, set[int]] = defaultdict(set)
     for row in rows:
-        if not (is_account(row, source) or _stays(row)):
+        if not (is_account(row, source) or _stays(row) or row.asset.kind == CONTAINER):
             together[due[row.id]].add(row.id)
     held: set[int] = set()
     left = _in_service(db, source) if together else 0
@@ -991,6 +1083,9 @@ def outlook(db: Session, source: Source, zone: dt.tzinfo) -> list[Outlook]:
             found.append(Outlook(row, words, when, account=True))
         elif why := _stays(row) or ("Many disappeared at once" if row.id in held else ""):
             found.append(Outlook(row, f"{why}, so someone has to confirm it"))
+        elif row.asset.kind == CONTAINER:
+            when = "once no other source lists it either"
+            found.append(Outlook(row, f"Retired {when}", when))
         else:
             found.append(Outlook(row, f"Retired {when}, unless it comes back", when))
     return found
@@ -1001,6 +1096,7 @@ def _in_service(db: Session, source: Source) -> int:
         select(func.count(Asset.id.distinct()))
         .join(SourceRecord, SourceRecord.asset_id == Asset.id)
         .where(SourceRecord.source_id == source.id, Asset.status == "active")
+        .where(Asset.kind != CONTAINER)
     )
 
 
@@ -1014,6 +1110,8 @@ def _stays(record: SourceRecord) -> str:
         return "Another domain is read now"
     if record.source.kind == "unifi":
         return "Its site is not listed now"
+    if record.asset.kind == CONTAINER:
+        return f"{record.asset.shown.get('computer', 'Its computer')} is not listed now"
     return "Its pool is not connected"
 
 
@@ -1022,7 +1120,8 @@ def _retired(db: Session, source: Source) -> bool:
     states = db.scalars(
         select(Asset.status)
         .join(SourceRecord, SourceRecord.asset_id == Asset.id)
-        .where(SourceRecord.source_id == source.id, Asset.kind.not_in(("network", "storage")))
+        .where(SourceRecord.source_id == source.id)
+        .where(Asset.kind.not_in(("network", "storage", CONTAINER)))
         .where(~SourceRecord.external_id.startswith("vm:"))
     ).all()
     return bool(states) and "active" not in states
@@ -1094,8 +1193,7 @@ def problems(db: Session, source: Source, zone: dt.tzinfo) -> list[tuple[str, st
         found.append((old, f"The last sync failed. {why}"))
     elif last and last.state == "partial":
         found.append(("warn", f"The last sync did not read everything. {last.error}"))
-    allowed = dt.timedelta(minutes=max(3 * source.settings["interval_minutes"], 60))
-    if now - (source.last_success_at or source.created_at) > allowed:
+    if overdue(source, now):
         found.append((old, "It has not been read completely for a while: what is shown is old."))
     found += [("warn", words) for words in _about_missing(outlook(db, source, zone))]
     expires = token_expires(source)

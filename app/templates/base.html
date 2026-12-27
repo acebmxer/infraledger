@@ -31,6 +31,7 @@
       {{ navlink("/assets", "all", "All", path == "/assets" and not here) }}
       {{ navlink("/assets?kind=device", "device", "Physical devices", here == "device") }}
       {{ navlink("/assets?kind=vm", "vm", "Virtual machines", here == "vm") }}
+      {{ navlink("/assets?kind=container", "container", "Containers", here == "container") }}
       {{ navlink("/assets?kind=network", "network", "Networks", here == "network") }}
       {{ navlink("/assets?kind=storage", "storage", "Storage", here == "storage") }}
       {{ navlink("/assets?kind=rack", "rack", "Racks", here == "rack") }}

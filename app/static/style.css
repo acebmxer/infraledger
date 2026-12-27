@@ -212,7 +212,7 @@ pre { margin: 0 0 14px; padding: 8px 10px; overflow-x: auto; }
 .card-alone .stack > .btn { align-self: stretch; }
 
 .tiles-title { margin: 4px 0 8px; font-size: 14px; color: var(--text-3); }
-.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
 .tiles-directory { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .counts { margin-bottom: 0; }
 .tile { display: flex; flex-direction: column; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); color: var(--text); }
@@ -353,6 +353,13 @@ input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
 .table .as-typed { font-size: 13px; letter-spacing: normal; text-transform: none; white-space: normal; overflow-wrap: anywhere; }
 .head-again, .filler { display: none; }
 .table tr:has(+ .filler) td { border-bottom: none; }
+/* Containers have a list for every computer, and the columns of all of them are in line. */
+.cols-container { table-layout: fixed; }
+.cols-container th:nth-child(1) { width: 20%; }
+.cols-container th:nth-child(2) { width: 13%; }
+.cols-container th:nth-child(3) { width: 27%; }
+.cols-container th:nth-child(5) { width: 18em; }
+.cols-container th:nth-child(6) { width: 11em; }
 /* In one piece, a list in halves goes on after its first half, so that needs its line. */
 @media (width < 2400px) {
   .halves > tbody:has(+ tbody > tr:not(.head-again, .filler)) > tr:last-child > td { border-bottom: 1px solid var(--line-soft); }
@@ -451,9 +458,9 @@ form:has(#kind option:not([value="patch"]):checked) .only-patch { display: none;
   .halves > tbody > tr:has(+ .filler) > td { border-bottom: 1px solid var(--line-soft); }
   .halves > tbody + tbody > tr > :first-child { border-left: 1px solid var(--line); }
 
-  /* All counts in one row of equal tiles: five kinds of assets and eight of the directory. */
-  .counts:has(.tiles-directory) { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); column-gap: 14px; }
-  .counts > section:first-child { grid-column: span 5; }
+  /* All counts in one row of equal tiles: six kinds of assets and eight of the directory. */
+  .counts:has(.tiles-directory) { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); column-gap: 14px; }
+  .counts > section:first-child { grid-column: span 6; }
   .counts > section:last-child { grid-column: span 8; }
   .counts .tile { padding: 10px; }
 }
@@ -465,6 +472,8 @@ form:has(#kind option:not([value="patch"]):checked) .only-patch { display: none;
 .cols-all { --n: 6; --cols: minmax(0, 4fr) minmax(0, 2.5fr) minmax(0, 4fr) minmax(0, 2.5fr) minmax(0, 3fr) 8em; }
 .cols-device { --n: 5; --cols: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 2.5fr) minmax(0, 5fr) 8em; }
 .cols-vm { --n: 4; --cols: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 4fr) 8em; }
+.cols-container { --n: 6; --cols: minmax(0, 3fr) minmax(0, 2.5fr) minmax(0, 5fr) minmax(0, 3.5fr) minmax(0, 2.5fr) 8em; }
+.cols-container-on-it { --n: 5; --cols: minmax(0, 3fr) minmax(0, 2.5fr) minmax(0, 5fr) minmax(0, 3.5fr) minmax(0, 2.5fr); }
 .cols-network { --n: 4; --cols: minmax(0, 4fr) minmax(0, 2fr) minmax(0, 4fr) 8em; }
 .cols-storage { --n: 5; --cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) minmax(0, 3fr) 8em; }
 .cols-rack { --n: 4; --cols: minmax(0, 4fr) minmax(0, 2fr) minmax(0, 4fr) 8em; }

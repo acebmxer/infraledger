@@ -119,6 +119,20 @@ def _answers() -> dict[str, object]:
                 "state": "RUNNING",
                 "human_version": "10.10.7_1.2.3",
                 "upgrade_available": True,
+                "active_workloads": {
+                    "images": ["docker.io/jellyfin/jellyfin:10.10.7"],
+                    "used_ports": [
+                        {
+                            "container_port": 8096,
+                            "protocol": "tcp",
+                            "host_ports": [
+                                {"host_port": 30013, "host_ip": "0.0.0.0"},
+                                {"host_port": 30013, "host_ip": "::"},
+                            ],
+                        }
+                    ],
+                    "container_details": [{"id": "ab" * 32, "service_name": "jellyfin"}],
+                },
             }
         ],
         "vm.query": [

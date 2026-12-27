@@ -41,10 +41,11 @@ As an admin:
   for parity too.
 - **Networks** it is in, with the VLAN and subnet of each. See
   [devices](devices.md#networks).
+- **Apps**, each under [Containers](containers.md) with its version, images, open ports and a history
+  of its own, and with a link to the TrueNAS that it runs on.
 - **Tables** on the device's page: alerts that nobody dismissed, storage pools with their
-  state and free space, which pool each disk is in and how warm it is, apps with their
-  version, virtual machines and the state of the ports. These show the last reading and
-  have no history.
+  state and free space, which pool each disk is in and how warm it is, virtual machines and the
+  state of the ports. These show the last reading and have no history.
 
 ## Good to know
 

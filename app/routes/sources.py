@@ -30,8 +30,8 @@ from app.dependencies import (
     page,
     redirect,
 )
+from app.fields import CONTAINER, PRIVATE_KINDS
 from app.fields import KINDS as ASSET_KINDS
-from app.fields import PRIVATE_KINDS
 from app.models import Asset, Credential, Source, SourceRecord, SyncRun
 from app.routes.account import CONFIRM_HINT, confirm_problem
 from app.security import client_ip, confirmed
@@ -144,7 +144,7 @@ def _described(db: Session, source: Source) -> list[Asset]:
             select(Asset)
             .join(SourceRecord, SourceRecord.asset_id == Asset.id)
             .where(SourceRecord.source_id == source.id, Asset.status != "joined")
-            .where(Asset.kind.not_in(("network", "storage")))  # what it has or is in
+            .where(Asset.kind.not_in(("network", "storage", CONTAINER)))  # what it has or is in
             .where(~SourceRecord.external_id.startswith("vm:"))  # what runs on it
             .order_by(SourceRecord.last_seen_at.desc())
         )
