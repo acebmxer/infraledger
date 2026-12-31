@@ -1,11 +1,11 @@
 name: Publish beta (dev channel)
 
-run-name: ${{ inputs.description || 'Publish beta' }}
+run-name: ${{ inputs.description }}
 
 # Run by hand from the Actions tab (Actions -> Publish beta -> Run workflow)
-# with the `dev` branch selected. It tests `dev`, builds the image from it,
-# publishes and signs that on GHCR (image.yml), and announces it as a GitHub
-# pre-release:
+# with the `dev` branch selected and the beta's name as the title. It tests
+# `dev`, builds the image from it, publishes and signs that on GHCR (image.yml),
+# and announces it as a GitHub pre-release:
 #
 #   :beta                 the beta channel; moves with every beta, and to a full
 #                         release that is newer (release.yml)
@@ -25,8 +25,8 @@ on:
   workflow_dispatch:
     inputs:
       description:
-        description: Title shown in the Actions run list (optional)
-        required: false
+        description: Title shown in the Actions run list
+        required: true
         type: string
 
 permissions:
@@ -64,6 +64,8 @@ jobs:
 
       - name: Name this beta
         id: beta
+        env:
+          TITLE: ${{ inputs.description }}
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)"
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -76,7 +78,14 @@ jobs:
           fi
           last=$(git ls-remote --tags origin "refs/tags/v$version-beta.*" \
             | sed -n 's|.*-beta\.\([0-9]*\)$|\1|p' | sort -n | tail -1)
-          echo "tag=$version-beta.$(( ${last:-0} + 1 ))" >> "$GITHUB_OUTPUT"
+          beta="$version-beta.$(( ${last:-0} + 1 ))"
+          # A finished run cannot be renamed, so a wrong title stops here,
+          # before anything is built or released.
+          if [ "$TITLE" != "v$beta" ]; then
+            echo "::error::The title must be v$beta (it was '$TITLE'). Run the workflow again with that title."
+            exit 1
+          fi
+          echo "tag=$beta" >> "$GITHUB_OUTPUT"
 
   image:
     needs: prepare
@@ -114,7 +123,7 @@ jobs:
           tag="v$BETA"
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           # What is new in this beta is what CHANGELOG.md lists under [Unreleased].
-          unreleased=$(awk '/^## \[Unreleased\]/{f=1; next} /^## \[/{f=0} f' CHANGELOG.md)
+          unreleased=$(.github/scripts/release-notes.sh Unreleased)
           notes=$(printf '%s\n\n%s' "Beta build from the dev branch, for testing before it reaches main. To run it, use the image tag :beta (or :$BETA to pin this build): $image:beta" "$unreleased")
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "$tag" --prerelease --notes "$notes"

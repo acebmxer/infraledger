@@ -105,13 +105,18 @@ numbers and users in samples, tests and screenshots with made-up ones.
 ## Branches and releases
 
 Work happens on `dev` and reaches `main` through a pull request. The changelog
-version section is part of the branch the pull request carries. The tag is
-created on `main` after the merge, by publishing a release on GitHub, and that
-starts the image build. It moves `:latest`, and also `:beta` unless a newer
-version or a beta of one is already out.
+version section is part of the branch the pull request carries. Nobody makes a
+release or a tag by hand: after the merge GitHub makes a **draft** release
+`vX.Y.Z` with that section as its notes. Read it and publish it; publishing
+creates the tag, and that starts the image build. It moves `:latest`, and also
+`:beta` unless a newer version or a beta of one is already out. Without a dated
+section for the version, or when it is already tagged, no draft is made.
 
 To publish a beta, open **Actions > Publish beta (dev channel) > Run
-workflow** with the `dev` branch selected. It pushes `:beta`, `:X.Y.Z-beta.N`
+workflow** with the `dev` branch selected. The title is required and must be the
+exact tag, `vX.Y.Z-beta.N` (N is one above the last beta of that version); with
+any other title the run stops before it builds and says which one it wants. It
+pushes `:beta`, `:X.Y.Z-beta.N`
 and `:dev-<short sha>` to GHCR, then creates a GitHub pre-release
 `vX.Y.Z-beta.N` whose notes are the `[Unreleased]` section of the changelog.
 N counts up per version, and the run stops once `vX.Y.Z` has been released

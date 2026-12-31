@@ -1,6 +1,7 @@
 #!/bin/sh
 # Makes the domain ad.example.test, starts it and puts something of everything in it.
 # The file /ready appears when that is done.
+# shellcheck disable=SC2086 # $login is several words on purpose
 set -eu
 
 admin=Lab-Admin-2026x
@@ -10,18 +11,21 @@ db=/var/lib/samba/private/sam.ldb
 # Without extra rights, a container cannot write the attribute that holds Windows
 # permissions on files, so it is kept in one that anybody may write.
 samba-tool domain provision --realm=AD.EXAMPLE.TEST --domain=EXAMPLE --host-name=dc1 \
-  --server-role=dc --dns-backend=SAMBA_INTERNAL --adminpass="$admin" \
-  --option="acl_xattr:security_acl_name = user.NTACL" \
-  --option="ldap server require strong auth = yes" \
-  --option="dns forwarder = 127.0.0.1" >/dev/null
+    --server-role=dc --dns-backend=SAMBA_INTERNAL --adminpass="$admin" \
+    --option="acl_xattr:security_acl_name = user.NTACL" \
+    --option="ldap server require strong auth = yes" \
+    --option="dns forwarder = 127.0.0.1" >/dev/null
 
 samba --foreground --no-process-group --debug-stdout --debuglevel=1 &
 server=$!
 login="-U Administrator%$admin"
 n=0
 until samba-tool dns zonelist 127.0.0.1 $login >/dev/null 2>&1; do
-  n=$((n + 1)); [ "$n" -lt 60 ] || { echo "the domain did not start"; exit 1; }
-  sleep 1
+    n=$((n + 1))
+    [ "$n" -lt 60 ] || {
+        echo "the domain did not start"; exit 1
+    }
+    sleep 1
 done
 
 # What InfraLedger signs in as: a user like any other.
@@ -32,9 +36,9 @@ samba-tool ou add "OU=Staff,$base" --description="People who work here" >/dev/nu
 samba-tool ou add "OU=Sales\\, North,OU=Staff,$base" >/dev/null
 samba-tool ou add "OU=Servers,$base" >/dev/null
 samba-tool user create alice Us-Example-2026x --given-name=Alice --surname=Jansen \
-  --mail-address=alice@example.test --job-title=Engineer --department=IT --userou="OU=Staff" >/dev/null
+    --mail-address=alice@example.test --job-title=Engineer --department=IT --userou="OU=Staff" >/dev/null
 samba-tool user create bob Us-Example-2026x --given-name=Bob --surname="Müller" \
-  --userou="OU=Sales\\, North,OU=Staff" >/dev/null
+    --userou="OU=Sales\\, North,OU=Staff" >/dev/null
 samba-tool user create old Us-Example-2026x --userou="OU=Staff" --description="Left in 2020" >/dev/null
 samba-tool user disable old >/dev/null
 samba-tool group add Engineers --groupou="OU=Staff" --description="All engineers" >/dev/null
@@ -85,7 +89,7 @@ id=$(gpo create "Desktop settings" | sed -n "s/.*\({[0-9A-Fa-f-]*}\).*/\1/p")
 gpo setlink "OU=Staff,$base" "$id" --enforce >/dev/null
 hidden=$(gpo create "Sales only" | sed -n "s/.*\({[0-9A-Fa-f-]*}\).*/\1/p")
 gpo setlink "OU=Staff,$base" "$hidden" --disable >/dev/null
-cat > /tmp/policies.json <<'EOF'
+cat >/tmp/policies.json <<'EOF'
 [
   {"keyname": "Software\\Policies\\Microsoft\\Windows\\Personalization",
    "valuename": "NoLockScreen", "class": "MACHINE", "type": "REG_DWORD", "data": 1},
@@ -95,7 +99,7 @@ cat > /tmp/policies.json <<'EOF'
 EOF
 gpo load "$id" --content=/tmp/policies.json >/dev/null
 gpo manage security set "$id" MinimumPasswordLength 12 >/dev/null
-printf '@echo off\r\n' > /tmp/hello.cmd
+printf '@echo off\r\n' >/tmp/hello.cmd
 gpo manage scripts startup add "$id" /tmp/hello.cmd >/dev/null
 
 touch /ready

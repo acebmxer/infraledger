@@ -4,8 +4,8 @@ name: Publish image
 # (image.yml), so InfraLedger can be deployed without a clone or a local build.
 #
 # Fires on a version tag (v0.2.0 -> :0.2.0, :0.2 and :latest). The tag is made
-# on main by publishing a release on github.com. Betas from the dev branch are
-# published by hand with beta.yml instead.
+# on main by publishing the draft that draft-release.yml makes. Betas from the
+# dev branch are published by hand with beta.yml instead.
 #
 # :beta moves here too when this is the newest version of all, so that those who
 # follow the betas get the release after them, and then the next beta.
